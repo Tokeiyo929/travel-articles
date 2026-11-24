@@ -25,12 +25,13 @@ var st = {
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
 // 当前 scale 下的合法位移范围；内容短于视口时固定居中
+// 居中语义：ty=(areaH-mapH*s)/2 = -maxY/2（内容下移居中，非上移）
 function bounds(s, d) {
   var maxX = d.mapW * s - d.areaW;
   var maxY = d.mapH * s - d.areaH;
   return {
-    x: maxX > 0 ? [-maxX, 0] : [maxX / 2, maxX / 2],
-    y: maxY > 0 ? [-maxY, 0] : [maxY / 2, maxY / 2]
+    x: maxX > 0 ? [-maxX, 0] : [-maxX / 2, -maxX / 2],
+    y: maxY > 0 ? [-maxY, 0] : [-maxY / 2, -maxY / 2]
   };
 }
 
@@ -144,6 +145,7 @@ function touchend(e, ins) {
     st.tx = clamp(st.tx, b.x[0], b.x[1]);
     st.ty = clamp(st.ty, b.y[0], b.y[1]);
     apply(ins, true);
+    ins.callMethod('onWxsTouch', { phase: 'end-pinch', tx: st.tx, ty: st.ty, s: st.s });
     return;
   }
   // 双击缩放：300ms 窗口、非拖动，1<->2（以视口中心为锚）
@@ -161,6 +163,7 @@ function touchend(e, ins) {
       st.tx = clamp(st.tx, b2.x[0], b2.x[1]);
       st.ty = clamp(st.ty, b2.y[0], b2.y[1]);
       apply(ins, true);
+      ins.callMethod('onWxsTouch', { phase: 'end-dbl', tx: st.tx, ty: st.ty, s: st.s });
       return;
     }
     st.lastTap = now;
@@ -173,6 +176,7 @@ function touchend(e, ins) {
     st.tx = ox; st.ty = oy;
     apply(ins, true);
   }
+  ins.callMethod('onWxsTouch', { phase: 'end', tx: st.tx, ty: st.ty, s: st.s });
 }
 
 function dist(a, b) {

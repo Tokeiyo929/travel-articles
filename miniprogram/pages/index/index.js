@@ -5,8 +5,8 @@ function boundsOf(s, mapW, mapH, areaW, areaH) {
   const maxX = mapW * s - areaW;
   const maxY = mapH * s - areaH;
   return {
-    x: maxX > 0 ? [-maxX, 0] : [maxX / 2, maxX / 2],
-    y: maxY > 0 ? [-maxY, 0] : [maxY / 2, maxY / 2]
+    x: maxX > 0 ? [-maxX, 0] : [-maxX / 2, -maxX / 2],
+    y: maxY > 0 ? [-maxY, 0] : [-maxY / 2, -maxY / 2]
   };
 }
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -76,9 +76,9 @@ Page({
       brandPadTop
     });
   },
-  // WXS 探针：验证手势事件确实进入视图层引擎（automator 自测用）
+  // WXS 探针：回传手势引擎内部状态（automator 自测用）
   onWxsTouch(e) {
-    this.setData({ wxsProbe: e && e.phase || "?" });
+    this.setData({ wxsProbe: e || "?" });
   },
   // 点城市标记（WXS 手势层不拦截 tap）：有手帖进游记，没有则提示
   // 500ms 节流：双击缩放与标记点按并存，防 navigateTo 双跳
