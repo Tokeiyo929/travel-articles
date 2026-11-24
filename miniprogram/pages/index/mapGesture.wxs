@@ -12,6 +12,7 @@
 var st = {
   ready: false,
   tx: 0, ty: 0, s: 1,
+  rawX: 0, rawY: 0,
   minS: 1, maxS: 4,
   pinch: false,
   baseS: 1, baseTx: 0, baseTy: 0, d0: 0,
@@ -70,6 +71,8 @@ function touchstart(e, ins) {
     st.tx = d.initTx; st.ty = d.initTy; st.s = d.initS;
     apply(ins, false);
   }
+  // raw 与显示分离（橡皮筋用）：从当前显示值起新一轮累计
+  st.rawX = st.tx; st.rawY = st.ty;
   ins.callMethod('onWxsTouch', { phase: 'start' });
   // 接管：无过渡从当前状态继续（中断回弹）
   apply(ins, false);
@@ -116,21 +119,23 @@ function touchmove(e, ins) {
     var bx = bounds(st.s, d);
     st.tx = clamp(st.tx, bx.x[0], bx.x[1]);
     st.ty = clamp(st.ty, bx.y[0], bx.y[1]);
+    st.rawX = st.tx; st.rawY = st.ty;
     apply(ins, false);
     return;
   }
   if (!t.length || st.pinch) return;
-  // 单指拖动 + 贴边橡皮筋（越界量 x0.3；区间 [-maxX,0]，越上界=x[1]、越下界=x[0]）
+  // 单指拖动 + 贴边橡皮筋：raw 与显示分离（gest.wxs 模式）
+  // 显示 = clamp(raw) + 越界量x0.3（线性阻尼，越界跟手可拉动；raw 不衰减）
   var dx = t[0].pageX - st.lx;
   var dy = t[0].pageY - st.ly;
   st.moved += Math.abs(dx) + Math.abs(dy);
   st.lx = t[0].pageX; st.ly = t[0].pageY;
-  st.tx += dx; st.ty += dy;
+  st.rawX += dx; st.rawY += dy;
   var bx2 = bounds(st.s, d);
-  if (st.tx > bx2.x[1]) st.tx = bx2.x[1] + (st.tx - bx2.x[1]) * 0.3;
-  else if (st.tx < bx2.x[0]) st.tx = bx2.x[0] + (st.tx - bx2.x[0]) * 0.3;
-  if (st.ty > bx2.y[1]) st.ty = bx2.y[1] + (st.ty - bx2.y[1]) * 0.3;
-  else if (st.ty < bx2.y[0]) st.ty = bx2.y[0] + (st.ty - bx2.y[0]) * 0.3;
+  var clx = clamp(st.rawX, bx2.x[0], bx2.x[1]);
+  var cly = clamp(st.rawY, bx2.y[0], bx2.y[1]);
+  st.tx = clx + (st.rawX - clx) * 0.3;
+  st.ty = cly + (st.rawY - cly) * 0.3;
   apply(ins, false);
 }
 
@@ -162,16 +167,18 @@ function touchend(e, ins) {
       var b2 = bounds(st.s, d);
       st.tx = clamp(st.tx, b2.x[0], b2.x[1]);
       st.ty = clamp(st.ty, b2.y[0], b2.y[1]);
+      st.rawX = st.tx; st.rawY = st.ty;
       apply(ins, true);
       ins.callMethod('onWxsTouch', { phase: 'end-dbl', tx: st.tx, ty: st.ty, s: st.s });
       return;
     }
     st.lastTap = now;
   }
-  // 非双击：若越界（橡皮筋中）则回弹，否则不动（无惯性，微信同款）
+  // 非双击：若越界（橡皮筋中）则按 raw 回弹，否则不动（无惯性，微信同款）
   var b3 = bounds(st.s, d);
-  var ox = clamp(st.tx, b3.x[0], b3.x[1]);
-  var oy = clamp(st.ty, b3.y[0], b3.y[1]);
+  var ox = clamp(st.rawX, b3.x[0], b3.x[1]);
+  var oy = clamp(st.rawY, b3.y[0], b3.y[1]);
+  st.rawX = ox; st.rawY = oy;
   if (ox !== st.tx || oy !== st.ty) {
     st.tx = ox; st.ty = oy;
     apply(ins, true);
