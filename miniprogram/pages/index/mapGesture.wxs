@@ -95,7 +95,8 @@ function beginPinch(t) {
   st.cy = (t[0].pageY + t[1].pageY) / 2;
 }
 
-function touchmove(e, ins) {
+  // 捏合中抬一指 → 接管为单指拖动（微信图集同款，否则卡住直到松手）
+  function touchmove(e, ins) {
   if (!st.ready) return;
   var d = readDataset(e);
   var t = e.touches;
@@ -123,7 +124,8 @@ function touchmove(e, ins) {
     apply(ins, false);
     return;
   }
-  if (!t.length || st.pinch) return;
+  if (!t.length) return;
+  if (st.pinch) { st.pinch = false; st.rawX = st.tx; st.rawY = st.ty; }
   // 单指拖动 + 贴边橡皮筋：raw 与显示分离（gest.wxs 模式）
   // 显示 = clamp(raw) + 越界量x0.3（线性阻尼，越界跟手可拉动；raw 不衰减）
   var dx = t[0].pageX - st.lx;
@@ -143,6 +145,13 @@ function touchend(e, ins) {
   if (!st.ready) return;
   var d = readDataset(e);
   if (st.pinch) {
+    // 还剩一指在屏上 → 转单指拖动（不收敛）
+    if (e.touches && e.touches.length > 0) {
+      st.pinch = false;
+      st.rawX = st.tx; st.rawY = st.ty;
+      st.lx = e.touches[0].pageX; st.ly = e.touches[0].pageY;
+      return;
+    }
     // 松手一帧内 clamp 回界（scale 与位移），0.25s 过渡收敛
     st.pinch = false;
     st.s = clamp(st.s, st.minS, st.maxS);
@@ -153,13 +162,16 @@ function touchend(e, ins) {
     ins.callMethod('onWxsTouch', { phase: 'end-pinch', tx: st.tx, ty: st.ty, s: st.s });
     return;
   }
-  // 双击缩放：300ms 窗口、非拖动，1<->2（以视口中心为锚）
+  // 双击缩放：300ms 窗口、非拖动，1<->2（以双击点为锚，微信图集同款）
   var now = e.timeStamp;
   if (st.moved < 8) {
     if (now - st.lastTap < 300) {
       st.lastTap = 0;
-      var target = st.s > 1.5 ? st.minS : 2;
-      var acx = d.areaW / 2, acy = d.areaH / 2;
+      // 双击语义相对初始视野：放大到 2×初始（≤maxS），再双击回初始（微信图集同款相对逻辑）
+      var s0 = d.initS || 1;
+      var target = st.s > s0 * 1.6 ? s0 : Math.min(s0 * 2, st.maxS);
+      var acx = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].pageX : d.areaW / 2;
+      var acy = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].pageY : d.areaH / 2;
       var k = target / st.s;
       st.tx = acx - (acx - st.tx) * k;
       st.ty = acy - (acy - st.ty) * k;
