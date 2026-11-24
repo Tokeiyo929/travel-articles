@@ -9,14 +9,15 @@
   data-map-h="{{mapH}}"
   data-area-w="{{areaW}}"
   data-area-h="{{areaH}}"
-  data-focus-x="{{focusX}}"
-  data-focus-y="{{focusY}}"
+  data-init-tx="{{initTx}}"
+  data-init-ty="{{initTy}}"
+  data-init-s="{{initS}}"
 >
-  <view class="map-canvas" style="width: {{mapW}}px; height: {{mapH}}px;">
+  <view class="map-canvas" style="width: {{mapW}}px; height: {{mapH}}px; transform: {{initTf}};">
     <image class="map-img" src="/assets/world-map.svg" style="width: {{mapW}}px; height: {{mapH}}px;" />
     <image wx:if="{{routesSrc}}" class="routes-img" src="{{routesSrc}}" style="width: {{mapW}}px; height: {{mapH}}px;" />
     <!-- markers 独立层：WXS 里反向缩放 1/s，标记大小恒定 -->
-    <view class="markers-layer">
+    <view class="markers-layer" style="transform: {{initMarkersTf}};">
       <view
         wx:for="{{visited}}"
         wx:key="name"
@@ -36,6 +37,6 @@
     </view>
   </view>
 
-  <view class="brand">山河手帖 · TRAVEL ATLAS</view>
+  <view class="brand" style="padding-top: {{brandPadTop}}px;">山河手帖 · TRAVEL ATLAS</view>
   <view class="stats">到过 <text class="accent">{{cityCount}}</text> 座城市 · <text class="accent">{{countryCount}}</text> 个国家 · 双指缩放</view>
 </view>

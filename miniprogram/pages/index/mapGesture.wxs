@@ -51,7 +51,10 @@ function apply(ins, withTransition) {
 
 function readDataset(e) {
   var ds = e.instance.getDataset();
-  return { mapW: ds.mapW, mapH: ds.mapH, areaW: ds.areaW, areaH: ds.areaH, focusX: ds.focusX };
+  return {
+    mapW: ds.mapW, mapH: ds.mapH, areaW: ds.areaW, areaH: ds.areaH,
+    initTx: ds.initTx, initTy: ds.initTy, initS: ds.initS
+  };
 }
 
 function touchstart(e, ins) {
@@ -61,13 +64,12 @@ function touchstart(e, ins) {
   st.compM = ins.selectComponent('.markers-layer');
   if (!st.ready) {
     st.ready = true;
-    // 初始 contain：scale=1 整图可见（横向仍有拖动空间），对准足迹区
-    st.minS = 1;
-    var bx0 = bounds(1, d);
-    st.tx = clamp(-(d.focusX * d.mapW - d.areaW / 2), bx0.x[0], bx0.x[1]);
-    st.ty = bx0.y[0];
+    // 采用逻辑层算好的初始视图（cover 对准足迹区，wxml 已同值渲染）
+    st.minS = 1; st.maxS = 4;
+    st.tx = d.initTx; st.ty = d.initTy; st.s = d.initS;
     apply(ins, false);
   }
+  ins.callMethod('onWxsTouch', { phase: 'start' });
   // 接管：无过渡从当前状态继续（中断回弹）
   apply(ins, false);
   var t = e.touches;
