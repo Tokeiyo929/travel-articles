@@ -1,5 +1,8 @@
 // 地图手势引擎（WXS 视图层响应事件：拖动/双指缩放/惯性/边界约束）
 // 官方模式：touch 处理跑在视图层，setStyle 即时渲染，无逻辑层跨线程延迟。
+// 约束（调研结论）：
+//  - dataset 必须挂在事件绑定节点上（e.instance.getDataset() 只读绑定节点）
+//  - WXS 无 setTimeout/rAF：惯性用 CSS transition 收尾，touchstart 清 transition 接管
 // dataset 传入：mapW/mapH/areaW/areaH（px）、focusX/focusY（0-1，初始对准点）
 
 var st = {
@@ -10,8 +13,7 @@ var st = {
   lx: 0, ly: 0,
   d0: 0, cx: 0, cy: 0,
   vx: 0, vy: 0,
-  timer: null,
-  moved: 0, t0: 0
+  gliding: false
 };
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -26,10 +28,25 @@ function bounds(s, d) {
   };
 }
 
-function apply(ins) {
-  ins.selectComponent('.map-canvas').setStyle({
-    transform: 'translate3d(' + st.tx + 'px,' + st.ty + 'px,0) scale(' + st.s + ')'
-  });
+function transformStr() {
+  return 'translate3d(' + st.tx + 'px,' + st.ty + 'px,0) scale(' + st.s + ')';
+}
+
+function apply(ins, gliding) {
+  var comp = ins.selectComponent('.map-canvas');
+  if (gliding) {
+    // 惯性收尾：一次性过渡到目标点（ease-out，触感接近原生地图滑行）
+    comp.setStyle({
+      transition: 'transform 0.55s cubic-bezier(0.16, 1, 0.3, 1)',
+      transform: transformStr()
+    });
+  } else {
+    // 跟手：无过渡
+    comp.setStyle({
+      transition: 'none',
+      transform: transformStr()
+    });
+  }
 }
 
 function readDataset(e) {
@@ -37,11 +54,14 @@ function readDataset(e) {
   return { mapW: ds.mapW, mapH: ds.mapH, areaW: ds.areaW, areaH: ds.areaH };
 }
 
+function ds_x(e) { return e.instance.getDataset().focusX; }
+function ds_y(e) { return e.instance.getDataset().focusY; }
+
 function initIf(e, ins) {
   var d = readDataset(e);
   if (!st.ready) {
     st.ready = true;
-    // 初始缩放：恰好铺满视口（短边铺满），不小于 1
+    // 初始缩放：恰好铺满视口（cover），不小于 1
     st.minS = Math.max(d.areaW / d.mapW, d.areaH / d.mapH);
     st.s = st.minS > 1 ? st.minS : 1;
     // 初始对准足迹区（内容坐标比例）
@@ -49,18 +69,17 @@ function initIf(e, ins) {
     var bx = bounds(st.s, d);
     st.tx = clamp(-(fx * d.mapW * st.s - d.areaW / 2), bx.x[0], bx.x[1]);
     st.ty = clamp(-(fy * d.mapH * st.s - d.areaH / 2), bx.y[0], bx.y[1]);
-    apply(ins);
+    apply(ins, false);
   }
   return d;
 }
-function ds_x(e) { return e.instance.getDataset().focusX; }
-function ds_y(e) { return e.instance.getDataset().focusY; }
 
 function touchstart(e, ins) {
   var d = initIf(e, ins);
-  if (st.timer) { clearTimeout(st.timer); st.timer = null; st.vx = 0; st.vy = 0; }
+  // 接管：清掉惯性过渡（若在滑行中，从此处继续跟手）
+  st.gliding = false;
+  apply(ins, false);
   var t = e.touches;
-  st.moved = 0; st.t0 = e.timeStamp;
   if (t.length >= 2) {
     st.pinch = true;
     st.d0 = dist(t[0], t[1]);
@@ -70,6 +89,7 @@ function touchstart(e, ins) {
     st.pinch = false;
     st.lx = t[0].pageX; st.ly = t[0].pageY;
   }
+  st.vx = 0; st.vy = 0;
 }
 
 function touchmove(e, ins) {
@@ -98,46 +118,39 @@ function touchmove(e, ins) {
     var bx = bounds(st.s, d);
     st.tx = clamp(st.tx, bx.x[0], bx.x[1]);
     st.ty = clamp(st.ty, bx.y[0], bx.y[1]);
-    apply(ins);
-    st.lx = t[0].pageX; st.ly = t[0].pageY;
+    apply(ins, false);
     st.vx = 0; st.vy = 0;
     return;
   }
   if (!t.length) return;
-  // 单指拖动 + 速度采样（clamp 前的原始速度，供惯性使用）
+  // 单指拖动；速度指数平滑（撞边界前后的原始位移，供惯性估算）
   var dx = t[0].pageX - st.lx;
   var dy = t[0].pageY - st.ly;
-  st.moved += Math.abs(dx) + Math.abs(dy);
   st.lx = t[0].pageX; st.ly = t[0].pageY;
   st.tx += dx; st.ty += dy;
   var bx2 = bounds(st.s, d);
-  st.vx = clamp(st.tx, bx2.x[0], bx2.x[1]) - st.tx;
-  st.vy = clamp(st.ty, bx2.y[0], bx2.y[1]) - st.ty;
+  var rawVx = clamp(st.tx, bx2.x[0], bx2.x[1]) - (st.tx - dx);
+  var rawVy = clamp(st.ty, bx2.y[0], bx2.y[1]) - (st.ty - dy);
+  st.vx = st.vx * 0.4 + rawVx * 0.6;
+  st.vy = st.vy * 0.4 + rawVy * 0.6;
   st.tx = clamp(st.tx, bx2.x[0], bx2.x[1]);
   st.ty = clamp(st.ty, bx2.y[0], bx2.y[1]);
-  apply(ins);
+  apply(ins, false);
 }
 
 function touchend(e, ins) {
   if (!st.ready) return;
   if (st.pinch) { st.pinch = false; return; }
-  // 单指惯性滑动（指数衰减，撞边界即停）
+  // 惯性：CSS transition 收尾（WXS 无 setTimeout/rAF）
   var d = readDataset(e);
-  var vx = st.vx, vy = st.vy;
-  function step() {
-    var bx = bounds(st.s, d);
-    vx *= 0.93; vy *= 0.93;
-    if (Math.abs(vx) < 0.4 && Math.abs(vy) < 0.4) { st.timer = null; return; }
-    var nx = clamp(st.tx + vx, bx.x[0], bx.x[1]);
-    var ny = clamp(st.ty + vy, bx.y[0], bx.y[1]);
-    if (nx === st.tx && ny === st.ty) { st.timer = null; return; }
-    st.tx = nx; st.ty = ny;
-    apply(ins);
-    st.timer = setTimeout(step, 16);
-  }
-  if (Math.abs(vx) > 0.5 || Math.abs(vy) > 0.5) {
-    if (st.timer) clearTimeout(st.timer);
-    st.timer = setTimeout(step, 16);
+  var bx = bounds(st.s, d);
+  // 滑行距离 ≈ 平滑末速 × 12（0.93 指数衰减的几何级数和约 14，收敛取 12）
+  var tx2 = clamp(st.tx + st.vx * 12, bx.x[0], bx.x[1]);
+  var ty2 = clamp(st.ty + st.vy * 12, bx.y[0], bx.y[1]);
+  if (tx2 !== st.tx || ty2 !== st.ty) {
+    st.tx = tx2; st.ty = ty2;
+    st.gliding = true;
+    apply(ins, true);
   }
 }
 

@@ -5,17 +5,14 @@
   catch:touchmove="{{gesture.touchmove}}"
   catch:touchend="{{gesture.touchend}}"
   catch:touchcancel="{{gesture.touchcancel}}"
+  data-map-w="{{mapW}}"
+  data-map-h="{{mapH}}"
+  data-area-w="{{areaW}}"
+  data-area-h="{{areaH}}"
+  data-focus-x="{{focusX}}"
+  data-focus-y="{{focusY}}"
 >
-  <view
-    class="map-canvas"
-    style="width: {{mapW}}px; height: {{mapH}}px;"
-    data-map-w="{{mapW}}"
-    data-map-h="{{mapH}}"
-    data-area-w="{{areaW}}"
-    data-area-h="{{areaH}}"
-    data-focus-x="{{focusX}}"
-    data-focus-y="{{focusY}}"
-  >
+  <view class="map-canvas" style="width: {{mapW}}px; height: {{mapH}}px;">
     <image class="map-img" src="/assets/world-map.svg" style="width: {{mapW}}px; height: {{mapH}}px;" />
     <image wx:if="{{routesSrc}}" class="routes-img" src="{{routesSrc}}" style="width: {{mapW}}px; height: {{mapH}}px;" />
     <view
