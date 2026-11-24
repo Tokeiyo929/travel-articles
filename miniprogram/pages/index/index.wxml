@@ -15,20 +15,23 @@
   <view class="map-canvas" style="width: {{mapW}}px; height: {{mapH}}px;">
     <image class="map-img" src="/assets/world-map.svg" style="width: {{mapW}}px; height: {{mapH}}px;" />
     <image wx:if="{{routesSrc}}" class="routes-img" src="{{routesSrc}}" style="width: {{mapW}}px; height: {{mapH}}px;" />
-    <view
-      wx:for="{{visited}}"
-      wx:key="name"
-      class="marker"
-      style="left: {{item.x}}%; top: {{item.y}}%;"
-      bindtap="openCity"
-      data-trip="{{item.trip}}"
-      data-name="{{item.name}}"
-    >
-      <view class="pulse"></view>
-      <view class="dot"></view>
-      <view class="label {{item.side === 'left' ? 'label-left' : ''}} {{item.trip ? 'label-link' : ''}}">
-        <text class="label-name">{{item.name}}</text>
-        <text class="label-country">{{item.country}}</text>
+    <!-- markers 独立层：WXS 里反向缩放 1/s，标记大小恒定 -->
+    <view class="markers-layer">
+      <view
+        wx:for="{{visited}}"
+        wx:key="name"
+        class="marker"
+        style="left: {{item.x}}%; top: {{item.y}}%;"
+        bindtap="openCity"
+        data-trip="{{item.trip}}"
+        data-name="{{item.name}}"
+      >
+        <view class="pulse"></view>
+        <view class="dot"></view>
+        <view class="label {{item.side === 'left' ? 'label-left' : ''}} {{item.trip ? 'label-link' : ''}}">
+          <text class="label-name">{{item.name}}</text>
+          <text class="label-country">{{item.country}}</text>
+        </view>
       </view>
     </view>
   </view>

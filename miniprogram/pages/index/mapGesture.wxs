@@ -1,19 +1,25 @@
-// 地图手势引擎（WXS 视图层响应事件：拖动/双指缩放/惯性/边界约束）
-// 官方模式：touch 处理跑在视图层，setStyle 即时渲染，无逻辑层跨线程延迟。
-// 约束（调研结论）：
-//  - dataset 必须挂在事件绑定节点上（e.instance.getDataset() 只读绑定节点）
-//  - WXS 无 setTimeout/rAF：惯性用 CSS transition 收尾，touchstart 清 transition 接管
-// dataset 传入：mapW/mapH/areaW/areaH（px）、focusX/focusY（0-1，初始对准点）
+// 地图手势引擎 v4（WXS 视图层响应事件）
+// 对齐成熟开源实现（bibabu12315/photo-selection-miniapp gest.wxs 微信同款状态机、
+// wechat-miniprogram/miniprogram-gesture、omni-crop）的共识做法：
+//  1) 无惯性 fling：松手一次 0.25s ease-out 收敛，速度不参与动画
+//  2) 逐帧 transition:'none'，松手才挂过渡
+//  3) 越界橡皮筋：越界量 x0.3 阻尼，松手 clamp 回界
+//  4) 缩放 [1,4]，双击 300ms 窗口 1<->2
+//  5) 每帧只 setStyle transform（双写 -webkit-transform），descriptor 在 touchstart 缓存
+//  6) markers 层反向缩放 1/s：位置不变、标记大小恒定（地图场景特有）
+// dataset 挂在事件绑定节点：mapW/mapH/areaW/areaH(px)、focusX(0-1 初始对准)
 
 var st = {
   ready: false,
   tx: 0, ty: 0, s: 1,
   minS: 1, maxS: 4,
   pinch: false,
+  baseS: 1, baseTx: 0, baseTy: 0, d0: 0,
   lx: 0, ly: 0,
-  d0: 0, cx: 0, cy: 0,
-  vx: 0, vy: 0,
-  gliding: false
+  cx: 0, cy: 0,
+  moved: 0,
+  lastTap: 0,
+  comp: null, compM: null
 };
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -32,64 +38,55 @@ function transformStr() {
   return 'translate3d(' + st.tx + 'px,' + st.ty + 'px,0) scale(' + st.s + ')';
 }
 
-function apply(ins, gliding) {
-  var comp = ins.selectComponent('.map-canvas');
-  if (gliding) {
-    // 惯性收尾：一次性过渡到目标点（ease-out，触感接近原生地图滑行）
-    comp.setStyle({
-      transition: 'transform 0.55s cubic-bezier(0.16, 1, 0.3, 1)',
-      transform: transformStr()
-    });
-  } else {
-    // 跟手：无过渡
-    comp.setStyle({
-      transition: 'none',
-      transform: transformStr()
-    });
-  }
+// withTransition=false 逐帧跟手；true 松手收敛（开源共识：只在这两态间切换）
+function apply(ins, withTransition) {
+  var t = withTransition
+    ? 'transform 0.25s ease-out'
+    : 'none';
+  var tf = transformStr();
+  var m = 'scale(' + (1 / st.s) + ')';
+  if (st.comp) st.comp.setStyle({ transition: t, transform: tf, '-webkit-transform': tf });
+  if (st.compM) st.compM.setStyle({ transition: t, transform: m, '-webkit-transform': m });
 }
 
 function readDataset(e) {
   var ds = e.instance.getDataset();
-  return { mapW: ds.mapW, mapH: ds.mapH, areaW: ds.areaW, areaH: ds.areaH };
-}
-
-function ds_x(e) { return e.instance.getDataset().focusX; }
-function ds_y(e) { return e.instance.getDataset().focusY; }
-
-function initIf(e, ins) {
-  var d = readDataset(e);
-  if (!st.ready) {
-    st.ready = true;
-    // 初始缩放：恰好铺满视口（cover），不小于 1
-    st.minS = Math.max(d.areaW / d.mapW, d.areaH / d.mapH);
-    st.s = st.minS > 1 ? st.minS : 1;
-    // 初始对准足迹区（内容坐标比例）
-    var fx = ds_x(e), fy = ds_y(e);
-    var bx = bounds(st.s, d);
-    st.tx = clamp(-(fx * d.mapW * st.s - d.areaW / 2), bx.x[0], bx.x[1]);
-    st.ty = clamp(-(fy * d.mapH * st.s - d.areaH / 2), bx.y[0], bx.y[1]);
-    apply(ins, false);
-  }
-  return d;
+  return { mapW: ds.mapW, mapH: ds.mapH, areaW: ds.areaW, areaH: ds.areaH, focusX: ds.focusX };
 }
 
 function touchstart(e, ins) {
-  var d = initIf(e, ins);
-  // 接管：清掉惯性过渡（若在滑行中，从此处继续跟手）
-  st.gliding = false;
+  var d = readDataset(e);
+  // descriptor 缓存：每帧只 setStyle，不 selectComponent（开源通病，这里修正）
+  st.comp = ins.selectComponent('.map-canvas');
+  st.compM = ins.selectComponent('.markers-layer');
+  if (!st.ready) {
+    st.ready = true;
+    // 初始 contain：scale=1 整图可见（横向仍有拖动空间），对准足迹区
+    st.minS = 1;
+    var bx0 = bounds(1, d);
+    st.tx = clamp(-(d.focusX * d.mapW - d.areaW / 2), bx0.x[0], bx0.x[1]);
+    st.ty = bx0.y[0];
+    apply(ins, false);
+  }
+  // 接管：无过渡从当前状态继续（中断回弹）
   apply(ins, false);
   var t = e.touches;
+  st.moved = 0;
   if (t.length >= 2) {
-    st.pinch = true;
-    st.d0 = dist(t[0], t[1]);
-    st.cx = (t[0].pageX + t[1].pageX) / 2;
-    st.cy = (t[0].pageY + t[1].pageY) / 2;
+    beginPinch(t);
   } else {
     st.pinch = false;
     st.lx = t[0].pageX; st.ly = t[0].pageY;
   }
-  st.vx = 0; st.vy = 0;
+}
+
+function beginPinch(t) {
+  // 起手基准：基准状态 x 距离比（中途加指/换指重取基准，平滑接管）
+  st.pinch = true;
+  st.baseS = st.s; st.baseTx = st.tx; st.baseTy = st.ty;
+  st.d0 = dist(t[0], t[1]);
+  st.cx = (t[0].pageX + t[1].pageX) / 2;
+  st.cy = (t[0].pageY + t[1].pageY) / 2;
 }
 
 function touchmove(e, ins) {
@@ -97,15 +94,13 @@ function touchmove(e, ins) {
   var d = readDataset(e);
   var t = e.touches;
   if (t.length >= 2) {
-    // 双指缩放（锚点=两指中点）+ 中点位移
-    if (!st.pinch) {
-      st.pinch = true;
-      st.d0 = dist(t[0], t[1]);
-      st.cx = (t[0].pageX + t[1].pageX) / 2;
-      st.cy = (t[0].pageY + t[1].pageY) / 2;
-    }
+    if (!st.pinch) beginPinch(t);
+    // 双指：基准状态 x 距离比 + 真锚点公式（捏点不漂移）
     var d1 = dist(t[0], t[1]);
-    var ns = clamp(st.s * (d1 / (st.d0 || d1)), st.minS, st.maxS);
+    var ns = st.baseS * (d1 / (st.d0 || d1));
+    // 橡皮筋：低于 1 倍或高于 4 倍时 0.3 阻尼，不硬夹
+    if (ns < st.minS) ns = st.minS + (ns - st.minS) * 0.3;
+    if (ns > st.maxS) ns = st.maxS + (ns - st.maxS) * 0.3;
     var cx = (t[0].pageX + t[1].pageX) / 2;
     var cy = (t[0].pageY + t[1].pageY) / 2;
     var k = ns / st.s;
@@ -119,37 +114,61 @@ function touchmove(e, ins) {
     st.tx = clamp(st.tx, bx.x[0], bx.x[1]);
     st.ty = clamp(st.ty, bx.y[0], bx.y[1]);
     apply(ins, false);
-    st.vx = 0; st.vy = 0;
     return;
   }
-  if (!t.length) return;
-  // 单指拖动；速度指数平滑（撞边界前后的原始位移，供惯性估算）
+  if (!t.length || st.pinch) return;
+  // 单指拖动 + 贴边橡皮筋（越界量 x0.3；区间 [-maxX,0]，越上界=x[1]、越下界=x[0]）
   var dx = t[0].pageX - st.lx;
   var dy = t[0].pageY - st.ly;
+  st.moved += Math.abs(dx) + Math.abs(dy);
   st.lx = t[0].pageX; st.ly = t[0].pageY;
   st.tx += dx; st.ty += dy;
   var bx2 = bounds(st.s, d);
-  var rawVx = clamp(st.tx, bx2.x[0], bx2.x[1]) - (st.tx - dx);
-  var rawVy = clamp(st.ty, bx2.y[0], bx2.y[1]) - (st.ty - dy);
-  st.vx = st.vx * 0.4 + rawVx * 0.6;
-  st.vy = st.vy * 0.4 + rawVy * 0.6;
-  st.tx = clamp(st.tx, bx2.x[0], bx2.x[1]);
-  st.ty = clamp(st.ty, bx2.y[0], bx2.y[1]);
+  if (st.tx > bx2.x[1]) st.tx = bx2.x[1] + (st.tx - bx2.x[1]) * 0.3;
+  else if (st.tx < bx2.x[0]) st.tx = bx2.x[0] + (st.tx - bx2.x[0]) * 0.3;
+  if (st.ty > bx2.y[1]) st.ty = bx2.y[1] + (st.ty - bx2.y[1]) * 0.3;
+  else if (st.ty < bx2.y[0]) st.ty = bx2.y[0] + (st.ty - bx2.y[0]) * 0.3;
   apply(ins, false);
 }
 
 function touchend(e, ins) {
   if (!st.ready) return;
-  if (st.pinch) { st.pinch = false; return; }
-  // 惯性：CSS transition 收尾（WXS 无 setTimeout/rAF）
   var d = readDataset(e);
-  var bx = bounds(st.s, d);
-  // 滑行距离 ≈ 平滑末速 × 12（0.93 指数衰减的几何级数和约 14，收敛取 12）
-  var tx2 = clamp(st.tx + st.vx * 12, bx.x[0], bx.x[1]);
-  var ty2 = clamp(st.ty + st.vy * 12, bx.y[0], bx.y[1]);
-  if (tx2 !== st.tx || ty2 !== st.ty) {
-    st.tx = tx2; st.ty = ty2;
-    st.gliding = true;
+  if (st.pinch) {
+    // 松手一帧内 clamp 回界（scale 与位移），0.25s 过渡收敛
+    st.pinch = false;
+    st.s = clamp(st.s, st.minS, st.maxS);
+    var b = bounds(st.s, d);
+    st.tx = clamp(st.tx, b.x[0], b.x[1]);
+    st.ty = clamp(st.ty, b.y[0], b.y[1]);
+    apply(ins, true);
+    return;
+  }
+  // 双击缩放：300ms 窗口、非拖动，1<->2（以视口中心为锚）
+  var now = e.timeStamp;
+  if (st.moved < 8) {
+    if (now - st.lastTap < 300) {
+      st.lastTap = 0;
+      var target = st.s > 1.5 ? st.minS : 2;
+      var acx = d.areaW / 2, acy = d.areaH / 2;
+      var k = target / st.s;
+      st.tx = acx - (acx - st.tx) * k;
+      st.ty = acy - (acy - st.ty) * k;
+      st.s = target;
+      var b2 = bounds(st.s, d);
+      st.tx = clamp(st.tx, b2.x[0], b2.x[1]);
+      st.ty = clamp(st.ty, b2.y[0], b2.y[1]);
+      apply(ins, true);
+      return;
+    }
+    st.lastTap = now;
+  }
+  // 非双击：若越界（橡皮筋中）则回弹，否则不动（无惯性，微信同款）
+  var b3 = bounds(st.s, d);
+  var ox = clamp(st.tx, b3.x[0], b3.x[1]);
+  var oy = clamp(st.ty, b3.y[0], b3.y[1]);
+  if (ox !== st.tx || oy !== st.ty) {
+    st.tx = ox; st.ty = oy;
     apply(ins, true);
   }
 }

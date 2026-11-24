@@ -34,7 +34,11 @@ Page({
     });
   },
   // 点城市标记（WXS 手势层不拦截 tap）：有手帖进游记，没有则提示
+  // 500ms 节流：双击缩放与标记点按并存，防 navigateTo 双跳
   openCity(e) {
+    const now = Date.now();
+    if (this._lastOpen && now - this._lastOpen < 500) return;
+    this._lastOpen = now;
     const trip = e.currentTarget.dataset.trip;
     const name = e.currentTarget.dataset.name || "此城";
     if (trip) {
