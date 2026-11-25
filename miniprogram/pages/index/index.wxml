@@ -14,8 +14,8 @@
   data-init-s="{{initS}}"
 >
   <view class="map-canvas" style="width: {{mapW}}px; height: {{mapH}}px; transform: {{initTf}};">
-    <image class="map-img" src="/assets/world-map.svg" style="width: {{mapW}}px; height: {{mapH}}px;" />
-    <image wx:if="{{routesSrc}}" class="routes-img" src="{{routesSrc}}" style="width: {{mapW}}px; height: {{mapH}}px;" />
+    <!-- 预光栅化高清底图（ci/raster-map.mjs 合并地图+航线层生成，3000×1500） -->
+    <image class="map-img" src="/assets/world-map-hd.png" style="width: {{mapW}}px; height: {{mapH}}px;" />
     <!-- markers 独立层：无 transform（位置由画布吸附），WXS 写 font-size=14/s 使标记屏幕尺寸恒定 -->
     <view class="markers-layer" style="font-size: {{initMarkersFont}};">
       <view
