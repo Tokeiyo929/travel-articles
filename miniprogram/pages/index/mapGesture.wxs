@@ -6,7 +6,8 @@
 //  3) 越界橡皮筋：越界量 x0.3 阻尼，松手 clamp 回界
 //  4) 缩放 [1,4]，双击 300ms 窗口 1<->2
 //  5) 每帧只 setStyle transform（双写 -webkit-transform），descriptor 在 touchstart 缓存
-//  6) markers 层反向缩放 1/s：位置不变、标记大小恒定（地图场景特有）
+//  6) markers 屏幕尺寸恒定走 em 反缩放（font-size=14/s）：层无 transform，位置由画布
+//     变换天然吸附地图点——旧的层 scale(1/s) 会把标记位置除以 s，缩放后飞离地图点
 // dataset 挂在事件绑定节点：mapW/mapH/areaW/areaH(px)、focusX(0-1 初始对准)
 
 var st = {
@@ -46,9 +47,10 @@ function apply(ins, withTransition) {
     ? 'transform 0.25s ease-out'
     : 'none';
   var tf = transformStr();
-  var m = 'scale(' + (1 / st.s) + ')';
+  // markers 尺寸反缩放走 em：font-size=14/s（层无 transform，位置由画布变换吸附地图点）
+  var f = Math.round(14000 / st.s) / 1000 + 'px';
   if (st.comp) st.comp.setStyle({ transition: t, transform: tf, '-webkit-transform': tf });
-  if (st.compM) st.compM.setStyle({ transition: t, transform: m, '-webkit-transform': m });
+  if (st.compM) st.compM.setStyle({ 'font-size': f, fontSize: f });
 }
 
 function readDataset(e) {

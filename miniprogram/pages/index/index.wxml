@@ -16,8 +16,8 @@
   <view class="map-canvas" style="width: {{mapW}}px; height: {{mapH}}px; transform: {{initTf}};">
     <image class="map-img" src="/assets/world-map.svg" style="width: {{mapW}}px; height: {{mapH}}px;" />
     <image wx:if="{{routesSrc}}" class="routes-img" src="{{routesSrc}}" style="width: {{mapW}}px; height: {{mapH}}px;" />
-    <!-- markers 独立层：WXS 里反向缩放 1/s，标记大小恒定 -->
-    <view class="markers-layer" style="transform: {{initMarkersTf}};">
+    <!-- markers 独立层：无 transform（位置由画布吸附），WXS 写 font-size=14/s 使标记屏幕尺寸恒定 -->
+    <view class="markers-layer" style="font-size: {{initMarkersFont}};">
       <view
         wx:for="{{visited}}"
         wx:key="name"

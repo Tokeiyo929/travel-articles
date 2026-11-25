@@ -24,7 +24,7 @@ Page({
     // 初始视图（onLoad 算好即渲染，不依赖首次触摸）：
     // cover 缩放铺满全屏 + 对准足迹区中心
     initTf: "",
-    initMarkersTf: "",
+    initMarkersFont: "",
     initTx: 0,
     initTy: 0,
     initS: 1,
@@ -72,7 +72,8 @@ Page({
       initTx: tx0,
       initTy: ty0,
       initTf: `translate3d(${tx0}px,${ty0}px,0) scale(${s0})`,
-      initMarkersTf: `scale(${1 / s0})`,
+      // em 反缩放基准：1em = 14/s0 px（标记内尺寸全用 em，屏幕尺寸恒定）
+      initMarkersFont: (14 / s0).toFixed(3) + "px",
       brandPadTop
     });
   },
