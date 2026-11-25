@@ -38,17 +38,18 @@
 }
 
 /* 标记：锚点在地图画布内的百分比处（与 svg 同一投影），随拖动缩放联动。
-   全部尺寸用 em（1em = 14/s px），屏幕像素 = em值 × 14，与缩放无关 */
+   全部尺寸用 em（1em = 14/s px），屏幕像素 = em值 × 14，与缩放无关。
+   热区 1.714em(24px) 以锚点为中心：盒子 margin 负偏移半宽，子元素坐标相应换算 */
 .marker {
   position: absolute;
-  width: 0;
-  height: 0;
-  padding: 0.857em; /* 12px：扩大点按热区 */
+  width: 1.714em;
+  height: 1.714em;
+  margin: -0.857em 0 0 -0.857em;
 }
 .dot {
   position: absolute;
-  left: -0.357em;
-  top: -0.357em;
+  left: 0.5em;
+  top: 0.5em;
   width: 0.714em;
   height: 0.714em;
   border-radius: 50%;
@@ -57,8 +58,8 @@
 }
 .pulse {
   position: absolute;
-  left: -0.357em;
-  top: -0.357em;
+  left: 0.5em;
+  top: 0.5em;
   width: 0.714em;
   height: 0.714em;
   border-radius: 50%;
@@ -71,8 +72,8 @@
 }
 .label {
   position: absolute;
-  left: 0.857em;
-  top: -1.143em;
+  left: 1.714em;
+  top: -0.286em;
   background: rgba(255, 253, 248, 0.94);
   border: 0.071em solid #e2d9c8;
   border-radius: 0.143em;
@@ -86,7 +87,7 @@
 }
 .label-left {
   left: auto;
-  right: 0.857em;
+  right: 1.714em;
   text-align: right;
 }
 .label-name {
