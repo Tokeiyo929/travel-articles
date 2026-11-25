@@ -8,6 +8,8 @@
 //  5) 每帧只 setStyle transform（双写 -webkit-transform），descriptor 在 touchstart 缓存
 //  6) markers 屏幕尺寸恒定走 em 反缩放（font-size=14/s）：层无 transform，位置由画布
 //     变换天然吸附地图点——旧的层 scale(1/s) 会把标记位置除以 s，缩放后飞离地图点
+//  7) LOD 缩放分带（Leaflet 瓦片金字塔/maplibre zoom 插值惯例）：航线层 s 2.3→2.8
+//     淡出、细节区域层 s 2.5→3.0 淡入（重叠区交叉淡化），图层资产由 ci/build-map-layers.mjs 生成
 // dataset 挂在事件绑定节点：mapW/mapH/areaW/areaH(px)、focusX(0-1 初始对准)
 
 var st = {
@@ -21,10 +23,13 @@ var st = {
   cx: 0, cy: 0,
   moved: 0,
   lastTap: 0,
-  comp: null, compM: null
+  comp: null, compR: null, compD: null, compM: null
 };
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+// LOD 缩放分带（maplibre zoom 插值惯例：线性渐变带 + 交叉淡化）
+function band(s, a, b) { var f = (s - a) / (b - a); return f < 0 ? 0 : (f > 1 ? 1 : f); }
 
 // 当前 scale 下的合法位移范围；内容短于视口时固定居中
 // 居中语义：ty=(areaH-mapH*s)/2 = -maxY/2（内容下移居中，非上移）
@@ -44,12 +49,17 @@ function transformStr() {
 // withTransition=false 逐帧跟手；true 松手收敛（开源共识：只在这两态间切换）
 function apply(ins, withTransition) {
   var t = withTransition
-    ? 'transform 0.25s ease-out'
+    ? 'transform 0.25s ease-out, opacity 0.25s ease-out'
     : 'none';
   var tf = transformStr();
   // markers 尺寸反缩放走 em：font-size=14/s（层无 transform，位置由画布变换吸附地图点）
   var f = Math.round(14000 / st.s) / 1000 + 'px';
+  // LOD 分带：航线层 s 2.3→2.8 淡出，细节层 s 2.5→3.0 淡入（重叠区交叉淡化）
+  var ro = 1 - band(st.s, 2.3, 2.8);
+  var dO = band(st.s, 2.5, 3.0);
   if (st.comp) st.comp.setStyle({ transition: t, transform: tf, '-webkit-transform': tf });
+  if (st.compR) st.compR.setStyle({ opacity: ro, transition: t });
+  if (st.compD) st.compD.setStyle({ opacity: dO, transition: t });
   if (st.compM) st.compM.setStyle({ 'font-size': f, fontSize: f });
 }
 
@@ -65,6 +75,8 @@ function touchstart(e, ins) {
   var d = readDataset(e);
   // descriptor 缓存：每帧只 setStyle，不 selectComponent（开源通病，这里修正）
   st.comp = ins.selectComponent('.map-canvas');
+  st.compR = ins.selectComponent('.routes-img');
+  st.compD = ins.selectComponent('.detail-clip');
   st.compM = ins.selectComponent('.markers-layer');
   if (!st.ready) {
     st.ready = true;
@@ -161,7 +173,7 @@ function touchend(e, ins) {
     st.tx = clamp(st.tx, b.x[0], b.x[1]);
     st.ty = clamp(st.ty, b.y[0], b.y[1]);
     apply(ins, true);
-    ins.callMethod('onWxsTouch', { phase: 'end-pinch', tx: st.tx, ty: st.ty, s: st.s });
+    ins.callMethod('onWxsTouch', { phase: 'end-pinch', tx: st.tx, ty: st.ty, s: st.s, ro: Math.round((1 - band(st.s, 2.3, 2.8)) * 100) / 100, dO: Math.round(band(st.s, 2.5, 3.0) * 100) / 100 });
     return;
   }
   // 双击缩放：300ms 窗口、非拖动，1<->2（以双击点为锚，微信图集同款）
@@ -183,7 +195,7 @@ function touchend(e, ins) {
       st.ty = clamp(st.ty, b2.y[0], b2.y[1]);
       st.rawX = st.tx; st.rawY = st.ty;
       apply(ins, true);
-      ins.callMethod('onWxsTouch', { phase: 'end-dbl', tx: st.tx, ty: st.ty, s: st.s });
+      ins.callMethod('onWxsTouch', { phase: 'end-dbl', tx: st.tx, ty: st.ty, s: st.s, ro: Math.round((1 - band(st.s, 2.3, 2.8)) * 100) / 100, dO: Math.round(band(st.s, 2.5, 3.0) * 100) / 100 });
       return;
     }
     st.lastTap = now;
@@ -197,7 +209,7 @@ function touchend(e, ins) {
     st.tx = ox; st.ty = oy;
     apply(ins, true);
   }
-  ins.callMethod('onWxsTouch', { phase: 'end', tx: st.tx, ty: st.ty, s: st.s });
+  ins.callMethod('onWxsTouch', { phase: 'end', tx: st.tx, ty: st.ty, s: st.s, ro: Math.round((1 - band(st.s, 2.3, 2.8)) * 100) / 100, dO: Math.round(band(st.s, 2.5, 3.0) * 100) / 100 });
 }
 
 function dist(a, b) {

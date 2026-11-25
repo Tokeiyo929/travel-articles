@@ -25,6 +25,9 @@ Page({
     // cover 缩放铺满全屏 + 对准足迹区中心
     initTf: "",
     initMarkersFont: "",
+    // LOD 初始不透明度（s0≈1.8 概览带：航线全显、细节层隐藏）
+    initRoutesOpacity: "1",
+    initDetailOpacity: "0",
     initTx: 0,
     initTy: 0,
     initS: 1,

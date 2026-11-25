@@ -14,8 +14,13 @@
   data-init-s="{{initS}}"
 >
   <view class="map-canvas" style="width: {{mapW}}px; height: {{mapH}}px; transform: {{initTf}};">
-    <!-- 预光栅化高清底图（ci/raster-map.mjs 合并地图+航线层生成，3000×1500） -->
-    <image class="map-img" src="/assets/world-map-hd.png" style="width: {{mapW}}px; height: {{mapH}}px;" />
+    <!-- LOD 三层金字塔（Leaflet 瓦片金字塔/maplibre zoom 分带惯例）：
+         底图常显，航线概览带显，细节区域放大带淡入；opacity 由 mapGesture.wxs 按缩放分带驱动 -->
+    <image class="map-img" src="/assets/map-base.png" />
+    <image class="routes-img" src="/assets/map-routes.png" style="opacity: {{initRoutesOpacity}};" />
+    <view class="detail-clip" style="opacity: {{initDetailOpacity}};">
+      <image class="detail-img" src="/assets/map-detail.png" />
+    </view>
     <!-- markers 独立层：无 transform（位置由画布吸附），WXS 写 font-size=14/s 使标记屏幕尺寸恒定 -->
     <view class="markers-layer" style="font-size: {{initMarkersFont}};">
       <view
