@@ -1,22 +1,13 @@
 const DB = require("../../data/articles.js");
-
-// 边界与夹取（与 mapGesture.wxs 同一套数学，逻辑层算初始视图，WXS 接管后由它维护）
-function boundsOf(s, mapW, mapH, areaW, areaH) {
-  const maxX = mapW * s - areaW;
-  const maxY = mapH * s - areaH;
-  return {
-    x: maxX > 0 ? [-maxX, 0] : [-maxX / 2, -maxX / 2],
-    y: maxY > 0 ? [-maxY, 0] : [-maxY / 2, -maxY / 2]
-  };
-}
-function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+// 逻辑与渲染分离的唯一真源：bounds/淡化分带/初始视图/标记字号全在 map-logic.js
+// （手势 wxs require 的是本文件逐字节复制出的 map-logic.wxs，ci/test-map.mjs 断言一致）
+const logic = require("./map-logic.js");
 
 Page({
   data: {
     visited: [],
     cityCount: 0,
     countryCount: 0,
-    routesSrc: "",
     mapW: 0,
     mapH: 0,
     areaW: 0,
@@ -42,18 +33,11 @@ Page({
     const mapW = Math.round(areaW * 2.4);
     const mapH = Math.round(mapW / 2);
 
-    // 足迹区中心（无足迹时退回欧亚大陆腹地）
-    let fx = 0.5, fy = 0.35;
-    if (visited.length) {
-      fx = visited.reduce((s, c) => s + c.x, 0) / visited.length / 100;
-      fy = visited.reduce((s, c) => s + c.y, 0) / visited.length / 100;
-    }
-
-    // 初始 cover 铺满 + 对准足迹中心
-    const s0 = Math.max(areaW / mapW, areaH / mapH);
-    const b0 = boundsOf(s0, mapW, mapH, areaW, areaH);
-    const tx0 = clamp(-(fx * mapW * s0 - areaW / 2), b0.x[0], b0.x[1]);
-    const ty0 = clamp(-(fy * mapH * s0 - areaH / 2), b0.y[0], b0.y[1]);
+    // 初始视图：cover 铺满 + 对准足迹中心（公式全在 map-logic.js）
+    const v0 = logic.initialView(visited, mapW, mapH, areaW, areaH);
+    const s0 = v0.s0;
+    const tx0 = v0.tx;
+    const ty0 = v0.ty;
 
     // 顶部标题避让状态栏（env(safe-area-inset-top) 部分环境为 0）
     let brandPadTop = 12;
@@ -66,7 +50,6 @@ Page({
       visited,
       cityCount: visited.length,
       countryCount: new Set(visited.map((c) => c.country).filter(Boolean)).size,
-      routesSrc: DB.routesSvg || "",
       mapW,
       mapH,
       areaW,
@@ -75,12 +58,12 @@ Page({
       initTx: tx0,
       initTy: ty0,
       initTf: `translate3d(${tx0}px,${ty0}px,0) scale(${s0})`,
-      // em 反缩放基准：1em = 14/s0 px（标记内尺寸全用 em，屏幕尺寸恒定）
-      initMarkersFont: (14 / s0).toFixed(3) + "px",
+      // 标记字号同出 logic（标记内尺寸全用 em，屏幕尺寸恒定）
+      initMarkersFont: logic.markerFont(s0),
       brandPadTop
     });
   },
-  // WXS 探针：回传手势引擎内部状态（automator 自测用）
+  // WXS 探针：回传手势引擎内部状态（真机/联调取证用，无需开发者工具）
   onWxsTouch(e) {
     this.setData({ wxsProbe: e || "?" });
   },

@@ -1,0 +1,103 @@
+// 地图纯逻辑模块（逻辑与渲染分离的唯一真源）
+// - 页面逻辑层 index.js 直接 require 本文件
+// - mapGesture.wxs require 的是 ci/sync-map-logic.mjs 把本文件原样复制出的
+//   map-logic.wxs（WXS 只能 require .wxs，不能 require .js）
+// - ci/test-map.mjs 做纯函数单测 + WXS 沙盒手势模拟，全程不依赖微信开发者工具
+// 铁律：本文件必须保持 WXS 兼容的 ES5 子集（只用 var/function/Math 数学，
+//       禁模板串/箭头/let/const/解构/简写对象属性），改完必须跑：
+//       node ci/sync-map-logic.mjs && node ci/test-map.mjs
+// 手感调参只动 FADES 两个窗口常数（口径：maplibre zoom 分带惯例，交叉淡化带重叠）
+
+var FADES = {
+  routesOut: [2.3, 2.8], // 航线+经纬网层（概览元素）：s 2.3→2.8 线性淡出
+  detailIn: [2.5, 3.0]   // 细节区域层（放大锐化）：s 2.5→3.0 线性淡入，与上带 2.5-2.8 交叉淡化
+};
+var SCALE_MIN = 1;
+var SCALE_MAX = 4;
+var DAMPING = 0.3;   // 越界橡皮筋阻尼（跟手可拉，松手回界）
+var MARKER_EM = 14;  // 标记 em 基准：font-size = 14/s px，标记屏幕尺寸恒定
+
+function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+// 线性分带（maplibre zoom 插值惯例）：s<=a → 0，s>=b → 1，中间线性
+function band(s, a, b) { var f = (s - a) / (b - a); return f < 0 ? 0 : (f > 1 ? 1 : f); }
+
+function routesOpacity(s) { return 1 - band(s, FADES.routesOut[0], FADES.routesOut[1]); }
+
+function detailOpacity(s) { return band(s, FADES.detailIn[0], FADES.detailIn[1]); }
+
+// 当前 scale 下的合法位移范围；内容短于视口时固定居中
+// 居中语义：ty = (areaH - mapH*s)/2 = -maxY/2（内容下移居中，非上移）
+function bounds(s, d) {
+  var maxX = d.mapW * s - d.areaW;
+  var maxY = d.mapH * s - d.areaH;
+  return {
+    x: maxX > 0 ? [-maxX, 0] : [-maxX / 2, -maxX / 2],
+    y: maxY > 0 ? [-maxY, 0] : [-maxY / 2, -maxY / 2]
+  };
+}
+
+// 越界橡皮筋显示值：clamp(raw) + 越界量×阻尼（raw 不衰减，松手回 clamp）
+function dampedClamp(v, min, max, damp) {
+  var c = clamp(v, min, max);
+  return c + (v - c) * damp;
+}
+
+// 锚点缩放：保持锚点(ax,ay)下的地图点不动（双击点锚用增量式）
+// 推导：(ax - tx')/(s*k) = (ax - tx)/s  →  tx' = ax - (ax - tx)*k
+function anchorZoom(tx, ty, k, ax, ay) {
+  return { tx: ax - (ax - tx) * k, ty: ay - (ay - ty) * k };
+}
+
+// 捏合严格跟手：起手捏合中心下的地图点 (mx,my) 锁定在当前捏合中心 (cx,cy) 下
+// （v4 增量式「锚新中心 + 中心位移」在缩放与中心同动时含 (k-1)×位移 二阶漂移项；
+//   绝对式锁定无漂移：mx 恒满足 mx*s + tx = cx）
+function pinchAnchor(mx, my, cx, cy, s) {
+  return { tx: cx - mx * s, ty: cy - my * s };
+}
+
+// 双击目标 scale：相对初始视野 s0 的 2 倍往返（已放大过 1.6*s0 则回 s0），封顶 maxS
+function dblTapTarget(s, s0, maxS) {
+  return s > s0 * 1.6 ? s0 : Math.min(s0 * 2, maxS);
+}
+
+// 标记 em 反缩放字号（千分位取整防每帧抖动）
+function markerFont(s) {
+  return Math.round(MARKER_EM * 1000 / s) / 1000 + 'px';
+}
+
+// 初始视图：cover 缩放铺满 + 对准足迹中心（无足迹退回欧亚大陆腹地）
+function initialView(visited, mapW, mapH, areaW, areaH) {
+  var fx = 0.5, fy = 0.35;
+  var n = visited.length;
+  if (n > 0) {
+    var sx = 0, sy = 0, i;
+    for (i = 0; i < n; i++) { sx += visited[i].x; sy += visited[i].y; }
+    fx = sx / n / 100;
+    fy = sy / n / 100;
+  }
+  var s0 = Math.max(areaW / mapW, areaH / mapH);
+  var b = bounds(s0, { mapW: mapW, mapH: mapH, areaW: areaW, areaH: areaH });
+  var tx = clamp(-(fx * mapW * s0 - areaW / 2), b.x[0], b.x[1]);
+  var ty = clamp(-(fy * mapH * s0 - areaH / 2), b.y[0], b.y[1]);
+  return { s0: s0, tx: tx, ty: ty };
+}
+
+module.exports = {
+  FADES: FADES,
+  SCALE_MIN: SCALE_MIN,
+  SCALE_MAX: SCALE_MAX,
+  DAMPING: DAMPING,
+  MARKER_EM: MARKER_EM,
+  clamp: clamp,
+  band: band,
+  routesOpacity: routesOpacity,
+  detailOpacity: detailOpacity,
+  bounds: bounds,
+  dampedClamp: dampedClamp,
+  anchorZoom: anchorZoom,
+  pinchAnchor: pinchAnchor,
+  dblTapTarget: dblTapTarget,
+  markerFont: markerFont,
+  initialView: initialView
+};

@@ -15,7 +15,9 @@
 >
   <view class="map-canvas" style="width: {{mapW}}px; height: {{mapH}}px; transform: {{initTf}};">
     <!-- LOD 三层金字塔（Leaflet 瓦片金字塔/maplibre zoom 分带惯例）：
-         底图常显，航线概览带显，细节区域放大带淡入；opacity 由 mapGesture.wxs 按缩放分带驱动 -->
+         L0 底图(陆地+海洋)常显；L1 航线+经纬网(透明底)概览带 2.3→2.8 淡出；
+         L2 细节区域(透明底)放大带 2.5→3.0 淡入。opacity 由 mapGesture.wxs 分带驱动，
+         分带常数只此一份在 map-logic.js（wxs 引用其字节级副本） -->
     <image class="map-img" src="/assets/map-base.png" />
     <image class="routes-img" src="/assets/map-routes.png" style="opacity: {{initRoutesOpacity}};" />
     <view class="detail-clip" style="opacity: {{initDetailOpacity}};">

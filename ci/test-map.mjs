@@ -1,0 +1,321 @@
+// 地图页纯 node 自测（不依赖微信开发者工具）：
+//  1) ES5 lint：map-logic.js 必须是 WXS 兼容 ES5 子集
+//  2) js↔wxs 逐字节一致（忘记跑 sync-map-logic.mjs 会红）
+//  3) 纯函数单测：clamp/band/淡化/bounds/橡皮筋/锚点缩放/双击目标/标记字号/初始视图
+//  4) mapGesture.wxs 沙盒手势模拟：桩 ins 记录 setStyle/callMethod，全场景断言
+//  5) 资产像素校验：L0/L2 不透明 RGB、L1 透明 RGBA 且陆地位置 alpha=0、网格只在 L1
+// 用法：node ci/test-map.mjs
+import fs from "node:fs";
+import zlib from "node:zlib";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const PAGE = path.join(ROOT, "..", "miniprogram", "pages", "index");
+
+let pass = 0, fail = 0;
+function ok(name, cond, detail) {
+  if (cond) { pass++; }
+  else { fail++; console.log(`  ✗ ${name}${detail ? " — " + detail : ""}`); }
+}
+function near(a, b, eps = 1e-9) { return Math.abs(a - b) <= eps; }
+
+// ---------- 1) ES5 lint ----------
+{
+  // 去注释再 lint（头注释里的"禁 const/let"字样会误伤）
+  const src = fs.readFileSync(path.join(PAGE, "map-logic.js"), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+  const bad = [
+    [/\bconst\b/, "const"], [/\blet\b/, "let"], [/=>/, "箭头函数"], [/`/, "模板串"],
+    [/\bclass\b/, "class"], [/\.\.\./, "展开/剩余"], [/for\s*\(\s*(const|let|var)\s+\w+\s+of\b/, "for..of"]
+  ];
+  for (const [re, label] of bad) ok(`ES5 禁 ${label}`, !re.test(src));
+}
+
+// ---------- 2) js ↔ wxs 逐字节一致 ----------
+{
+  const js = fs.readFileSync(path.join(PAGE, "map-logic.js"));
+  const wxs = fs.readFileSync(path.join(PAGE, "map-logic.wxs"));
+  ok("map-logic.js ↔ map-logic.wxs 逐字节一致", js.equals(wxs),
+    "先跑 node ci/sync-map-logic.mjs");
+}
+
+// ---------- 3) 纯函数单测 ----------
+const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\\").join("/"))).default;
+{
+  const { clamp, band, routesOpacity, detailOpacity, bounds, dampedClamp, anchorZoom, pinchAnchor, dblTapTarget, markerFont, initialView } = logic;
+  ok("clamp 边界", clamp(-1, 0, 10) === 0 && clamp(11, 0, 10) === 10 && clamp(5, 0, 10) === 5);
+  ok("band 下限", band(0, 2.3, 2.8) === 0);
+  ok("band 上限", band(9, 2.3, 2.8) === 1);
+  ok("band 中点", near(band(2.55, 2.3, 2.8), 0.5));
+  ok("routesOpacity 概览全显", routesOpacity(1.8) === 1);
+  ok("routesOpacity 淡出中点", near(routesOpacity(2.55), 0.5));
+  ok("routesOpacity 放大消失", routesOpacity(3.6) === 0);
+  ok("detailOpacity 概览隐藏", detailOpacity(1.8) === 0);
+  ok("detailOpacity 淡入中点", near(detailOpacity(2.75), 0.5));
+  ok("detailOpacity 放大全显", detailOpacity(3.6) === 1);
+  ok("交叉带重叠 (2.5-2.8 两层同显)", routesOpacity(2.6) > 0 && detailOpacity(2.6) > 0);
+
+  const d = { mapW: 936, mapH: 468, areaW: 390, areaH: 844 };
+  const b = bounds(2, d); // 936*2-390=1482; 468*2-844=92
+  ok("bounds 溢出", b.x[0] === -1482 && b.x[1] === 0 && b.y[0] === -92 && b.y[1] === 0);
+  const bc = bounds(1.5, d); // 936*1.5-390=1014; 468*1.5-844=-142 → y 居中
+  ok("bounds 内容短居中", bc.x[0] === -1014 && bc.y[0] === 71 && bc.y[1] === 71);
+
+  ok("橡皮筋阻尼", near(dampedClamp(-600, -576, 0, 0.3), -583.2));
+  ok("橡皮筋界内无阻尼", dampedClamp(-100, -576, 0, 0.3) === -100);
+
+  // 锚点缩放不变式：锚点下地图点不动
+  const z = anchorZoom(-649, -100, 2, 150, 400);
+  ok("锚点缩放 x 不动", near((150 - z.tx) / 2, (150 - (-649)) / 1));
+  ok("锚点缩放 y 不动", near((400 - z.ty) / 2, (400 - (-100)) / 1));
+  // 捏合严格跟手不变式：mx*s + tx = cx 恒成立
+  const pa = pinchAnchor(443.03, 221.5, 250, 400, 4.4231);
+  ok("捏合锁定 x", near(443.03 * 4.4231 + pa.tx, 250));
+  ok("捏合锁定 y", near(221.5 * 4.4231 + pa.ty, 400));
+
+  const s0 = 1.8034;
+  ok("双击放大 2x", near(dblTapTarget(s0, s0, 4), 3.6068));
+  ok("双击回退 (s>s0*1.6)", dblTapTarget(2.9, s0, 4) === s0);
+  ok("双击 2.5 仍放大", near(dblTapTarget(2.5, s0, 4), 3.6068));
+  ok("双击封顶 maxS (2*s0>maxS)", near(dblTapTarget(1.2, 1.2, 2), 2));
+
+  ok("markerFont(1)", markerFont(1) === "14px");
+  ok("markerFont(3.6)", markerFont(3.6) === "3.889px");
+
+  const v0 = initialView([], 936, 468, 390, 844);
+  ok("初始视图 cover s0", near(v0.s0, 844 / 468));
+  ok("初始视图空足迹对准 (0.5,0.35)", near(v0.tx, -649.0, 1) && near(v0.ty, 0, 1));
+  const v1 = initialView([{ x: 50, y: 50 }], 936, 468, 390, 844);
+  ok("初始视图足迹中心", near(v1.tx, -(0.5 * 936 * v1.s0 - 195), 1));
+}
+
+// ---------- 4) mapGesture.wxs 沙盒手势模拟 ----------
+{
+  // 桩：记录每个组件的 setStyle 调用与 callMethod 探针
+  function makePage() {
+    const comps = {};
+    const calls = [];
+    const getComp = (sel) => comps[sel] || (comps[sel] = { sel, styles: {}, setStyle(s) { Object.assign(this.styles, s); } });
+    return {
+      comps, calls,
+      ins: {
+        selectComponent: (sel) => getComp(sel),
+        callMethod: (name, arg) => { calls.push({ name, arg }); }
+      }
+    };
+  }
+  // wxs require 的是 .wxs；沙盒里把它重定向到 map-logic.js（内容逐字节一致，等价）。
+  // 每个场景取全新模块实例（wxs 的 st 是模块级状态，对应真实每页面一个实例）
+  let wxsSrc = fs.readFileSync(path.join(PAGE, "mapGesture.wxs"), "utf8");
+  wxsSrc = wxsSrc.replace("require('./map-logic.wxs')", "require(" + JSON.stringify(path.join(PAGE, "map-logic.js").split("\\").join("/")) + ")");
+  function freshGesture() {
+    const mod = { exports: {} };
+    new Function("module", "require", wxsSrc)(mod, () => logic);
+    return mod.exports;
+  }
+
+  const ds = { mapW: 936, mapH: 468, areaW: 390, areaH: 844, initTx: 0, initTy: 0, initS: 1 };
+  const v0 = logic.initialView([], 936, 468, 390, 844);
+  ds.initTx = v0.tx; ds.initTy = v0.ty; ds.initS = v0.s0;
+  const ev = (touches, changed, ts) => ({
+    instance: { getDataset: () => ds },
+    touches, changedTouches: changed || touches, timeStamp: ts
+  });
+  const t = (x, y) => ({ pageX: x, pageY: y });
+
+  // 场景 A：首次触摸初始化
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(100, 200)], null, 1000), p.ins);
+    const tf = p.comps[".map-canvas"].styles.transform || "";
+    ok("A 初始化 transform", tf.includes(`translate3d(${ds.initTx}px,${ds.initTy}px,0) scale(${ds.initS})`), tf);
+    ok("A 标记字号", p.comps[".markers-layer"].styles.fontSize === logic.markerFont(ds.initS));
+    ok("A 概览航线全显", p.comps[".routes-img"].styles.opacity === 1);
+    ok("A 细节层隐藏", p.comps[".detail-clip"].styles.opacity === 0);
+    ok("A 逐帧无过渡", p.comps[".map-canvas"].styles.transition === "none");
+  }
+
+  // 场景 B：单指拖动 + 越界橡皮筋 + 松手回弹
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(100, 300)], null, 1000), p.ins);
+    gesture.touchmove(ev([t(700, 300)], null, 1050), p.ins); // +600 界内
+    const b = logic.bounds(ds.initS, ds);
+    const raw = ds.initTx + 600;
+    const expect = raw <= b.x[1] ? raw : raw > 0 ? raw * logic.DAMPING : raw; // 简化：本例 -649+600=-49 界内
+    let cv = p.comps[".map-canvas"].styles.transform.match(/translate3d\((-?[\d.]+)px/);
+    ok("B 界内拖动跟手", cv && near(parseFloat(cv[1]), expect, 1e-6), cv && cv[1]);
+    gesture.touchmove(ev([t(1500, 300)], null, 1100), p.ins); // +800 → raw 751 越界
+    cv = p.comps[".map-canvas"].styles.transform.match(/translate3d\((-?[\d.]+)px/);
+    ok("B 越界橡皮筋 0.3 阻尼", cv && near(parseFloat(cv[1]), 751 * logic.DAMPING, 1e-6), cv && cv[1]);
+    gesture.touchend(ev([], [t(1500, 300)], 1200), p.ins);
+    cv = p.comps[".map-canvas"].styles.transform.match(/translate3d\((-?[\d.]+)px/);
+    ok("B 松手回弹到界", cv && parseFloat(cv[1]) === 0, cv && cv[1]);
+    ok("B 松手挂过渡", (p.comps[".map-canvas"].styles.transition || "").includes("0.25s"));
+  }
+
+  // 场景 C：双指捏合严格跟手 + 超上限阻尼 + 松手 clamp
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(100, 400), t(200, 400)], null, 1000), p.ins);
+    gesture.touchmove(ev([t(100, 400), t(400, 400)], null, 1050), p.ins); // 距离 x3，中心 150→250
+    const ns = logic.dampedClamp(ds.initS * 3, logic.SCALE_MIN, logic.SCALE_MAX, logic.DAMPING);
+    const tf = p.comps[".map-canvas"].styles.transform || "";
+    ok("C 超上限阻尼 scale", tf.includes(`scale(${ns})`), tf);
+    // 严格跟手不变式：起手中心(150,400)下地图点锁定在新中心(250,400)下
+    const m = tf.match(/translate3d\((-?[\d.]+)px,(-?[\d.]+)px,0\) scale\(([\d.]+)\)/);
+    const s = parseFloat(m[3]), tx = parseFloat(m[1]), ty = parseFloat(m[2]);
+    const p0x = (150 - ds.initTx) / ds.initS;
+    const p0y = (400 - ds.initTy) / ds.initS;
+    ok("C 起手锚点地图点跟随 x", near((250 - tx) / s, p0x, 1e-6), `${(250 - tx) / s} vs ${p0x}`);
+    ok("C 起手锚点地图点跟随 y", near((400 - ty) / s, p0y, 1e-6), `${(400 - ty) / s} vs ${p0y}`);
+    ok("C 捏合中无过渡", p.comps[".map-canvas"].styles.transition === "none");
+    gesture.touchend(ev([], [t(100, 400), t(400, 400)], 1200), p.ins);
+    const tf2 = p.comps[".map-canvas"].styles.transform || "";
+    ok("C 松手 clamp 到 maxS", tf2.includes("scale(4)"), tf2);
+  }
+
+  // 场景 D：捏合中抬一指接管拖动（不收敛）
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(100, 400), t(200, 400)], null, 1000), p.ins);
+    gesture.touchmove(ev([t(100, 400), t(400, 400)], null, 1050), p.ins);
+    gesture.touchend(ev([t(100, 400)], [t(400, 400)], 1100), p.ins); // 抬一指
+    const tf = p.comps[".map-canvas"].styles.transform || "";
+    ok("D 抬指不收敛过渡", p.comps[".map-canvas"].styles.transition === "none");
+    const m = tf.match(/translate3d\((-?[\d.]+)px/);
+    gesture.touchmove(ev([t(160, 400)], null, 1150), p.ins); // 继续拖 +60
+    const m2 = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
+    ok("D 接管后继续拖动", m2 && near(parseFloat(m2[1]), parseFloat(m[1]) + 60, 1e-6), `${m[1]}→${m2 && m2[1]}`);
+  }
+
+  // 场景 E：双击放大/回退 + LOD 不透明度探针
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(150, 300)], null, 1000), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1050), p.ins);   // 第一击
+    gesture.touchstart(ev([t(150, 300)], null, 1150), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1200), p.ins);   // 第二击 50ms 后
+    const sc = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("E 双击放大 2x", sc && near(parseFloat(sc[1]), ds.initS * 2, 1e-9), sc && sc[1]);
+    const probe1 = p.calls.filter((c) => c.name === "onWxsTouch" && c.arg.phase === "end-dbl").pop();
+    ok("E 放大带 LOD 探针", probe1 && probe1.arg.ro === 0 && probe1.arg.dO === 1, probe1 && JSON.stringify(probe1.arg));
+    // 再双击 → 回初始视野
+    gesture.touchstart(ev([t(150, 300)], null, 2000), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 2050), p.ins);
+    gesture.touchstart(ev([t(150, 300)], null, 2150), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 2200), p.ins);
+    const sc2 = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("E 再双击回退 s0", sc2 && near(parseFloat(sc2[1]), ds.initS, 1e-9), sc2 && sc2[1]);
+    // 拖动后单击不触发缩放
+    const sBefore = sc2[1];
+    gesture.touchstart(ev([t(150, 300)], null, 3000), p.ins);
+    gesture.touchmove(ev([t(300, 300)], null, 3050), p.ins); // moved>8
+    gesture.touchend(ev([], [t(300, 300)], 3100), p.ins);
+    gesture.touchstart(ev([t(150, 300)], null, 3150), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 3200), p.ins);
+    const sc3 = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("E 拖动后不误触发双击", sc3 && sc3[1] === sBefore, sc3 && sc3[1]);
+  }
+
+  // 场景 F：touchcancel 等价 touchend（回弹）
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(100, 300)], null, 1000), p.ins);
+    gesture.touchmove(ev([t(1500, 300)], null, 1050), p.ins);
+    const mid = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
+    gesture.touchcancel(ev([], [t(1500, 300)], 1100), p.ins);
+    const cv = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
+    ok("F cancel 回弹", cv && parseFloat(cv[1]) === 0 && parseFloat(mid[1]) !== 0, `${mid[1]}→${cv[1]}`);
+  }
+}
+
+// ---------- 5) 资产像素校验 ----------
+function decodePNG(p) {
+  const b = fs.readFileSync(p);
+  if (b.readUInt32BE(0) !== 0x89504e47) throw new Error("not png");
+  let o = 8, w = 0, h = 0, ct = -1; const id = [];
+  while (o < b.length) {
+    const L = b.readUInt32BE(o), T = b.toString("ascii", o + 4, o + 8), d = b.subarray(o + 8, o + 8 + L);
+    if (T === "IHDR") { w = d.readUInt32BE(0); h = d.readUInt32BE(4); ct = d[9]; } else if (T === "IDAT") id.push(d); else if (T === "IEND") break;
+    o += 12 + L;
+  }
+  const ch = ct === 6 ? 4 : ct === 2 ? 3 : -1;
+  const raw = zlib.inflateSync(Buffer.concat(id));
+  const st = w * ch;
+  const out = Buffer.alloc(h * st);
+  let pos = 0;
+  for (let y = 0; y < h; y++) {
+    const f = raw[pos++]; const line = raw.subarray(pos, pos + st); pos += st; const row = y * st;
+    for (let x = 0; x < st; x++) {
+      const a = x >= ch ? out[row + x - ch] : 0, bb = y > 0 ? out[row - st + x] : 0, c = x >= ch && y > 0 ? out[row - st + x - ch] : 0;
+      let v = line[x];
+      if (f === 1) v += a; else if (f === 2) v += bb; else if (f === 3) v += (a + bb) >> 1;
+      else if (f === 4) { const pp = a + bb - c, pa = Math.abs(pp - a), pb = Math.abs(pp - bb), pc = Math.abs(pp - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? bb : c; }
+      out[row + x] = v & 255;
+    }
+  }
+  return { w, h, ch, data: out, ct };
+}
+{
+  const A = path.join(ROOT, "..", "miniprogram", "assets");
+  const base = decodePNG(path.join(A, "map-base.png"));
+  const routes = decodePNG(path.join(A, "map-routes.png"));
+  const detail = decodePNG(path.join(A, "map-detail.png"));
+  ok("L0 尺寸 3600x1800", base.w === 3600 && base.h === 1800);
+  ok("L0 不透明 RGB", base.ct === 2);
+  ok("L1 尺寸 2400x1200", routes.w === 2400 && routes.h === 1200);
+  ok("L1 透明 RGBA", routes.ct === 6);
+  ok("L2 尺寸 1080x720", detail.w === 1080 && detail.h === 720);
+  ok("L2 不透明 RGB", detail.ct === 2);
+
+  const px = (img, x, y) => { const i = (y * img.w + x) * img.ch; return [img.data[i], img.data[i + 1], img.data[i + 2], img.ch === 4 ? img.data[i + 3] : 255]; };
+  const near = (p, hex, tol) => Math.abs(p[0] - hex[0]) <= tol && Math.abs(p[1] - hex[1]) <= tol && Math.abs(p[2] - hex[2]) <= tol;
+  const LAND = [0xe9, 0xe0, 0xcc];
+
+  // L1 在陆地位置透明（陆地把底图透出来）；容差 3 严格取纯陆地色
+  let n = 0, a0 = 0;
+  for (let y = 0; y < base.h; y += 32) for (let x = 0; x < base.w; x += 32) {
+    const i = (y * base.w + x) * base.ch;
+    if (!near([base.data[i], base.data[i + 1], base.data[i + 2]], LAND, 3)) continue;
+    n++;
+    const x2 = Math.min(routes.w - 1, Math.round(x / base.w * routes.w));
+    const y2 = Math.min(routes.h - 1, Math.round(y / base.h * routes.h));
+    if (px(routes, x2, y2)[3] === 0) a0++;
+  }
+  ok("L1 陆地位置 alpha=0 (≥95%)", n > 500 && a0 / n >= 0.95, `${a0}/${n}`);
+
+  // 经纬网只在 L1（与航线同带淡出），L0 无网格（高倍放大无残线）。
+  // 全图色扫描不可行：网格 #e2d9c8 与陆地 #e9e0cc 只差 (7,7,4)，抗锯齿边必然串扰。
+  // 改按已知网格坐标扫线：world-map.svg 竖线 x=83.33×i (viewBox 1000)，L1 像素 x=200×i、
+  // L0 x=300×i。L1 只需 alpha>100（透明底，航线/圆环色与网格差 ≥20）；L0 容差 6 排除
+  // 纯陆地（差 7），残余仅陆地边抗锯齿噪声（实测 <60/列），真网格虚线应有数百/列。
+  const GRID_R = [0xe2, 0xd9, 0xc8];
+  const colHits = (img, x, tol, needA) => {
+    let c = 0;
+    for (let y = 0; y < img.h; y++) {
+      const p = px(img, x, y);
+      if (needA && p[3] <= 100) continue;
+      if (near(p, GRID_R, tol)) c++;
+    }
+    return c;
+  };
+  let g0 = 0, g1 = 0, g1min = Infinity;
+  for (let i = 1; i <= 11; i++) {
+    const h0 = colHits(base, Math.round(83.3333 * i * (base.w / 1000)), 6, false);
+    const h1 = colHits(routes, Math.round(83.3333 * i * (routes.w / 1000)), 8, true);
+    g0 += h0; g1 += h1; g1min = Math.min(g1min, h1);
+  }
+  ok("L0 无经纬网", g0 < 200, `${g0} 命中/11列(应只剩边噪声)`);
+  ok("L1 有经纬网", g1 > 1500 && g1min > 50, `${g1} 命中/11列 最少列 ${g1min}`);
+}
+
+console.log(`\n${pass} 通过 / ${fail} 失败`);
+process.exit(fail ? 1 : 0);
