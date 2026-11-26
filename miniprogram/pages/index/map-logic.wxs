@@ -143,9 +143,9 @@ function animEase(p) {
   var t = p, i, d, dv;
   for (i = 0; i < 8; i++) {
     d = bez(t, 0, ANIM.ex) - p;
-    if (d < 1e-6 && d > -1e-6) break;
+    if (d < 0.000001 && d > -0.000001) break;
     dv = 6 * t * (1 - t) * ANIM.ex + 3 * t * t; // x 分量导数（x1=0：3(1-t)²·0 + 6t(1-t)ex + 3t²）
-    if (dv < 1e-6) break;
+    if (dv < 0.000001) break;
     t -= d / dv;
     if (t > 1) t = 1; if (t < 0) t = 0;
   }
