@@ -132,6 +132,15 @@ for (const sel of [".map-canvas", ".home-btn", ".stats"]) {
   const el = await page.$(`${sel}.fade-in`);
   ok(`fade-in ${sel}`, !!el, el ? "" : "wxml 挂点丢失");
 }
+// stats 文字级断言（text 插值可读，p 块 text 化同配方）：动态数字必须真渲染进
+// 模板串——「到过 N 座城市 · M 个国家」与 data.cityCount/countryCount 逐字相等
+{
+  const statsEl = await page.$(".stats");
+  const statsTxt = statsEl ? await statsEl.text() : "";
+  const pd = await page.data();
+  const expect = `到过 ${pd.cityCount} 座城市 · ${pd.countryCount} 个国家 · 双击/双指缩放`;
+  ok("stats 数字渲染", statsTxt === expect, `"${statsTxt}"`);
+}
 
 // 6) wx:for 渲染完整性
 const markers = await page.$$(".marker");
