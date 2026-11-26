@@ -23,6 +23,7 @@ var SCALE_MAX = 4;
 var RUBBER_C = 0.55; // WebKit iOS 橡皮筋刚度系数（UIScrollView 同款）
 var MARKER_EM = 14;  // 标记 em 基准：font-size = 14/s px，标记屏幕尺寸恒定
 var DOUBLE_SLOP = 40; // 双击两击最大间距 px（Flutter GestureDetector doubleTapSlop 惯例，平方比较）
+var TAP_MOVE = 8;     // tap slop：单指触摸累计位移门槛 px——双击判定与标记点按共用（拖动后不算 tap）
 // 双指轻点缩小（maplibre TapZoomOut 同款：两指同点、短暂停留、同时抬起 → 缩小 1 级）
 var TAP2 = {
   winMs: 500,  // 最长触摸时长（TapRecognizer MAX_TOUCH_TIME，超窗不算轻点）
@@ -189,6 +190,7 @@ module.exports = {
   RUBBER_C: RUBBER_C,
   MARKER_EM: MARKER_EM,
   DOUBLE_SLOP: DOUBLE_SLOP,
+  TAP_MOVE: TAP_MOVE,
   TAP2: TAP2,
   FLING: FLING,
   ANIM: ANIM,

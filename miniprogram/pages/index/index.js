@@ -67,14 +67,14 @@ Page({
   onWxsTouch(e) {
     this.setData({ wxsProbe: e || "?" });
   },
-  // 点城市标记（WXS 手势层不拦截 tap）：有手帖进游记，没有则提示
-  // 500ms 节流：双击缩放与标记点按并存，防 navigateTo 双跳
-  openCity(e) {
+  // 点城市标记（WXS 手势层裁决 tap slop 后回传 payload：拖动/捏合起手落在标记上不算点按）：
+  // 有手帖进游记，没有则提示。500ms 节流：双击缩放与标记点按并存，防 navigateTo 双跳
+  openCity(payload) {
     const now = Date.now();
     if (this._lastOpen && now - this._lastOpen < 500) return;
     this._lastOpen = now;
-    const trip = e.currentTarget.dataset.trip;
-    const name = e.currentTarget.dataset.name || "此城";
+    const trip = payload && payload.trip;
+    const name = (payload && payload.name) || "此城";
     if (trip) {
       wx.navigateTo({ url: `/pages/trip/trip?id=${trip}` });
     } else {

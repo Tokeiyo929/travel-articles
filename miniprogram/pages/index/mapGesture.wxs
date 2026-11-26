@@ -20,6 +20,8 @@
 //     变换天然吸附地图点——旧的层 scale(1/s) 会把标记位置除以 s，缩放后飞离地图点
 //  8) LOD 缩放分带（Leaflet 瓦片金字塔/maplibre zoom 分带惯例）：航线+经纬网层
 //     2.3→2.8 淡出、细节区域层 2.5→3.0 淡入（常数在 logic.FADES，只此一份）
+//  9) 标记点按 tap slop 裁决：标记 tap 收编进手势引擎（onMarkerTap），拖动/捏合后
+//     累计位移超 TAP_MOVE 不算点按——不依赖端上合成 tap 的移动抑制
 // dataset 挂在事件绑定节点：mapW/mapH/areaW/areaH(px)、initTx/initTy/initS
 
 var logic = require('./map-logic.wxs');
@@ -195,7 +197,7 @@ function touchend(e, ins) {
   // 双击缩放：300ms 窗口 + 两击位置 slop 内（Flutter doubleTapSlop 惯例）、非拖动，
   // 相对初始视野 2x 往返（以双击点为锚，微信图集同款）
   var now = e.timeStamp;
-  if (st.moved < 8) {
+  if (st.moved < logic.TAP_MOVE) {
     var acx0 = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].pageX : d.areaW / 2;
     var acy0 = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].pageY : d.areaH / 2;
     var sdx = acx0 - st.lastTapX, sdy = acy0 - st.lastTapY;
@@ -221,7 +223,7 @@ function touchend(e, ins) {
   // 非双击：尾采样测速，Leaflet 闭式规划起惯性滑行（窗外样本/低速走原回弹路径）
   var v = logic.velocityFrom(st.h0, st.h1);
   st.h0 = null; st.h1 = null;
-  if (st.moved >= 8 && logic.flingStart(v) && startFling(ins, d, v)) {
+  if (st.moved >= logic.TAP_MOVE && logic.flingStart(v) && startFling(ins, d, v)) {
     return;
   }
   // 慢放/慢拖：若越界（橡皮筋中）则按 raw 回弹，帧驱动收敛（无变化只上报）
@@ -304,9 +306,19 @@ function dist(a, b) {
   return Math.sqrt(dx * dx + dy * dy) || 1;
 }
 
+// 标记点按裁决（tap slop）：标记 tap 事件收编进手势引擎——触摸序列累计位移超门槛
+// （拖动/捏合起手落在标记上）不算点按，吞掉；纯 tap 才回传 openCity。
+// 成熟地图库（Leaflet/maplibre）统一由手势层裁决 tap，不依赖端上合成 tap 的移动抑制
+function onMarkerTap(e, ins) {
+  if (st.moved >= logic.TAP_MOVE) return;
+  var ds = e.instance.getDataset();
+  ins.callMethod('openCity', { trip: ds.trip, name: ds.name });
+}
+
 module.exports = {
   touchstart: touchstart,
   touchmove: touchmove,
   touchend: touchend,
-  touchcancel: touchend
+  touchcancel: touchend,
+  onMarkerTap: onMarkerTap
 };

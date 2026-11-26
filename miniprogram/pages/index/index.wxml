@@ -30,7 +30,7 @@
         wx:key="name"
         class="marker"
         style="left: {{item.x}}%; top: {{item.y}}%;"
-        bindtap="openCity"
+        bind:tap="{{gesture.onMarkerTap}}"
         data-trip="{{item.trip}}"
         data-name="{{item.name}}"
       >

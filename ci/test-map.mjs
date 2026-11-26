@@ -538,6 +538,39 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     const sc4 = (p4.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
     ok("M minS 轻点 scale 保持 1", sc4 && near(parseFloat(sc4[1]), logic.SCALE_MIN, 1e-9), sc4 && sc4[1]);
   }
+
+  // 场景 N：标记点按裁决（tap slop 收编进手势引擎——拖动起手落在标记上不算点按）
+  {
+    const mk = { instance: { getDataset: () => ({ trip: "t-abc", name: "巴黎" }) } };
+    // a) 纯 tap：touchstart+touchend 无移动 → openCity 回传 payload
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(150, 300)], null, 1000), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1050), p.ins);
+    gesture.onMarkerTap(mk, p.ins);
+    const hit = p.calls.filter((c) => c.name === "openCity").pop();
+    ok("N 纯 tap 回传 openCity", hit && hit.arg.trip === "t-abc" && hit.arg.name === "巴黎",
+      hit && JSON.stringify(hit.arg));
+    // b) 拖动后 tap 事件吞掉（moved ≥ TAP_MOVE，拖动起手落在标记上不再误开详情）
+    const p2 = makePage();
+    const g2 = freshGesture();
+    g2.touchstart(ev([t(150, 300)], null, 1000), p2.ins);
+    g2.touchmove(ev([t(250, 300)], null, 1050), p2.ins);   // moved += 100
+    g2.touchend(ev([], [t(250, 300)], 1100), p2.ins);
+    g2.onMarkerTap(mk, p2.ins);
+    ok("N 拖动后吞掉点按", !p2.calls.some((c) => c.name === "openCity"),
+      JSON.stringify(p2.calls.map((c) => c.name)));
+    // c) 门槛=TAP_MOVE：slop 内微动（7px）仍回传，常数钉 8
+    ok("N TAP_MOVE 常数=8", logic.TAP_MOVE === 8, logic.TAP_MOVE);
+    const p3 = makePage();
+    const g3 = freshGesture();
+    g3.touchstart(ev([t(150, 300)], null, 1000), p3.ins);
+    g3.touchmove(ev([t(157, 300)], null, 1050), p3.ins);   // moved = 7 < 8
+    g3.touchend(ev([], [t(157, 300)], 1100), p3.ins);
+    g3.onMarkerTap(mk, p3.ins);
+    ok("N slop 内微动仍回传", p3.calls.some((c) => c.name === "openCity"),
+      JSON.stringify(p3.calls.map((c) => c.name)));
+  }
 }
 
 // ---------- 5) 资产像素校验 ----------
