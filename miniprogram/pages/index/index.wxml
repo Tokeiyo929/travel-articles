@@ -45,5 +45,7 @@
   </view>
 
   <view class="brand" style="padding-top: {{brandPadTop}}px;">山河手帖 · TRAVEL ATLAS</view>
+  <!-- 回到初始视野（WXS onHomeTap：startAnim 帧驱动回 initTx/initTy/initS） -->
+  <view class="home-btn" bind:tap="{{gesture.onHomeTap}}">⌂ 回到足迹</view>
   <view class="stats">到过 <text class="accent">{{cityCount}}</text> 座城市 · <text class="accent">{{countryCount}}</text> 个国家 · 双指缩放</view>
 </view>

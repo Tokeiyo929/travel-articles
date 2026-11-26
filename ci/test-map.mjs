@@ -604,6 +604,48 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     gesture.touchend(evC([], [t(200, 300)], 1150), p.ins);
     ok("O dataset 每手势只读一次", n === 1, n);
   }
+
+  // 场景 Q：回到初始视野按钮（Leaflet setView(initial)）+ startAnim/startFling 防御清残余帧
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(100, 300)], null, 1000), p.ins);
+    gesture.touchmove(ev([t(400, 500)], null, 1050), p.ins);   // 拖离初始视图
+    gesture.touchend(ev([], [t(400, 500)], 1100), p.ins);
+    const away = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px,(-?[\d.]+)px.*scale\(([\d.]+)\)/);
+    // 未触摸过地图（st.d 未建立）按钮不炸：全新沙盒直接点
+    freshGesture().onHomeTap({ instance: null }, makePage().ins);
+    ok("Q 未触摸点按钮无害", true);
+    // 点按钮 → probe 'home' 上报初始视图意图值 → 帧驱动回初始视图（精确断言）
+    gesture.onHomeTap({ instance: null }, p.ins);
+    const home = p.calls.filter((c) => c.name === "onWxsTouch" && c.arg.phase === "home").pop();
+    ok("Q probe 上报 home 意图值", home && near(home.arg.tx, ds.initTx, 1e-9)
+      && near(home.arg.ty, ds.initTy, 1e-9) && near(home.arg.s, ds.initS, 1e-9),
+      home && JSON.stringify(home.arg));
+    gesture.__pump(20);
+    const cv = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px,(-?[\d.]+)px.*scale\(([\d.]+)\)/);
+    ok("Q 回到初始视图", cv && near(parseFloat(cv[1]), ds.initTx, 1e-6)
+      && near(parseFloat(cv[2]), ds.initTy, 1e-6) && near(parseFloat(cv[3]), ds.initS, 1e-6),
+      cv && cv[0]);
+    ok("Q 确实离开过初始视图", away && !near(parseFloat(away[1]), ds.initTx, 1), away && away[0]);
+  }
+
+  // 场景 R：非手势路径挂帧前清残余 timer（onHomeTap 连点两次，动画从当前值续跑不叠帧）
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(100, 300)], null, 1000), p.ins);
+    gesture.touchmove(ev([t(400, 500)], null, 1050), p.ins);
+    gesture.touchend(ev([], [t(400, 500)], 1100), p.ins);
+    gesture.onHomeTap({ instance: null }, p.ins);   // 第一次：挂帧
+    const started1 = gesture.__timers.started, cleared1 = gesture.__timers.cleared;
+    gesture.onHomeTap({ instance: null }, p.ins);   // 第二次：清旧挂新（差值：+1 挂 +1 清）
+    ok("R 连点清旧挂新", gesture.__timers.started === started1 + 1 && gesture.__timers.cleared === cleared1 + 1,
+      `started=${gesture.__timers.started} cleared=${gesture.__timers.cleared}`);
+    gesture.__pump(20);
+    const cv = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px,(-?[\d.]+)px.*scale\(([\d.]+)\)/);
+    ok("R 终态仍回初始视图", cv && near(parseFloat(cv[3]), ds.initS, 1e-6), cv && cv[3]);
+  }
 }
 
 // ---------- 5) 资产像素校验 ----------

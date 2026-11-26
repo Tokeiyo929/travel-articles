@@ -25,6 +25,8 @@
 //     累计位移超 TAP_MOVE 不算点按——不依赖端上合成 tap 的移动抑制
 // 10) touchcancel 独立处置（maplibre/Leaflet cancel 只 reset）：瞬时 clamp 落位不挂动画、
 //     不挂双击窗、状态复位——取消的序列没有后续事件替动画收尾
+// 11) 回到初始视野按钮（Leaflet setView(initial)/maplibre flyTo(home) 标配）：startAnim
+//     帧驱动回 (initTx, initTy, initS)，连点天然幂等（新动画从当前渲染值继续）
 // dataset 挂在事件绑定节点：mapW/mapH/areaW/areaH(px)、initTx/initTy/initS
 
 var logic = require('./map-logic.wxs');
@@ -261,6 +263,9 @@ function touchcancel(e, ins) {
 // 到目标；再抓屏 touchstart 清定时器即从当前渲染值继续。probe 立即上报目标值
 // （意图），无变化则只上报不挂帧
 function startAnim(ins, d, nx, ny, ns, phase) {
+  // 防御：手势路径进 touchend 时 touchstart 已清过 timer；非手势路径（onHomeTap 等）
+  // 直接进入，必须清掉残余帧驱动，否则旧帧回调踩新句柄叠帧
+  if (st.timer) { clearInterval(st.timer); st.timer = null; }
   probe(ins, phase, nx, ny, ns);
   if (nx === st.tx && ny === st.ty && ns === st.s) return;
   var x0 = st.tx, y0 = st.ty, s0 = st.s;
@@ -288,6 +293,7 @@ function startAnim(ins, d, nx, ny, ns, phase) {
 function startFling(ins, d, v) {
   var plan = logic.flingPlan(v.vx, v.vy);
   if (!plan) return false;
+  if (st.timer) { clearInterval(st.timer); st.timer = null; } // 同 startAnim 防御
   var b = logic.bounds(st.s, d);
   var x0 = st.rawX, y0 = st.rawY;
   var frame = 0;
@@ -329,6 +335,14 @@ function dist(a, b) {
   return Math.sqrt(dx * dx + dy * dy) || 1;
 }
 
+// 回到初始视野按钮：双击只缩放不归位，拖远后唯一回位路径（Leaflet setView 同款）。
+// dataset 取 touchstart 缓存的 st.d（.page 根节点已挂 initTx/initTy/initS）；
+// 未触摸过地图时初始视图本就在位，直接忽略
+function onHomeTap(e, ins) {
+  if (!st.ready || !st.d) return;
+  startAnim(ins, st.d, st.d.initTx, st.d.initTy, st.d.initS, 'home');
+}
+
 // 标记点按裁决（tap slop）：标记 tap 事件收编进手势引擎——触摸序列累计位移超门槛
 // （拖动/捏合起手落在标记上）不算点按，吞掉；纯 tap 才回传 openCity。
 // 成熟地图库（Leaflet/maplibre）统一由手势层裁决 tap，不依赖端上合成 tap 的移动抑制
@@ -343,5 +357,6 @@ module.exports = {
   touchmove: touchmove,
   touchend: touchend,
   touchcancel: touchcancel,
-  onMarkerTap: onMarkerTap
+  onMarkerTap: onMarkerTap,
+  onHomeTap: onHomeTap
 };

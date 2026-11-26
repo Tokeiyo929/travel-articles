@@ -170,3 +170,17 @@
   pointer-events: none;
 }
 .accent { color: #a4452c; }
+/* 回到初始视野按钮：品牌纸色胶囊，与 brand/stats 渐变同源 */
+.home-btn {
+  position: absolute;
+  right: 16px;
+  bottom: 52px;
+  padding: 7px 14px;
+  background: rgba(248, 244, 236, 0.92);
+  border-radius: 999px;
+  font-size: 12px;
+  letter-spacing: 1px;
+  color: #2c2620;
+  box-shadow: 0 1px 6px rgba(44, 38, 32, 0.18);
+}
+.home-btn:active { background: rgba(164, 69, 44, 0.92); color: #f8f4ec; }
