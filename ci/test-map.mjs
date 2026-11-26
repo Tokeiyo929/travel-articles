@@ -27,7 +27,10 @@ function near(a, b, eps = 1e-9) { return Math.abs(a - b) <= eps; }
     .replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
   const bad = [
     [/\bconst\b/, "const"], [/\blet\b/, "let"], [/=>/, "箭头函数"], [/`/, "模板串"],
-    [/\bclass\b/, "class"], [/\.\.\./, "展开/剩余"], [/for\s*\(\s*(const|let|var)\s+\w+\s+of\b/, "for..of"]
+    [/\bclass\b/, "class"], [/\.\.\./, "展开/剩余"], [/for\s*\(\s*(const|let|var)\s+\w+\s+of\b/, "for..of"],
+    // 科学计数法字面量：JS 合法但 WXS 编译器炸（Unexpected token，IDE 白屏，6e0ffd3）；
+    // 沙盒用 Node 引擎跑测不出，只能 lint 拦。\b 守门避开 x123e4 类标识符
+    [/\b\d(?:\.\d+)?[eE][+-]?\d+\b/, "科学计数法（WXS 编译器不支持）"]
   ];
   for (const [re, label] of bad) ok(`ES5 禁 ${label}`, !re.test(src));
 }
