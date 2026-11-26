@@ -166,7 +166,7 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     gesture.touchmove(ev([t(1500, 300)], null, 1100), p.ins); // +800 → raw 751 越界
     cv = p.comps[".map-canvas"].styles.transform.match(/translate3d\((-?[\d.]+)px/);
     ok("B 越界 WebKit 橡皮筋", cv && near(parseFloat(cv[1]), logic.rubberOffset(751, ds.areaW), 1e-6), cv && cv[1]);
-    // 慢速尾帧压末速（60px/500ms=0.12 < startV 0.15）：拖过头慢慢松手走回弹，不误起惯性
+    // 尾采样隔 500ms 超 50ms 测速窗（Leaflet _prunePositions）：测速作废，拖过头慢慢松手走回弹
     gesture.touchmove(ev([t(1560, 300)], null, 1600), p.ins);
     gesture.touchend(ev([], [t(1560, 300)], 1650), p.ins);
     cv = p.comps[".map-canvas"].styles.transform.match(/translate3d\((-?[\d.]+)px/);
@@ -273,18 +273,34 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     ok("E2 同位连击才放大", sc2 && near(parseFloat(sc2[1]), ds.initS * 2, 1e-9), sc2 && sc2[1]);
   }
 
-  // 惯性纯函数（Leaflet Map.Drag / maplibre inertia 惯例的衰减模型）
+  // 惯性纯函数（Leaflet Map.Drag 闭式模型：速度×ease → 时长+总位移 → 五次幂 ease-out）
   {
     const vv = logic.velocityFrom({ t: 100, x: 0, y: 0 }, { t: 150, x: 100, y: -50 });
     ok("P velocityFrom 差分测速", near(vv.vx, 2, 1e-9) && near(vv.vy, -1, 1e-9), JSON.stringify(vv));
     ok("P velocityFrom 单样本/逆序零速", logic.velocityFrom(null, { t: 1, x: 5, y: 5 }).vx === 0
       && logic.velocityFrom({ t: 100, x: 0, y: 0 }, { t: 90, x: 5, y: 5 }).vx === 0);
-    ok("P flingNext 每帧衰减 0.95", near(logic.flingNext(1), 0.95, 1e-9), logic.flingNext(1));
-    ok("P flingNext 低于门限归零", logic.flingNext(0.02) === 0 && logic.flingNext(-0.02) === 0);
-    ok("P flingStart 门槛 0.15", logic.flingStart({ vx: 0.2, vy: 0 }) && !logic.flingStart({ vx: 0.1, vy: 0.1 }));
+    // 50ms 采样窗：窗外样本作废（Leaflet _prunePositions），窗上沿 dt=50 有效
+    ok("P velocityFrom 50ms 窗外作废/窗上沿有效",
+      logic.velocityFrom({ t: 100, x: 0, y: 0 }, { t: 160, x: 300, y: 0 }).vx === 0
+      && logic.velocityFrom({ t: 100, x: 0, y: 0 }, { t: 150, x: 500, y: 0 }).vx === 10);
+    const pl = logic.flingPlan(2, 0); // 2px/ms=2000px/s → ease 后 400px/s
+    ok("P flingPlan 时长 u/decel", near(pl.dur, 2000 / 3400 * 1000, 1e-6), pl.dur);
+    ok("P flingPlan 总距 u²·ease/(2·decel)",
+      near(pl.dx, 2000 * 2000 * 0.2 / (2 * 3400), 1e-6) && pl.dy === 0, pl.dx);
+    const pl2 = logic.flingPlan(2, 2); // 模长 ×√2：dx=dy=400×(√(2)·400/680)/2
+    const spd = Math.sqrt(400 * 400 * 2);
+    ok("P flingPlan 向量分解", near(pl2.dx, 400 * (spd / 680) / 2, 1e-6) && near(pl2.dy, pl2.dx, 1e-9),
+      `${pl2.dx},${pl2.dy}`);
+    const pl3 = logic.flingPlan(10, 0); // ease 后 2000px/s 超 inertiaMaxSpeed 1400
+    ok("P flingPlan inertiaMaxSpeed 封顶", near(pl3.dx, 1400 / 2 * (1400 / 680), 1e-6), pl3.dx);
+    ok("P flingPlan 零速 null", logic.flingPlan(0, 0) === null);
+    ok("P flingEase 零点/终点连续", logic.flingEase(0) === 0 && near(logic.flingEase(1), 1, 1e-12));
+    ok("P flingEase 五次幂", near(logic.flingEase(0.5), 1 - Math.pow(0.5, 5), 1e-12), logic.flingEase(0.5));
+    ok("P flingEase 单调", logic.flingEase(0.3) < logic.flingEase(0.7));
+    ok("P flingStart 门槛 0.13", logic.flingStart({ vx: 0.2, vy: 0 }) && !logic.flingStart({ vx: 0.1, vy: 0.1 }));
   }
 
-  // 场景 G：惯性起滑 → 衰减收敛（确定性帧驱动）
+  // 场景 G：惯性闭式规划 → 帧驱动五次幂 ease-out 滑行到位（Leaflet Map.Drag 模型）
   {
     const p = makePage();
     const gesture = freshGesture();
@@ -295,15 +311,17 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     const tm = gesture.__timers;
     ok("G 起滑挂 interval", tm.started === 1 && !!tm.cb, `started=${tm.started}`);
     const tx0 = parseFloat((p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/)[1]);
+    const plan = logic.flingPlan(1, 0); // u=1000 → ease 后 200px/s，dur 294ms，总距 29.4px
     gesture.__pump(1);
     const tf1 = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
-    ok("G 惯性首帧前进 v*dt=16px", tf1 && near(parseFloat(tf1[1]), tx0 + 16, 1e-6), tf1 && tf1[1]);
+    ok("G 惯性首帧 ease-out 前进",
+      tf1 && near(parseFloat(tf1[1]), tx0 + plan.dx * logic.flingEase(16 / plan.dur), 1e-6),
+      tf1 && tf1[1]);
     gesture.__pump(80);
-    // 等比衰减总滑距 = 16*(1-0.95^78)/0.05 ≈ 314px；逐帧无过渡，终态挂 0.25s
     const tfEnd = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
-    const total = parseFloat(tfEnd[1]) - tx0;
-    ok("G 惯性衰减终止并清 interval", tm.cb === null && tm.cleared === 1, `cleared=${tm.cleared}`);
-    ok("G 滑行总距落在衰减区间", total > 100 && total < 320, String(total));
+    ok("G 滑到闭式总距并终止",
+      tm.cb === null && tm.cleared === 1 && near(parseFloat(tfEnd[1]), tx0 + plan.dx, 1e-6),
+      `${tfEnd[1]} vs ${tx0 + plan.dx}`);
     ok("G 惯性帧无过渡/终态挂过渡",
       (p.comps[".map-canvas"].styles.transition || "").includes("0.25s"));
   }
@@ -313,9 +331,9 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     const p = makePage();
     const gesture = freshGesture();
     gesture.touchstart(ev([t(100, 300)], null, 1000), p.ins);
-    gesture.touchmove(ev([t(130, 300)], null, 1040), p.ins);
-    gesture.touchmove(ev([t(220, 300)], null, 1070), p.ins); // 90px/30ms = 3px/ms 向右
-    gesture.touchend(ev([], [t(220, 300)], 1080), p.ins);
+    gesture.touchmove(ev([t(160, 300)], null, 1040), p.ins);
+    gesture.touchmove(ev([t(340, 300)], null, 1070), p.ins); // 180px/30ms = 6px/ms 向右
+    gesture.touchend(ev([], [t(340, 300)], 1080), p.ins);    // 闭式总距 1059px 超右界
     gesture.__pump(80);
     const tfEnd = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
     ok("H 撞右界即停 tx=0", gesture.__timers.cb === null && parseFloat(tfEnd[1]) === 0, tfEnd[1]);
@@ -335,7 +353,7 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     ok("H 取消后滑行冻结", (p2.comps[".map-canvas"].styles.transform || "") === tfHold);
   }
 
-  // 场景 I：慢拖/轻放不起滑（速度低于门槛走原回弹路径）
+  // 场景 I：慢拖/轻放不起滑（0.05px/ms 低于门槛，且尾采样隔 200ms 超 50ms 窗——双门槛）
   {
     const p = makePage();
     const gesture = freshGesture();
@@ -343,6 +361,36 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     gesture.touchmove(ev([t(110, 300)], null, 1200), p.ins); // 10px/200ms = 0.05 px/ms
     gesture.touchend(ev([], [t(110, 300)], 1250), p.ins);
     ok("I 慢拖不起滑", gesture.__timers.started === 0, `started=${gesture.__timers.started}`);
+  }
+
+  // 场景 J：捏合不误入双击窗口（Leaflet：原生 dblclick 不跨捏合）
+  {
+    // a) tap → 无移动双指按下抬起 → tap：起手捏合清双击窗，第二击不放大
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(150, 300)], null, 1000), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1050), p.ins);               // 第一击挂窗
+    gesture.touchstart(ev([t(100, 300), t(200, 300)], null, 1150), p.ins);
+    gesture.touchend(ev([], [t(100, 300), t(200, 300)], 1200), p.ins);  // 双指原地按下抬起
+    gesture.touchstart(ev([t(150, 300)], null, 1220), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1270), p.ins);               // 距第一击 220ms
+    const sc1 = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("J 捏合起手清双击窗", sc1 && near(parseFloat(sc1[1]), ds.initS, 1e-9), sc1 && sc1[1]);
+
+    // b) tap → 捏合移动 → 抬一指接管 → 原地松手 → tap：捏合位移计入 moved，
+    //    松手不被当 tap（否则松手即触发双击回退、后续 tap 又误放大）
+    const p2 = makePage();
+    const g2 = freshGesture();
+    g2.touchstart(ev([t(100, 400)], null, 600), p2.ins);
+    g2.touchend(ev([], [t(100, 400)], 650), p2.ins);                    // 挂双击窗
+    g2.touchstart(ev([t(100, 400), t(200, 400)], null, 700), p2.ins);
+    g2.touchmove(ev([t(100, 400), t(400, 400)], null, 750), p2.ins);    // 捏合移动
+    g2.touchend(ev([t(100, 400)], [t(400, 400)], 800), p2.ins);         // 抬一指接管
+    g2.touchend(ev([], [t(100, 400)], 850), p2.ins);                    // 原地松手
+    g2.touchstart(ev([t(100, 400)], null, 900), p2.ins);
+    g2.touchend(ev([], [t(100, 400)], 950), p2.ins);                    // 100ms 内 tap
+    const sc2 = (p2.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("J 捏合位移计入 moved：松手后 tap 不放大", sc2 && near(parseFloat(sc2[1]), 4, 1e-9), sc2 && sc2[1]);
   }
 }
 

@@ -2,10 +2,12 @@
 // 纯数学（bounds/淡化分带/锚点缩放/橡皮筋/初始视图/双击目标/惯性）全部在 map-logic.wxs
 // （ci/sync-map-logic.mjs 从 map-logic.js 逐字节复制生成，页面 js 共用同一真源），
 // 本文件只保留触摸状态机 + setStyle 渲染：
-//  1) 松手惯性 fling（Leaflet Map.Drag / maplibre inertia 惯例）：touchmove 尾采样测速，
-//     超门槛起 setInterval 滑行——速度逐帧衰减、撞界即停（无回弹）；再抓屏立即取消
+//  1) 松手惯性 fling（Leaflet Map.Drag 闭式模型）：touchmove 尾采样测速（50ms 采样窗），
+//     松手一次规划总位移+时长（速度×easeLinearity、PosAnimation 五次幂 ease-out），
+//     setInterval 帧驱动滑行到位，撞界即停（无回弹）；再抓屏立即取消
 //  2) 逐帧 transition:'none'，松手才挂过渡（惯性帧亦无过渡）
-//  3) 越界橡皮筋：WebKit UIScrollView 指数阻尼（越界增益随距离收敛上限=视口），松手 clamp 回界
+//  3) 越界橡皮筋：WebKit UIScrollView 指数阻尼（越界增益随距离收敛上限=视口），松手 clamp
+//     回界（位移与 scale 一并收敛——捏合超限后抬一指接管再松手，scale 余量同样回界）
 //  4) 缩放 [SCALE_MIN, SCALE_MAX]，双击 300ms 窗口+两击 slop 相对初始视野往返
 //  5) 捏合严格跟手：起手捏合中心下地图点锁定在当前中心下（v4 增量式
 //     「锚新中心+位移」在缩放与中心同动时有 (k-1)×位移 二阶漂移，v5 修掉）
@@ -29,6 +31,7 @@ var st = {
   lx: 0, ly: 0,
   cx: 0, cy: 0,
   moved: 0,
+  pcx: 0, pcy: 0, pd: 0, // 捏合上一帧中心与指距（位移计入 moved，防捏合释放被当 tap）
   lastTap: 0, lastTapX: 0, lastTapY: 0, // 双击窗口：时间 + 位置 slop（Flutter doubleTapSlop）
   h0: null, h1: null,   // 惯性测速尾采样 {t,x,y}
   timer: null,          // 惯性滑行 setInterval 句柄
@@ -39,8 +42,9 @@ var st = {
 // withTransition=false 逐帧跟手；true 松手收敛（开源共识：只在这两态间切换）
 // 渲染缓存：s 未变时只写 transform（opacity/font-size 值不变，省每帧 3 次 setStyle 桥开销）
 function apply(ins, withTransition) {
+  // Leaflet zoom-anim 同款 CSS 曲线（leaflet.css：cubic-bezier(0,0,0.25,1) 0.25s）
   var t = withTransition
-    ? 'transform 0.25s ease-out, opacity 0.25s ease-out'
+    ? 'transform 0.25s cubic-bezier(0,0,0.25,1), opacity 0.25s cubic-bezier(0,0,0.25,1)'
     : 'none';
   var tf = 'translate3d(' + st.tx + 'px,' + st.ty + 'px,0) scale(' + st.s + ')';
   if (st.comp) st.comp.setStyle({ transition: t, transform: tf, '-webkit-transform': tf });
@@ -103,6 +107,9 @@ function beginPinch(t) {
   st.d0 = dist(t[0], t[1]);
   var cx = (t[0].pageX + t[1].pageX) / 2;
   var cy = (t[0].pageY + t[1].pageY) / 2;
+  st.pcx = cx; st.pcy = cy; st.pd = st.d0;
+  // 双指起手杀掉双击序列（Leaflet：原生 dblclick 不跨捏合）
+  st.lastTap = 0;
   st.mx = (cx - st.tx) / st.s;
   st.my = (cy - st.ty) / st.s;
 }
@@ -119,6 +126,9 @@ function touchmove(e, ins) {
     var ns = logic.rubberClamp(st.baseS * (d1 / (st.d0 || d1)), st.minS, st.maxS, logic.SCALE_MAX - logic.SCALE_MIN);
     var cx = (t[0].pageX + t[1].pageX) / 2;
     var cy = (t[0].pageY + t[1].pageY) / 2;
+    // 捏合位移计入 moved（中心位移+指距变化）：松手不误挂双击窗/不误判 tap
+    st.moved += Math.abs(cx - st.pcx) + Math.abs(cy - st.pcy) + Math.abs(d1 - st.pd);
+    st.pcx = cx; st.pcy = cy; st.pd = d1;
     var z = logic.pinchAnchor(st.mx, st.my, cx, cy, ns);
     st.tx = z.tx;
     st.ty = z.ty;
@@ -196,47 +206,55 @@ function touchend(e, ins) {
     st.lastTap = now;
     st.lastTapX = acx0; st.lastTapY = acy0;
   }
-  // 非双击：尾采样测速，超门槛起惯性滑行（Leaflet Map.Drag / maplibre inertia）
+  // 松手收敛：scale 橡皮筋余量 clamp 回界（捏合超限抬一指接管后松手同样生效）
+  var sPrev = st.s;
+  st.s = logic.clamp(st.s, st.minS, st.maxS);
+  // 非双击：尾采样测速，Leaflet 闭式规划起惯性滑行（窗外样本/低速走原回弹路径）
   var v = logic.velocityFrom(st.h0, st.h1);
   st.h0 = null; st.h1 = null;
-  if (st.moved >= 8 && logic.flingStart(v)) {
-    startFling(ins, d, v);
+  if (st.moved >= 8 && logic.flingStart(v) && startFling(ins, d, v)) {
     return;
   }
-  // 慢放/慢拖：若越界（橡皮筋中）则按 raw 回弹，否则不动
+  // 慢放/慢拖：若越界（橡皮筋中）则按 raw 回弹；scale 或位移有变化才挂过渡
   var b3 = logic.bounds(st.s, d);
   var ox = logic.clamp(st.rawX, b3.x[0], b3.x[1]);
   var oy = logic.clamp(st.rawY, b3.y[0], b3.y[1]);
   st.rawX = ox; st.rawY = oy;
-  if (ox !== st.tx || oy !== st.ty) {
+  if (ox !== st.tx || oy !== st.ty || st.s !== sPrev) {
     st.tx = ox; st.ty = oy;
     apply(ins, true);
   }
   probe(ins, 'end');
 }
 
-// 惯性滑行：setInterval 每帧 raw 前进 v*dt、速度衰减，撞界即停（maplibre inertia 无回弹）
+// 惯性滑行：Leaflet 闭式规划（flingPlan）+ setInterval 帧驱动 ease-out 前进
+// （PosAnimation 同款曲线）；撞界即停（maplibre inertia 无回弹），总时长走完自然终止
 function startFling(ins, d, v) {
+  var plan = logic.flingPlan(v.vx, v.vy);
+  if (!plan) return false;
   var b = logic.bounds(st.s, d);
+  var x0 = st.rawX, y0 = st.rawY;
+  var frame = 0;
   st.timer = setInterval(function () {
-    st.rawX += v.vx * logic.FLING.dt;
-    st.rawY += v.vy * logic.FLING.dt;
-    v.vx = logic.flingNext(v.vx);
-    v.vy = logic.flingNext(v.vy);
+    frame++;
+    var pr = frame * logic.FLING.dt / plan.dur;
+    var done = pr >= 1;
+    var e = done ? 1 : logic.flingEase(pr);
+    st.rawX = x0 + plan.dx * e;
+    st.rawY = y0 + plan.dy * e;
     st.tx = logic.clamp(st.rawX, b.x[0], b.x[1]);
     st.ty = logic.clamp(st.rawY, b.y[0], b.y[1]);
-    var done = v.vx === 0 && v.vy === 0;
-    var hitBound = st.tx !== st.rawX || st.ty !== st.rawY;
-    if (done || hitBound) {
+    if (done || st.tx !== st.rawX || st.ty !== st.rawY) {
       clearInterval(st.timer);
       st.timer = null;
       st.rawX = st.tx; st.rawY = st.ty;
       apply(ins, true);
       probe(ins, 'fling-end');
-    } else {
-      apply(ins, false);
+      return;
     }
+    apply(ins, false);
   }, logic.FLING.dt);
+  return true;
 }
 
 // 探针：回传手势引擎内部状态（ci/test-map.mjs 沙盒断言 + 未来联调用）

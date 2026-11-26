@@ -7,8 +7,9 @@
 //       禁模板串/箭头/let/const/解构/简写对象属性），改完必须跑：
 //       node ci/sync-map-logic.mjs && node ci/test-map.mjs
 // 手感调参只动 FADES（缩放分带）/ FLING（惯性）/ RUBBER_C（橡皮筋刚度）常数
-// （口径：maplibre zoom 分带与 inertia 惯例，Leaflet Map.Drag 衰减滑行，
-//  WebKit UIScrollView 指数橡皮筋；交叉淡化带重叠）
+// （口径：maplibre zoom 分带惯例，Leaflet Map.Drag 闭式惯性滑行（DragHandler._onDragEnd
+//  + PosAnimation 五次幂 ease-out），WebKit UIScrollView 指数橡皮筋；
+//  收敛过渡用 Leaflet zoom-anim 同款 CSS 曲线 cubic-bezier(0,0,0.25,1)）
 
 var FADES = {
   routesOut: [2.3, 2.8], // 航线+经纬网层（概览元素）：s 2.3→2.8 线性淡出
@@ -19,12 +20,15 @@ var SCALE_MAX = 4;
 var RUBBER_C = 0.55; // WebKit iOS 橡皮筋刚度系数（UIScrollView 同款）
 var MARKER_EM = 14;  // 标记 em 基准：font-size = 14/s px，标记屏幕尺寸恒定
 var DOUBLE_SLOP = 40; // 双击两击最大间距 px（Flutter GestureDetector doubleTapSlop 惯例，平方比较）
-// 松手惯性（Leaflet Map.Drag / maplibre inertia 惯例：速度衰减滑行、撞界即停无回弹）
+// 松手惯性（Leaflet Map.Drag 闭式模型）：松手用尾采样速度一次规划总位移+时长，
+// 帧驱动 ease-out 滑行到位（PosAnimation 同款曲线）；撞界即停无回弹
 var FLING = {
-  decay: 0.95,  // 每 dt 帧速度保留比
-  minV: 0.02,   // 低于此速度(px/ms)惯性终止
-  dt: 16,       // 惯性帧间隔 ms（WXS setInterval）
-  startV: 0.15  // 松手速度超过此值(px/ms)才起惯性（轻放/慢拖不滑）
+  ease: 0.2,    // 惯性 easeLinearity（Leaflet 默认）：速度×ease 缩放 + 缓动指数 1/max(ease,0.2)=5
+  decel: 3400,  // inertiaDeceleration px/s²（Leaflet 默认）
+  maxV: 1400,   // inertiaMaxSpeed px/s，对 ease 后速度封顶（Leaflet 默认）
+  winMs: 50,    // 测速采样窗（Leaflet _prunePositions：窗外样本丢弃 → 不滑）
+  startV: 0.13, // 起滑门槛 px/ms（≈Leaflet offset.round() 自然截断 u≥130px/s）
+  dt: 16        // 惯性帧间隔 ms（WXS setInterval）
 };
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -61,10 +65,11 @@ function rubberClamp(v, min, max, dim) {
   return v;
 }
 
-// 松手速度：最近两个触摸采样 {t,x,y} 的位移/时间（采样间隔≤0 视为无效零速）
+// 松手速度：最近两个触摸采样 {t,x,y} 的位移/时间（间隔≤0 或超 50ms 采样窗视为无效零速——
+// Leaflet _prunePositions 惯例：窗外样本不可靠，宁可不滑）
 function velocityFrom(s0, s1) {
   var dt = s1 && s0 ? s1.t - s0.t : 0;
-  if (dt <= 0) return { vx: 0, vy: 0 };
+  if (dt <= 0 || dt > FLING.winMs) return { vx: 0, vy: 0 };
   return { vx: (s1.x - s0.x) / dt, vy: (s1.y - s0.y) / dt };
 }
 
@@ -73,10 +78,27 @@ function flingStart(v) {
   return Math.abs(v.vx) >= FLING.startV || Math.abs(v.vy) >= FLING.startV;
 }
 
-// 惯性速度衰减：每帧乘 decay，低于 minV 归零（终止条件）
-function flingNext(v) {
-  var nv = v * FLING.decay;
-  return nv > FLING.minV || nv < -FLING.minV ? nv : 0;
+// Leaflet Map.Drag _onDragEnd 闭式规划（v=尾采样速度 px/ms）：
+// 速度(px/s)×easeLinearity 得减速向量（speedVector = direction/duration × ease 同式）→
+// 时长(秒) = |v|/(decel×ease)，总位移 = 减速向量×时长/2（匀减速积分，与惯性 offset 同式）；
+// ease 后速度对 inertiaMaxSpeed 封顶（Leaflet 同款按比例缩向量），零速返回 null 不滑
+function flingPlan(vx, vy) {
+  var sx = vx * 1000 * FLING.ease;
+  var sy = vy * 1000 * FLING.ease;
+  var speed = Math.sqrt(sx * sx + sy * sy);
+  if (speed > FLING.maxV) {
+    sx = sx * FLING.maxV / speed;
+    sy = sy * FLING.maxV / speed;
+    speed = FLING.maxV;
+  }
+  if (speed <= 0) return null;
+  var dur = speed / (FLING.decel * FLING.ease);
+  return { dx: sx * dur / 2, dy: sy * dur / 2, dur: dur * 1000 };
+}
+
+// PosAnimation 缓动：1-(1-t)^(1/max(easeLinearity,0.2))——ease=0.2 即五次幂 ease-out
+function flingEase(t) {
+  return 1 - Math.pow(1 - t, 1 / Math.max(FLING.ease, 0.2));
 }
 
 // 锚点缩放：保持锚点(ax,ay)下的地图点不动（双击点锚用增量式）
@@ -129,7 +151,8 @@ module.exports = {
   FLING: FLING,
   velocityFrom: velocityFrom,
   flingStart: flingStart,
-  flingNext: flingNext,
+  flingPlan: flingPlan,
+  flingEase: flingEase,
   clamp: clamp,
   band: band,
   routesOpacity: routesOpacity,
