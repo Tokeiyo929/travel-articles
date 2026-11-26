@@ -77,6 +77,20 @@
   /* 占位底色：远端 webp 慢网加载中不露纸底空白（渐进呈现惯例） */
   background: #e8e0d2;
 }
+/* 图片失败占位：widthFix 加载失败高度塌陷，固定 56vw 对齐视频占位高惯例 */
+.fig-fail {
+  height: 56vw;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #e8e0d2;
+  border: 1px solid #e2d9c8;
+  border-radius: 2px;
+}
+.fig-fail-x {
+  font-size: 13px;
+  color: #8a8070;
+}
 .fig-video {
   width: 100%;
   height: 56vw;

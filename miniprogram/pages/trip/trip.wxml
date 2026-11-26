@@ -22,14 +22,22 @@
 
     <view wx:elif="{{item.t === 'img'}}" class="fig">
       <!-- 点图全屏预览（wx.previewImage 微信官方标配）：原生自带双指缩放/左右
-           滑动/保存，gallery 为本篇全部 img 块按序 src，current 用 dataset 直定位 -->
+           滑动/保存，gallery 为本篇全部 img 块按序 src，current 用 dataset 直定位。
+           图源 GitHub Pages 国内访问不稳：binderror 落失败占位、点按重试（重挂
+           image 重新请求，与 video 点播同语法） -->
+      <view wx:if="{{imgFail[index]}}" class="fig-fail" data-idx="{{index}}" bindtap="retryImg">
+        <view class="fig-fail-x">图片走丢了 · 点按重试</view>
+      </view>
       <image
+        wx:else
         class="fig-img"
         src="{{item.src}}"
         mode="widthFix"
         webp="{{true}}"
         lazy-load="{{true}}"
         data-src="{{item.src}}"
+        data-idx="{{index}}"
+        binderror="onImgError"
         bindtap="previewFig"
       />
       <view class="fig-cap">{{item.alt}}</view>

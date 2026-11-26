@@ -355,6 +355,38 @@ try {
       gallery.length === imgCount && imgCount > 0 && gallery.every((u, i) => (tripData.trip.blocks.filter((b) => b.t === "img")[i] || {}).src === u),
       `${gallery.length}/${imgCount} 首个 ${gallery[0] ? gallery[0].slice(-24) : "无"}`);
     ok("trip fig-img 预览挂点", figImgs.length === imgCount, `${figImgs.length}/${imgCount}`);
+    // 图失败重试链路（图源 GitHub Pages 国内不稳）：binderror→imgFail 走 setData
+    // 等价路径（真实网络错误 IDE 无法稳定注入，与 playing 卸载同哲学）；tap 重试走
+    // 真事件 Element.tap→bindtap→retryImg→重挂 image。钉双条件 imgFail["0"]===false
+    // 且 .fig-img 回归——单看 DOM 分不出「retryImg 没跑」（原值 true+占位原样）与
+    // 「重试后 binderror 复发」，data+DOM 双翻面才算链路通；tap 后 retryImg 写
+    // imgFail[idx]=false 即天然干净态，无需清理步骤。注入键=首个 img 块的真实
+    // block index（imgFail 按块 index 寻址，块 0 常是文字块，钉 0 必空翻）
+    const imgIdx = tripData.trip.blocks.findIndex((b) => b.t === "img");
+    await tp.setData({ imgFail: { [imgIdx]: true } });
+    let fails1 = [], imgs1 = [];
+    for (let i = 0; i < 6; i++) {
+      await sleep(250);
+      fails1 = await tp.$$(".fig-fail");
+      imgs1 = await tp.$$(".fig-img");
+      if (fails1.length === 1) break; // 翻面即出循环（fails+imgs 是恒等式不作判据）
+    }
+    ok("trip 图失败占位（数据链路）",
+      fails1.length === 1 && imgs1.length === imgCount - 1 && imgCount > 0,
+      `${fails1.length} fail / ${imgs1.length} img / ${imgCount}`);
+    if (fails1.length === 1) {
+      await fails1[0].tap(); // 真事件：bindtap→retryImg→dataset.idx→setData→重挂
+      let imgs2 = [], failVal = null;
+      for (let i = 0; i < 6; i++) {
+        await sleep(250);
+        imgs2 = await tp.$$(".fig-img");
+        failVal = (await tp.data()).imgFail[imgIdx];
+        if (imgs2.length === imgCount && failVal === false) break;
+      }
+      ok("trip 图点按重试（事件链路）",
+        imgs2.length === imgCount && failVal === false,
+        `imgFail=${JSON.stringify(failVal)} img=${imgs2.length}/${imgCount}`);
+    }
   } catch (e) {
     ok("trip 点按播放链路", false, `失败: ${e.message.slice(0, 60)}`);
   }

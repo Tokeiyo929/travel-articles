@@ -9,6 +9,9 @@ Page({
     // 图集预览（wx.previewImage 微信官方标配）：本篇全部 img 块按序 src，
     // onLoad 预收集，tap 时只定位 current 不重遍历 blocks
     gallery: [],
+    // 图片加载失败挂载表（块 index→true）：图源是 GitHub Pages 国内访问不稳，
+    // binderror 落失败占位、点按重试（重挂 image 重新请求，与 video 点播同语法）
+    imgFail: {},
     // 文末「下一篇」卡（内容型小程序标配，消除死胡同）：trips 数组序环形 +1
     next: null
   },
@@ -37,6 +40,7 @@ Page({
       trip,
       next,
       playing: {},
+      imgFail: {},
       gallery: trip.blocks.filter((b) => b.t === "img").map((b) => b.src)
     });
   },
@@ -75,6 +79,17 @@ Page({
     const idx = e.currentTarget.dataset.idx;
     if (idx === undefined || idx === null) return;
     this.setData({ ["playing." + idx]: false });
+  },
+  // 图片加载失败 → 失败占位（点按重试）；重试=置 false 重挂 image 重新请求
+  onImgError(e) {
+    const idx = e.currentTarget.dataset.idx;
+    if (idx === undefined || idx === null) return;
+    this.setData({ ["imgFail." + idx]: true });
+  },
+  retryImg(e) {
+    const idx = e.currentTarget.dataset.idx;
+    if (idx === undefined || idx === null) return;
+    this.setData({ ["imgFail." + idx]: false });
   },
 
   onShareAppMessage() {
