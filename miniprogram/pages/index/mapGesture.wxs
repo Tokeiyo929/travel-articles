@@ -15,7 +15,8 @@
 //     双指轻点缩小（两指同点 ≤30px/≤500ms 同时抬起 → s/2，maplibre TapZoomOut）
 //  5) 捏合严格跟手：起手捏合中心下地图点锁定在当前中心下（v4 增量式
 //     「锚新中心+位移」在缩放与中心同动时有 (k-1)×位移 二阶漂移，v5 修掉）
-//  6) 每帧只 setStyle transform（双写 -webkit-transform），descriptor 在 touchstart 缓存
+//  6) 每帧只 setStyle transform（双写 -webkit-transform），descriptor 与 dataset
+//     均在 touchstart 缓存（getDataset/selectComponent 都是桥调用，逐帧重复读是开源通病）
 //  7) markers 屏幕尺寸恒定走 em 反缩放（font-size=14/s）：层无 transform，位置由画布
 //     变换天然吸附地图点——旧的层 scale(1/s) 会把标记位置除以 s，缩放后飞离地图点
 //  8) LOD 缩放分带（Leaflet 瓦片金字塔/maplibre zoom 分带惯例）：航线+经纬网层
@@ -43,6 +44,7 @@ var st = {
   h0: null, h1: null,   // 惯性测速尾采样 {t,x,y}
   timer: null,          // 惯性滑行/收敛动画共用 setInterval 句柄（touchstart 统一取消）
   lastS: null,          // 渲染缓存：s 未变不写 opacity/font-size（transform 仍逐帧）
+  d: null,              // dataset 缓存（touchstart 读一次，move/end 复用——getDataset 是桥调用）
   comp: null, compR: null, compD: null, compM: null
 };
 
@@ -72,6 +74,7 @@ function readDataset(e) {
 
 function touchstart(e, ins) {
   var d = readDataset(e);
+  st.d = d;
   // 再抓屏立即取消惯性滑行/收敛动画（Leaflet PosAnimation.stop：从当前渲染值继续）
   if (st.timer) { clearInterval(st.timer); st.timer = null; }
   st.h0 = null; st.h1 = null;
@@ -121,7 +124,7 @@ function beginPinch(t) {
 // 捏合中抬一指 → 接管为单指拖动（微信图集同款，否则卡住直到松手）
 function touchmove(e, ins) {
   if (!st.ready) return;
-  var d = readDataset(e);
+  var d = st.d; // dataset 缓存（touchstart 已读，move 逐帧 getDataset 是重复桥调用）
   var t = e.touches;
   if (t.length >= 2) {
     if (!st.pinch) beginPinch(t);
@@ -163,7 +166,7 @@ function touchmove(e, ins) {
 
 function touchend(e, ins) {
   if (!st.ready) return;
-  var d = readDataset(e);
+  var d = st.d; // dataset 缓存（touchstart 已读）
   if (st.pinch) {
     // 还剩一指在屏上 → 转单指拖动（不收敛）
     if (e.touches && e.touches.length > 0) {

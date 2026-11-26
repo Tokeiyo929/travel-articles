@@ -571,6 +571,23 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     ok("N slop 内微动仍回传", p3.calls.some((c) => c.name === "openCity"),
       JSON.stringify(p3.calls.map((c) => c.name)));
   }
+
+  // 场景 O：dataset 桥调用缓存——一次完整手势 getDataset 只在 touchstart 读一次
+  // （原实现 start/move/end 各读一次；descriptor 缓存同款开源通病修正）
+  {
+    let n = 0;
+    const evC = (touches, changed, ts) => ({
+      instance: { getDataset: () => { n++; return ds; } },
+      touches, changedTouches: changed || touches, timeStamp: ts
+    });
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(evC([t(100, 300)], null, 1000), p.ins);
+    gesture.touchmove(evC([t(150, 300)], null, 1050), p.ins);
+    gesture.touchmove(evC([t(200, 300)], null, 1100), p.ins);
+    gesture.touchend(evC([], [t(200, 300)], 1150), p.ins);
+    ok("O dataset 每手势只读一次", n === 1, n);
+  }
 }
 
 // ---------- 5) 资产像素校验 ----------
