@@ -845,6 +845,14 @@ function decodePNG(p) {
   const base = decodePNG(path.join(A, "map-base.png"));
   const routes = decodePNG(path.join(A, "map-routes.png"));
   const detail = decodePNG(path.join(A, "map-detail.png"));
+  // 产物新鲜度门：SVG 源比 PNG 产物新 = 忘了重跑 build-map-layers.mjs（改图不重生成是静默失效，像素断言测的是旧图）
+  for (const svg of ["world-map.svg", "routes.svg"]) {
+    const svgM = fs.statSync(path.join(A, svg)).mtimeMs;
+    for (const png of ["map-base.png", "map-routes.png", "map-detail.png"]) {
+      const pngM = fs.statSync(path.join(A, png)).mtimeMs;
+      ok(`${svg} ≤ ${png}`, svgM <= pngM, svgM > pngM ? "SVG 源已改，需重跑 ci/build-map-layers.mjs" : "");
+    }
+  }
   ok("L0 尺寸 3600x1800", base.w === 3600 && base.h === 1800);
   ok("L0 不透明 RGB", base.ct === 2);
   ok("L1 尺寸 2400x1200", routes.w === 2400 && routes.h === 1200);
