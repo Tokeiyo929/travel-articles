@@ -19,6 +19,9 @@ Page({
     // LOD 初始不透明度（s0≈1.8 概览带：航线全显、细节层隐藏）
     initRoutesOpacity: "1",
     initDetailOpacity: "0",
+    // L2 细节层瓦片挂载清单（regionTiles 产物，onMapSettle 手势落位后更新；
+    // k=i:j 稳定 key 复用 DOM=keepBuffer 等价）。初始空=细节层 s<2.25 不挂
+    tiles: [],
     initTx: 0,
     initTy: 0,
     initS: 1,
@@ -76,6 +79,15 @@ Page({
   // WXS 探针：回传手势引擎内部状态（真机/联调取证用，无需开发者工具）
   onWxsTouch(e) {
     this.setData({ wxsProbe: e || "?" });
+  },
+  // 瓦片挂载清单更新（WXS 三挂点每 settle 路径上报：startAnim 目标值/fling 实际
+  // 终值/touchcancel 落位，Leaflet GridLayer setView 语义——END 后算一次，不进
+  // 每帧路径）。tilesEqual 去重：清单不变跳过 setData，已挂 image 不重载不闪
+  onMapSettle(e) {
+    if (!e || !this.data.mapW) return;
+    const tiles = logic.regionTiles(e.tx, e.ty, e.s, this.data.areaW, this.data.areaH, this.data.mapW, this.data.mapH);
+    if (logic.tilesEqual(tiles, this.data.tiles)) return;
+    this.setData({ tiles });
   },
   // 点城市标记（WXS 手势层裁决 tap slop 后回传 payload：拖动/捏合起手落在标记上不算点按）：
   // 有手帖进游记，没有则提示。500ms 节流：双击缩放与标记点按并存，防 navigateTo 双跳

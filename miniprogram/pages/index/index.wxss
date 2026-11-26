@@ -60,12 +60,14 @@
   overflow: hidden;
   will-change: opacity;
 }
-.detail-img {
+/* 瓦片（GridLayer 同构）：元素 1/3 区域（33.3333%×50% of clip），oversize 12×
+   与整图同解码密度（0.06·mapW×12=674px≈s4·DPR3 需求 674px，成对配置铁律）——
+   400%=33.3333%×12、600%=50%×12，scale(1/12) 回位。每片 720×720 源，
+   出区卸载后零解码常驻 */
+.tile-img {
   position: absolute;
-  left: 0;
-  top: 0;
-  width: 1200%;
-  height: 1200%;
+  width: 400%;
+  height: 600%;
   transform: scale(0.0833333);
   -webkit-transform: scale(0.0833333);
   transform-origin: 0 0;

@@ -41,9 +41,12 @@ await rasterize(
   "map-routes.png",
   { transparent: true }
 );
+// map-detail.png 不再进包（运行时挂的是它的切片 map-tile-*.png）：落 ci/ 当管线
+// 中间产物，省 207KB 包体；build-map-tiles 从这里切片，test-map 新鲜度门随迁
 await rasterize(
   `<svg xmlns="http://www.w3.org/2000/svg" width="${DETAIL.w * DETAIL.density}" height="${DETAIL.h * DETAIL.density}" ${viewBox(`${DETAIL.x} ${DETAIL.y} ${DETAIL.w} ${DETAIL.h}`)}>${bg}${worldNoGrid}</svg>`,
-  "map-detail.png"
+  "map-detail.png",
+  { outDir: ROOT }
 );
 
 function inner(file) {
@@ -77,7 +80,7 @@ async function rasterize(svg, outName, opts = {}) {
   ];
   const edge = candidates.find((p) => fs.existsSync(p));
   if (!edge) throw new Error("未找到 Edge");
-  const out = path.join(ASSETS, outName);
+  const out = path.join(opts.outDir || ASSETS, outName);
   const r = spawnSync(edge, [
     "--headless=new", "--disable-gpu",
     // 透明底：RGBA 截图，否则 Edge 垫不透明白底，L1 透明底失效

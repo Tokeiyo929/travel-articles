@@ -44,6 +44,14 @@ var TAPDRAG = {
 // 切片）。TILE_PAD 张预取缓冲（Leaflet GridLayer keepBuffer 惯例）
 var TILE = 600;
 var TILE_PAD = 1;
+// L2 细节层瓦片网格（真实接入参数，动态坐标系）：区域占画布比例与 wxss .detail-clip
+// 百分比同源（left 70% top 34% w 18% h 24%），cols/rows=切片网格（map-detail.png
+// 2160×1440 按 3×2 等切，每片源 720×720）。收益口径（2026-11-26 调研 Leaflet
+// GridLayer 后实算）：足迹区在 s=4 视口下横向仅 ~97.5 单位 < 区域宽——区域内必全挂
+// 6 片，瓦片化无分辨率收益；真收益=prune 语义的按需卸载：足迹区外深放大时整张
+// 2160×1440 常驻解码（~12.4MB RGBA）被卸成 0 片。keepBuffer「延迟卸载防闪烁」由
+// wx:key 稳定 + setData DOM 复用等价提供（key 保留的 image 不重载不闪）
+var L2TILE = { fx: 0.7, fy: 0.34, fw: 0.18, fh: 0.24, cols: 3, rows: 2 };
 // 松手惯性（Leaflet Map.Drag 闭式模型）：松手用尾采样速度一次规划总位移+时长，
 // 帧驱动 ease-out 滑行到位（PosAnimation 同款曲线）；撞界即停无回弹
 var FLING = {
@@ -228,6 +236,47 @@ function visibleTiles(tx, ty, s, areaW, areaH, mapW, mapH, tile, pad) {
   return tiles;
 }
 
+// L2 细节层区域瓦片清单（真实接入版）：视口地图矩形 [x0,x1]×[y0,y1]（画布变换
+// 逆推，同 visibleTiles）与 L2 区域矩形求交，空交返 []（足迹区外深放大=0 片挂载）；
+// 非空交在区域网格内 floor 行列 ±pad 预取、钳到 [0,cols-1]/[0,rows-1]（Leaflet
+// _pxBoundsToTileRange+keepBuffer 边界同构）。tile 尺寸按画布动态（fw·mapW/cols），
+// k=i:j 作 wx:key（稳定 key=setData DOM 复用=keepBuffer 等价，见 L2TILE 注）
+function regionTiles(tx, ty, s, areaW, areaH, mapW, mapH) {
+  // LOD 带联动：s 低于淡入带下沿（detailIn[0]-0.25 预挂缓冲）不挂——初始视野与
+  // 区域有窄条交叠，无此判定 s=1 也全挂 6 片（带外白挂 ~12.4MB 解码）
+  if (s < FADES.detailIn[0] - 0.25) return [];
+  var x0 = -tx / s, x1 = (areaW - tx) / s;
+  var y0 = -ty / s, y1 = (areaH - ty) / s;
+  var rx0 = L2TILE.fx * mapW, rx1 = (L2TILE.fx + L2TILE.fw) * mapW;
+  var ry0 = L2TILE.fy * mapH, ry1 = (L2TILE.fy + L2TILE.fh) * mapH;
+  if (x1 <= rx0 || x0 >= rx1 || y1 <= ry0 || y0 >= ry1) return [];
+  var tw = (L2TILE.fw * mapW) / L2TILE.cols;
+  var th = (L2TILE.fh * mapH) / L2TILE.rows;
+  var i0 = Math.floor((Math.max(x0, rx0) - rx0) / tw) - TILE_PAD;
+  var i1 = Math.floor((Math.min(x1, rx1) - rx0 - 0.001) / tw) + TILE_PAD;
+  var j0 = Math.floor((Math.max(y0, ry0) - ry0) / th) - TILE_PAD;
+  var j1 = Math.floor((Math.min(y1, ry1) - ry0 - 0.001) / th) + TILE_PAD;
+  i0 = Math.max(0, i0); j0 = Math.max(0, j0);
+  i1 = Math.min(L2TILE.cols - 1, i1); j1 = Math.min(L2TILE.rows - 1, j1);
+  var tiles = [], i, j;
+  for (j = j0; j <= j1; j++) {
+    for (i = i0; i <= i1; i++) tiles.push({ i: i, j: j, k: i + ':' + j });
+  }
+  return tiles;
+}
+
+// 瓦片清单去重（onMapSettle→setData 前判定）：k 键序列浅比较——清单不变就不 setData，
+// 已挂 image 不重载不闪（wx:key 稳定 + 跳过 setData = keepBuffer「延迟卸载防闪烁」等价）
+function tilesEqual(a, b) {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  var i;
+  for (i = 0; i < a.length; i++) {
+    if (a[i].k !== b[i].k) return false;
+  }
+  return true;
+}
+
 module.exports = {
   FADES: FADES,
   SCALE_MIN: SCALE_MIN,
@@ -240,8 +289,11 @@ module.exports = {
   TAPDRAG: TAPDRAG,
   TILE: TILE,
   TILE_PAD: TILE_PAD,
+  L2TILE: L2TILE,
   tileGrid: tileGrid,
   visibleTiles: visibleTiles,
+  regionTiles: regionTiles,
+  tilesEqual: tilesEqual,
   FLING: FLING,
   ANIM: ANIM,
   velocityFrom: velocityFrom,

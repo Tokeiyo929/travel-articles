@@ -22,7 +22,16 @@
     <image class="map-img" src="/assets/map-base.png" />
     <image class="routes-img" src="/assets/map-routes.png" style="opacity: {{initRoutesOpacity}};" />
     <view class="detail-clip" style="opacity: {{initDetailOpacity}};">
-      <image class="detail-img" src="/assets/map-detail.png" />
+      <!-- L2 瓦片挂载清单（GridLayer 同构）：regionTiles 出区返 []，clip 空=足迹区外
+           深放大 0 片（整图 2160×1440 常驻解码卸载=瓦片方案核心收益，不回退整图）；
+           wx:key=k 稳定复用不重载不闪。初始空+opacity 带外 0，双保险 -->
+      <image
+        wx:for="{{tiles}}"
+        wx:key="k"
+        class="tile-img"
+        src="/assets/map-tile-{{item.i}}-{{item.j}}.png"
+        style="left: {{item.i * 33.3333}}%; top: {{item.j * 50}}%;"
+      />
     </view>
     <!-- markers 独立层：无 transform（位置由画布吸附），WXS 写 font-size=14/s 使标记屏幕尺寸恒定 -->
     <view class="markers-layer" style="font-size: {{initMarkersFont}};">

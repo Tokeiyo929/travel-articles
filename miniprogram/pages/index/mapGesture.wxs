@@ -309,6 +309,8 @@ function touchcancel(e, ins) {
   st.h0 = null; st.h1 = null;
   apply(ins);
   probe(ins, 'cancel');
+  // 取消落位上报：取消前可能拖过（视图已动），瞬时 clamp 的落位即最终态
+  ins.callMethod('onMapSettle', { tx: st.tx, ty: st.ty, s: st.s });
 }
 
 // 收敛动画（双击缩放/松手回弹）：setInterval 帧驱动（对齐 Leaflet PosAnimation/
@@ -320,6 +322,9 @@ function startAnim(ins, d, nx, ny, ns, phase) {
   // 直接进入，必须清掉残余帧驱动，否则旧帧回调踩新句柄叠帧
   if (st.timer) { clearInterval(st.timer); st.timer = null; }
   probe(ins, phase, nx, ny, ns);
+  // 瓦片挂载清单上报（GridLayer setView 语义）：settle 目标值报给逻辑层算
+  // regionTiles；零变化也报（界内慢放视图动过但目标=当前，清单仍需对齐），去重在逻辑层
+  ins.callMethod('onMapSettle', { tx: nx, ty: ny, s: ns });
   if (nx === st.tx && ny === st.ty && ns === st.s) return;
   var x0 = st.tx, y0 = st.ty, s0 = st.s;
   var t0 = getDate().getTime(); // 墙钟进度（maplibre easeTo/PosAnimation 同款）：掉帧不拖时长
@@ -363,6 +368,8 @@ function startFling(ins, d, v) {
       st.rawX = st.tx; st.rawY = st.ty;
       apply(ins);
       probe(ins, 'fling-end');
+      // 惯性落位上报（实际终值非规划值：撞界截断发生在帧内）
+      ins.callMethod('onMapSettle', { tx: st.tx, ty: st.ty, s: st.s });
       return;
     }
     apply(ins);

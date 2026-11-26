@@ -290,6 +290,11 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     // 无 __pump：cancel 瞬时落位，不挂帧驱动动画
     const cv = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
     ok("F cancel 瞬时落位回界", cv && parseFloat(cv[1]) === 0 && parseFloat(mid[1]) !== 0, `${mid[1]}→${cv[1]}`);
+    // onMapSettle：cancel 落位也报（视图拖过但走瞬时 clamp，逻辑层需对齐清单；
+    // 瓦片去重在 index.js，WXS 侧每个 settle 路径无条件报）
+    const stC = p.calls.filter((c) => c.name === "onMapSettle")[0];
+    ok("F cancel 上报落位", stC && stC.arg.tx === 0 && stC.arg.s === ds.initS,
+      stC && `tx=${stC.arg.tx} s=${stC.arg.s}`);
     // cancel 清双击窗：第一击挂窗 → cancel → 40ms 内同位第二击不放大
     gesture.touchstart(ev([t(150, 300)], null, 1120), p.ins);
     gesture.touchend(ev([], [t(150, 300)], 1140), p.ins);
@@ -308,6 +313,32 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     ok("F cancel 后纯 tap 回传 openCity", hit && hit.arg.trip === "t-f", hit && JSON.stringify(hit.arg));
   }
 
+  // 场景 G：onMapSettle 三挂点（startAnim 目标值/fling 实际终值/tap 零变化仍报——
+  // 界内慢放视图动过但 startAnim 早退，漏报会让清单停留在拖前位置）
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    // 纯 tap（零拖动）touchend：零变化早退前仍上报
+    gesture.touchstart(ev([t(150, 300)], null, 1000), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1020), p.ins);
+    const stTap = p.calls.filter((c) => c.name === "onMapSettle").pop();
+    ok("G tap 零变化仍上报", stTap && stTap.arg.tx === ds.initTx && stTap.arg.s === ds.initS,
+      stTap && JSON.stringify(stTap.arg));
+    // 快拖+惯性：完成帧上报实际终值（与渲染落位逐值相等，撞界截断也如此）
+    p.calls.length = 0;
+    gesture.touchstart(ev([t(150, 300)], null, 1100), p.ins);
+    gesture.touchmove(ev([t(400, 300)], null, 1120), p.ins);
+    gesture.touchend(ev([], [t(400, 300)], 1130), p.ins);
+    gesture.__pump(300);
+    const stF = p.calls.filter((c) => c.name === "onMapSettle").pop();
+    const cvF = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
+    ok("G fling 终值上报=渲染落位", stF && cvF && stF.arg.tx === parseFloat(cvF[1]),
+      stF && `tx=${stF.arg.tx} 渲染=${cvF && cvF[1]}`);
+    // 上报值域：s∈[1,4] 且 tx/ty 在 bounds 内（终值合法性）
+    ok("G 上报值域合法", stF && stF.arg.s >= 1 && stF.arg.s <= 4
+      && stF.arg.tx <= 0 && stF.arg.tx >= -(ds.mapW * stF.arg.s - ds.areaW),
+      stF && JSON.stringify(stF.arg));
+  }
   // 场景 E2：双击两击位置 slop（Flutter doubleTapSlop 惯例）——远距第二击不算连击
   {
     const p = makePage();
@@ -862,12 +893,13 @@ function decodePNG(p) {
   const A = path.join(ROOT, "..", "miniprogram", "assets");
   const base = decodePNG(path.join(A, "map-base.png"));
   const routes = decodePNG(path.join(A, "map-routes.png"));
-  const detail = decodePNG(path.join(A, "map-detail.png"));
-  // 产物新鲜度门：SVG 源比 PNG 产物新 = 忘了重跑 build-map-layers.mjs（改图不重生成是静默失效，像素断言测的是旧图）
+  const detail = decodePNG(path.join(ROOT, "map-detail.png"));
+  // 产物新鲜度门：SVG 源比 PNG 产物新 = 忘了重跑 build-map-layers.mjs（改图不重生成是静默失效，像素断言测的是旧图）；
+  // map-detail.png 已迁 ci/ 当切片中间产物（不进包），瓦片比它旧 = 忘了重跑 build-map-tiles.mjs
   for (const svg of ["world-map.svg", "routes.svg"]) {
     const svgM = fs.statSync(path.join(A, svg)).mtimeMs;
     for (const png of ["map-base.png", "map-routes.png", "map-detail.png"]) {
-      const pngM = fs.statSync(path.join(A, png)).mtimeMs;
+      const pngM = fs.statSync(path.join(png === "map-detail.png" ? ROOT : A, png)).mtimeMs;
       ok(`${svg} ≤ ${png}`, svgM <= pngM, svgM > pngM ? "SVG 源已改，需重跑 ci/build-map-layers.mjs" : "");
     }
   }
@@ -877,6 +909,14 @@ function decodePNG(p) {
   ok("L1 透明 RGBA", routes.ct === 6);
   ok("L2 尺寸 2160x1440", detail.w === 2160 && detail.h === 1440);
   ok("L2 不透明 RGB", detail.ct === 2);
+  // 瓦片产物：6 片存在、720×720 RGB、不比中间产物旧（切片忘跑=挂旧图静默错位）
+  const detailM = fs.statSync(path.join(ROOT, "map-detail.png")).mtimeMs;
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 3; i++) {
+    const f = path.join(A, `map-tile-${i}-${j}.png`);
+    const t = decodePNG(f);
+    ok(`瓦片 ${i}-${j} 720x720 新鲜`, t.w === 720 && t.h === 720 && t.ct === 2
+      && fs.statSync(f).mtimeMs >= detailM, `${t.w}x${t.h} ct=${t.ct}`);
+  }
 
   const px = (img, x, y) => { const i = (y * img.w + x) * img.ch; return [img.data[i], img.data[i + 1], img.data[i + 2], img.ch === 4 ? img.data[i + 3] : 255]; };
   const near = (p, hex, tol) => Math.abs(p[0] - hex[0]) <= tol && Math.abs(p[1] - hex[1]) <= tol && Math.abs(p[2] - hex[2]) <= tol;
@@ -1024,6 +1064,18 @@ function decodePNG(p) {
   const t4 = logic.visibleTiles(iv.tx, iv.ty, 4, AW, AH, 3600, 1800, 600, logic.TILE_PAD);
   const cap = (Math.ceil(AW / (4 * 600)) + 2) * (Math.ceil(AH / (4 * 600)) + 2);
   ok("深放大清单有界", t4.length > 0 && t4.length <= cap, `${t4.length} ≤ ${cap}`);
+  // tilesEqual：k 键序列去重（onMapSettle→setData 跳过判定）；同引用恒等、
+  // null 非同引用走长度守卫、同 k 异序不算同清单
+  ok("tilesEqual 判定", logic.tilesEqual([{ k: "1:0" }, { k: "2:1" }], [{ k: "1:0" }, { k: "2:1" }])
+    && !logic.tilesEqual([{ k: "1:0" }], [{ k: "0:1" }])
+    && !logic.tilesEqual([{ k: "1:0" }], [{ k: "1:0" }, { k: "2:1" }])
+    && logic.tilesEqual(null, null)
+    && !logic.tilesEqual([{ k: "1:0" }], null), "k 序列浅比较");
+  // regionTiles 确定性：视口压足迹区（tx=-2800→x0=700 入区）两次同参调用 tilesEqual
+  const rt1 = logic.regionTiles(-2800, 0, 4, AW, AH, 936, 468);
+  ok("regionTiles 确定性+非空", rt1.length > 0
+    && logic.tilesEqual(rt1, logic.regionTiles(-2800, 0, 4, AW, AH, 936, 468)),
+    rt1.length + " 片");
 }
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);
