@@ -354,6 +354,21 @@ try {
   } catch (e) {
     ok("trip 下一篇链路", false, `失败: ${e.message.slice(0, 60)}`);
   }
+  // 品牌名回首页（分享卡冷启动落 trip 页栈里没有首页，回流断点修复）：goHome 分流
+  // getCurrentPages().length——本断言 navigateTo 进入（栈有 index）走 navigateBack，
+  // 断言页栈回 index；冷启动 reLaunch 分支留真机（automator 无法构造栈长 1 的落地态
+  // 且 reLaunch 会清断言上下文）。放块末，回首页后由收尾 reLaunch 复位
+  try {
+    const kickerEl = await tp.$(".kicker");
+    if (kickerEl) {
+      await kickerEl.tap();
+      await sleep(800);
+      const hp = await mp.currentPage();
+      ok("trip 品牌名回首页（事件链路）", hp && hp.path === "pages/index/index", hp && hp.path);
+    }
+  } catch (e) {
+    ok("trip 品牌名回首页", false, `失败: ${e.message.slice(0, 60)}`);
+  }
 } catch (e) {
   ok("trip 页实测", false, `navigateTo/渲染失败: ${e.message.slice(0, 60)}`);
 }

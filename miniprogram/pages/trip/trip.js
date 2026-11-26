@@ -48,6 +48,15 @@ Page({
     wx.pageScrollTo({ scrollTop: 0, duration: 300 });
     this.loadTrip(String(next.id));
   },
+  // 品牌名回首页（logo 回首页惯例）：栈里有首页（navigateTo 正常流）走返回，
+  // 分享卡冷启动落地栈里没有首页（栈长 1）走 reLaunch——两种来源都能逛地图
+  goHome() {
+    if (getCurrentPages().length > 1) {
+      wx.navigateBack();
+    } else {
+      wx.reLaunch({ url: "/pages/index/index" });
+    }
+  },
   // 点图全屏预览：原生自带双指缩放/左右滑动/保存。current 用 dataset.src 直接
   // 定位（块 index ≠ gallery index，src 是预览层唯一稳定键）
   previewFig(e) {

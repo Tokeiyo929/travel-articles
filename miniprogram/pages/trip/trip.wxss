@@ -10,6 +10,16 @@
   padding-bottom: 14px;
   border-bottom: 1px solid #e2d9c8;
 }
+/* 品牌名（可点回首页）：小字距字风对齐 .next-kicker；11px 字号热区不足 44px，
+   padding 撑热区负 margin 纵向对冲视觉位移 */
+.kicker {
+  display: inline-block;
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: #a4452c;
+  padding: 10px 12px 10px 0;
+  margin: -10px 0;
+}
 .head-title {
   margin-top: 6px;
   font-size: 24px;

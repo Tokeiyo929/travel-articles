@@ -1,6 +1,8 @@
 <view class="page" wx:if="{{trip}}">
   <view class="head fade-in">
-    <view class="kicker">山河手帖</view>
+    <!-- 品牌名可点回首页（logo 回首页惯例）：分享卡冷启动落 trip 页栈里没有首页，
+         没有此入口用户看完一篇只能退出重开（回流断点） -->
+    <view class="kicker" bindtap="goHome">山河手帖</view>
     <view class="head-title">{{trip.title}}</view>
     <view class="head-meta">{{trip.location}} · {{trip.date}}</view>
     <view class="head-spots">
