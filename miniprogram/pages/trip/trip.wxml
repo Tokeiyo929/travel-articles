@@ -17,12 +17,16 @@
     <rich-text wx:elif="{{item.t === 'p'}}" class="para" nodes="{{item.x}}"></rich-text>
 
     <view wx:elif="{{item.t === 'img'}}" class="fig">
+      <!-- 点图全屏预览（wx.previewImage 微信官方标配）：原生自带双指缩放/左右
+           滑动/保存，gallery 为本篇全部 img 块按序 src，current 用 dataset 直定位 -->
       <image
         class="fig-img"
         src="{{item.src}}"
         mode="widthFix"
         webp="{{true}}"
         lazy-load="{{true}}"
+        data-src="{{item.src}}"
+        bindtap="previewFig"
       />
       <view class="fig-cap">{{item.alt}}</view>
     </view>

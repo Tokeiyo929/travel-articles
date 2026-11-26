@@ -318,6 +318,16 @@ try {
     const covers2 = await tp.$$(".fig-video-cover");
     ok("trip 卸载回占位", vids2.length === 0 && covers2.length === vCount,
       `${vids2.length} video / ${covers2.length} cover`);
+    // 图集预览挂点（wx.previewImage 微信官方标配，previewFig+gallery）：tap 真链路
+    // 留真机——previewImage 原生全屏浮层 automator 无法关闭，弹出会挡后续断言；
+    // CI 钉数据与挂点：gallery=img 块按序 src（onLoad 预收集）、fig-img 挂 tap
+    const imgCount = (tripData.trip.blocks || []).filter((b) => b.t === "img").length;
+    const gallery = tripData.gallery || [];
+    const figImgs = await tp.$$(".fig-img");
+    ok("trip 图集 gallery=img 块按序",
+      gallery.length === imgCount && imgCount > 0 && gallery.every((u, i) => (tripData.trip.blocks.filter((b) => b.t === "img")[i] || {}).src === u),
+      `${gallery.length}/${imgCount} 首个 ${gallery[0] ? gallery[0].slice(-24) : "无"}`);
+    ok("trip fig-img 预览挂点", figImgs.length === imgCount, `${figImgs.length}/${imgCount}`);
   } catch (e) {
     ok("trip 点按播放链路", false, `失败: ${e.message.slice(0, 60)}`);
   }
