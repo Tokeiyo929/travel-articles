@@ -176,16 +176,23 @@
 }
 .accent { color: #a4452c; }
 /* 回到初始视野按钮：品牌纸色胶囊，与 brand/stats 渐变同源 */
+/* 外层 44px 触控热区（HIG 标准）：min-height 钉底 + flex 居中吸收内层行高浮动；
+   宽度 108px 本就达标只补垂直方向，bottom = 52 - (44-31)/2 ≈ 46px 视觉位置不变 */
 .home-btn {
   position: absolute;
   right: 16px;
-  bottom: 52px;
+  bottom: 46px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+}
+.home-btn-inner {
   padding: 7px 14px;
   background: rgba(248, 244, 236, 0.92);
   border-radius: 999px;
-  font-size: 12px;
   letter-spacing: 1px;
   color: #2c2620;
   box-shadow: 0 1px 6px rgba(44, 38, 32, 0.18);
 }
-.home-btn:active { background: rgba(164, 69, 44, 0.92); color: #f8f4ec; }
+.home-btn:active .home-btn-inner { background: rgba(164, 69, 44, 0.92); color: #f8f4ec; }
