@@ -18,6 +18,7 @@ var SCALE_MIN = 1;
 var SCALE_MAX = 4;
 var RUBBER_C = 0.55; // WebKit iOS 橡皮筋刚度系数（UIScrollView 同款）
 var MARKER_EM = 14;  // 标记 em 基准：font-size = 14/s px，标记屏幕尺寸恒定
+var DOUBLE_SLOP = 40; // 双击两击最大间距 px（Flutter GestureDetector doubleTapSlop 惯例，平方比较）
 // 松手惯性（Leaflet Map.Drag / maplibre inertia 惯例：速度衰减滑行、撞界即停无回弹）
 var FLING = {
   decay: 0.95,  // 每 dt 帧速度保留比
@@ -124,6 +125,7 @@ module.exports = {
   SCALE_MAX: SCALE_MAX,
   RUBBER_C: RUBBER_C,
   MARKER_EM: MARKER_EM,
+  DOUBLE_SLOP: DOUBLE_SLOP,
   FLING: FLING,
   velocityFrom: velocityFrom,
   flingStart: flingStart,

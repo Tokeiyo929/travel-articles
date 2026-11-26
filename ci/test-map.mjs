@@ -100,7 +100,7 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
   function makePage() {
     const comps = {};
     const calls = [];
-    const getComp = (sel) => comps[sel] || (comps[sel] = { sel, styles: {}, setStyle(s) { Object.assign(this.styles, s); } });
+    const getComp = (sel) => comps[sel] || (comps[sel] = { sel, styles: {}, n: 0, setStyle(s) { Object.assign(this.styles, s); this.n++; } });
     return {
       comps, calls,
       ins: {
@@ -172,6 +172,10 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     cv = p.comps[".map-canvas"].styles.transform.match(/translate3d\((-?[\d.]+)px/);
     ok("B 松手回弹到界", cv && parseFloat(cv[1]) === 0, cv && cv[1]);
     ok("B 松手挂过渡", (p.comps[".map-canvas"].styles.transition || "").includes("0.25s"));
+    // 渲染缓存：s 全程未变 → routes/detail/markers 各只写一次（touchstart 初始化），
+    // transform 层照旧逐帧
+    ok("B 渲染缓存：opacity 全程只写一次", p.comps[".routes-img"].n === 1, p.comps[".routes-img"].n);
+    ok("B transform 照旧逐帧", p.comps[".map-canvas"].n >= 4, p.comps[".map-canvas"].n);
   }
 
   // 场景 C：双指捏合严格跟手 + 超上限阻尼 + 松手 clamp
@@ -251,6 +255,22 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     gesture.touchcancel(ev([], [t(1500, 300)], 1100), p.ins);
     const cv = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
     ok("F cancel 回弹", cv && parseFloat(cv[1]) === 0 && parseFloat(mid[1]) !== 0, `${mid[1]}→${cv[1]}`);
+  }
+
+  // 场景 E2：双击两击位置 slop（Flutter doubleTapSlop 惯例）——远距第二击不算连击
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(150, 300)], null, 1000), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1050), p.ins);
+    gesture.touchstart(ev([t(210, 320)], null, 1150), p.ins);
+    gesture.touchend(ev([], [t(210, 320)], 1200), p.ins);   // 距第一击 √(60²+20²)≈63px > 40
+    const sc1 = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("E2 超slop第二击不放大", sc1 && near(parseFloat(sc1[1]), ds.initS, 1e-9), sc1 && sc1[1]);
+    gesture.touchstart(ev([t(210, 320)], null, 1300), p.ins);
+    gesture.touchend(ev([], [t(210, 320)], 1350), p.ins);   // 与第二击同位 150ms 内 → 放大
+    const sc2 = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("E2 同位连击才放大", sc2 && near(parseFloat(sc2[1]), ds.initS * 2, 1e-9), sc2 && sc2[1]);
   }
 
   // 惯性纯函数（Leaflet Map.Drag / maplibre inertia 惯例的衰减模型）

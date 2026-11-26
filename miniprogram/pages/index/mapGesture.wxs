@@ -6,7 +6,7 @@
 //     超门槛起 setInterval 滑行——速度逐帧衰减、撞界即停（无回弹）；再抓屏立即取消
 //  2) 逐帧 transition:'none'，松手才挂过渡（惯性帧亦无过渡）
 //  3) 越界橡皮筋：WebKit UIScrollView 指数阻尼（越界增益随距离收敛上限=视口），松手 clamp 回界
-//  4) 缩放 [SCALE_MIN, SCALE_MAX]，双击 300ms 窗口相对初始视野往返
+//  4) 缩放 [SCALE_MIN, SCALE_MAX]，双击 300ms 窗口+两击 slop 相对初始视野往返
 //  5) 捏合严格跟手：起手捏合中心下地图点锁定在当前中心下（v4 增量式
 //     「锚新中心+位移」在缩放与中心同动时有 (k-1)×位移 二阶漂移，v5 修掉）
 //  6) 每帧只 setStyle transform（双写 -webkit-transform），descriptor 在 touchstart 缓存
@@ -29,23 +29,27 @@ var st = {
   lx: 0, ly: 0,
   cx: 0, cy: 0,
   moved: 0,
-  lastTap: 0,
+  lastTap: 0, lastTapX: 0, lastTapY: 0, // 双击窗口：时间 + 位置 slop（Flutter doubleTapSlop）
   h0: null, h1: null,   // 惯性测速尾采样 {t,x,y}
   timer: null,          // 惯性滑行 setInterval 句柄
+  lastS: null,          // 渲染缓存：s 未变不写 opacity/font-size（transform 仍逐帧）
   comp: null, compR: null, compD: null, compM: null
 };
 
 // withTransition=false 逐帧跟手；true 松手收敛（开源共识：只在这两态间切换）
+// 渲染缓存：s 未变时只写 transform（opacity/font-size 值不变，省每帧 3 次 setStyle 桥开销）
 function apply(ins, withTransition) {
   var t = withTransition
     ? 'transform 0.25s ease-out, opacity 0.25s ease-out'
     : 'none';
   var tf = 'translate3d(' + st.tx + 'px,' + st.ty + 'px,0) scale(' + st.s + ')';
-  // markers 尺寸反缩放走 em；LOD 分带opacity 全部来自 logic 模块
+  if (st.comp) st.comp.setStyle({ transition: t, transform: tf, '-webkit-transform': tf });
+  if (st.s === st.lastS) return;
+  st.lastS = st.s;
+  // markers 尺寸反缩放走 em；LOD 分带 opacity 全部来自 logic 模块
   var f = logic.markerFont(st.s);
   var ro = logic.routesOpacity(st.s);
   var dO = logic.detailOpacity(st.s);
-  if (st.comp) st.comp.setStyle({ transition: t, transform: tf, '-webkit-transform': tf });
   if (st.compR) st.compR.setStyle({ opacity: ro, transition: t });
   if (st.compD) st.compD.setStyle({ opacity: dO, transition: t });
   if (st.compM) st.compM.setStyle({ 'font-size': f, fontSize: f });
@@ -165,17 +169,20 @@ function touchend(e, ins) {
     probe(ins, 'end-pinch');
     return;
   }
-  // 双击缩放：300ms 窗口、非拖动，相对初始视野 2x 往返（以双击点为锚，微信图集同款）
+  // 双击缩放：300ms 窗口 + 两击位置 slop 内（Flutter doubleTapSlop 惯例）、非拖动，
+  // 相对初始视野 2x 往返（以双击点为锚，微信图集同款）
   var now = e.timeStamp;
   if (st.moved < 8) {
-    if (now - st.lastTap < 300) {
+    var acx0 = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].pageX : d.areaW / 2;
+    var acy0 = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].pageY : d.areaH / 2;
+    var sdx = acx0 - st.lastTapX, sdy = acy0 - st.lastTapY;
+    var inSlop = now - st.lastTap < 300 && sdx * sdx + sdy * sdy < logic.DOUBLE_SLOP * logic.DOUBLE_SLOP;
+    if (inSlop) {
       st.lastTap = 0;
       var s0 = d.initS || 1;
       var target = logic.dblTapTarget(st.s, s0, st.maxS);
-      var acx = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].pageX : d.areaW / 2;
-      var acy = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].pageY : d.areaH / 2;
       var k = target / st.s;
-      var z = logic.anchorZoom(st.tx, st.ty, k, acx, acy);
+      var z = logic.anchorZoom(st.tx, st.ty, k, acx0, acy0);
       st.tx = z.tx; st.ty = z.ty;
       st.s = target;
       var b2 = logic.bounds(st.s, d);
@@ -187,6 +194,7 @@ function touchend(e, ins) {
       return;
     }
     st.lastTap = now;
+    st.lastTapX = acx0; st.lastTapY = acy0;
   }
   // 非双击：尾采样测速，超门槛起惯性滑行（Leaflet Map.Drag / maplibre inertia）
   var v = logic.velocityFrom(st.h0, st.h1);
