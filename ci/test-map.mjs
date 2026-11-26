@@ -119,14 +119,16 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
   wxsSrc = wxsSrc.replace("require('./map-logic.wxs')", "require(" + JSON.stringify(path.join(PAGE, "map-logic.js").split("\\").join("/")) + ")");
   function freshGesture() {
     const mod = { exports: {} };
-    // 定时器桩：setInterval/clearInterval 以参数注入（遮蔽 Node 真定时器），
-    // __pump 手动驱动帧 → 惯性滑行完全确定性
-    const timers = { cb: null, started: 0, cleared: 0 };
+    // 定时器/时钟桩：setInterval/clearInterval/getDate 以参数注入（遮蔽 Node 真定时器与
+    // WXS 内建），__pump 手动驱动帧；受控时钟每次 getTime +16ms（模拟帧间隔，与
+    // wxs 墙钟进度的 frame*dt 旧行为等价）
+    const timers = { cb: null, started: 0, cleared: 0, t: 0 };
     let handle = 0;
-    new Function("module", "require", "setInterval", "clearInterval", wxsSrc)(
+    new Function("module", "require", "setInterval", "clearInterval", "getDate", wxsSrc)(
       mod, () => logic,
       (cb) => { timers.started++; timers.cb = cb; return ++handle; },
-      () => { timers.cleared++; timers.cb = null; }
+      () => { timers.cleared++; timers.cb = null; },
+      () => ({ getTime: () => { timers.t += timers.tick || 16; return timers.t; } })
     );
     const g = mod.exports;
     g.__pump = (n) => { for (let i = 0; i < n && timers.cb; i++) timers.cb(); };
@@ -687,6 +689,22 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     gesture2.touchend(ev([], [t(100, 300)], 1050), p2.ins);
     ok("S debug 开探针正常", p2.calls.some((c) => c.name === "onWxsTouch"),
       JSON.stringify(p2.calls.map((c) => c.name)));
+  }
+
+  // 场景 T：动画墙钟进度（v15）——掉帧（48ms/帧）只丢帧不拖时长，7 帧内跑完 300ms
+  // （旧帧计数实现 p=7*16/300=0.37 未完成）
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(100, 300)], null, 1000), p.ins);
+    gesture.touchmove(ev([t(400, 500)], null, 1050), p.ins);   // 拖离初始视图
+    gesture.touchend(ev([], [t(400, 500)], 1100), p.ins);
+    gesture.onHomeTap({ instance: null }, p.ins);              // 挂 300ms 收敛动画
+    gesture.__timers.tick = 48;                                // 模拟低端机 30fps 丢帧
+    gesture.__pump(7);
+    const cv = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("T 掉帧 48ms 7 帧内跑完动画", cv && near(parseFloat(cv[1]), ds.initS, 1e-6), cv && cv[1]);
+    ok("T 动画定时器已收尾", gesture.__timers.cb === null);
   }
 }
 

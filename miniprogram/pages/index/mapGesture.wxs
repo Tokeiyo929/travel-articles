@@ -4,11 +4,11 @@
 // 本文件只保留触摸状态机 + setStyle 渲染：
 //  1) 松手惯性 fling（Leaflet Map.Drag 闭式模型）：touchmove 尾采样测速（50ms 采样窗），
 //     松手一次规划总位移+时长（速度×easeLinearity、PosAnimation 五次幂 ease-out），
-//     setInterval 帧驱动滑行到位，撞界即停（无回弹）；再抓屏立即取消
+//     setInterval 帧驱动（墙钟进度）滑行到位，撞界即停（无回弹）；再抓屏立即取消
 //  2) 收敛动画（双击缩放/松手回弹）同为 setInterval 帧驱动（对齐 Leaflet PosAnimation/
 //     maplibre easeTo）：300ms + cubic-bezier(0,0,0.25,1)（leaflet.css zoom-anim 同款曲线）；
-//     再抓屏清定时器从当前渲染值继续——CSS transition 做不到无缝中断，v7 起彻底退场，
-//     全程 transition:'none' 逐帧 setStyle
+//     进度按墙钟 getDate() 算（v15，掉帧只丢帧不拖时长）；再抓屏清定时器从当前渲染值
+//     继续——CSS transition 做不到无缝中断，v7 起彻底退场，全程 transition:'none' 逐帧 setStyle
 //  3) 越界橡皮筋：WebKit UIScrollView 指数阻尼（越界增益随距离收敛上限=视口），松手 clamp
 //     回界（位移与 scale 一并收敛——捏合超限后抬一指接管再松手，scale 余量同样回界）
 //  4) 缩放 [SCALE_MIN, SCALE_MAX]，双击 300ms 窗口+两击 slop 相对初始视野往返；
@@ -272,11 +272,10 @@ function startAnim(ins, d, nx, ny, ns, phase) {
   probe(ins, phase, nx, ny, ns);
   if (nx === st.tx && ny === st.ty && ns === st.s) return;
   var x0 = st.tx, y0 = st.ty, s0 = st.s;
-  var frame = 0;
+  var t0 = getDate().getTime(); // 墙钟进度（maplibre easeTo/PosAnimation 同款）：掉帧不拖时长
   st.rawX = nx; st.rawY = ny;
   st.timer = setInterval(function () {
-    frame++;
-    var p = frame * logic.ANIM.dt / logic.ANIM.dur;
+    var p = (getDate().getTime() - t0) / logic.ANIM.dur;
     if (p >= 1) {
       clearInterval(st.timer); st.timer = null;
       st.tx = nx; st.ty = ny; st.s = ns;
@@ -299,10 +298,9 @@ function startFling(ins, d, v) {
   if (st.timer) { clearInterval(st.timer); st.timer = null; } // 同 startAnim 防御
   var b = logic.bounds(st.s, d);
   var x0 = st.rawX, y0 = st.rawY;
-  var frame = 0;
+  var t0 = getDate().getTime(); // 墙钟进度：掉帧不拖长滑行时长
   st.timer = setInterval(function () {
-    frame++;
-    var pr = frame * logic.FLING.dt / plan.dur;
+    var pr = (getDate().getTime() - t0) / plan.dur;
     var done = pr >= 1;
     var e = done ? 1 : logic.flingEase(pr);
     st.rawX = x0 + plan.dx * e;
