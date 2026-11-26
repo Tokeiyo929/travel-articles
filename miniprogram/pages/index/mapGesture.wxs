@@ -23,6 +23,8 @@
 //     2.3→2.8 淡出、细节区域层 2.5→3.0 淡入（常数在 logic.FADES，只此一份）
 //  9) 标记点按 tap slop 裁决：标记 tap 收编进手势引擎（onMarkerTap），拖动/捏合后
 //     累计位移超 TAP_MOVE 不算点按——不依赖端上合成 tap 的移动抑制
+// 10) touchcancel 独立处置（maplibre/Leaflet cancel 只 reset）：瞬时 clamp 落位不挂动画、
+//     不挂双击窗、状态复位——取消的序列没有后续事件替动画收尾
 // dataset 挂在事件绑定节点：mapW/mapH/areaW/areaH(px)、initTx/initTy/initS
 
 var logic = require('./map-logic.wxs');
@@ -236,6 +238,24 @@ function touchend(e, ins) {
     logic.clamp(st.rawY, b3.y[0], b3.y[1]), st.s, 'end');
 }
 
+// 系统取消（来电/系统手势打断）：对齐 maplibre TouchZoom cancel→_reset、Leaflet touchcancel 只
+// reset——一律清定时器、瞬时 clamp 落位（不挂动画：取消的序列没有后续事件替动画收尾）、
+// 不挂双击窗、状态复位。v11 前与 touchend 复用，取消序列仍会走双击判定挂窗+挂收敛动画
+function touchcancel(e, ins) {
+  if (st.timer) { clearInterval(st.timer); st.timer = null; }
+  if (!st.ready || !st.d) return;
+  st.pinch = false;
+  st.s = logic.clamp(st.s, st.minS, st.maxS);
+  var b = logic.bounds(st.s, st.d);
+  st.tx = logic.clamp(st.rawX, b.x[0], b.x[1]);
+  st.ty = logic.clamp(st.rawY, b.y[0], b.y[1]);
+  st.rawX = st.tx; st.rawY = st.ty;
+  st.moved = 0; st.lastTap = 0;
+  st.h0 = null; st.h1 = null;
+  apply(ins);
+  probe(ins, 'cancel');
+}
+
 // 收敛动画（双击缩放/松手回弹）：setInterval 帧驱动（对齐 Leaflet PosAnimation/
 // maplibre easeTo），起点=当前渲染值，逐帧 animEase（cubic-bezier(0,0,0.25,1)）内插
 // 到目标；再抓屏 touchstart 清定时器即从当前渲染值继续。probe 立即上报目标值
@@ -322,6 +342,6 @@ module.exports = {
   touchstart: touchstart,
   touchmove: touchmove,
   touchend: touchend,
-  touchcancel: touchend,
+  touchcancel: touchcancel,
   onMarkerTap: onMarkerTap
 };

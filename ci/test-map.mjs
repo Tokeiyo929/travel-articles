@@ -256,7 +256,7 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     ok("E 拖动后不误触发双击", sc3 && sc3[1] === sBefore, sc3 && sc3[1]);
   }
 
-  // 场景 F：touchcancel 等价 touchend（回弹）
+  // 场景 F：touchcancel 独立处置（maplibre cancel→_reset：瞬时落位、不挂动画、清双击窗）
   {
     const p = makePage();
     const gesture = freshGesture();
@@ -264,9 +264,25 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     gesture.touchmove(ev([t(1500, 300)], null, 1050), p.ins);
     const mid = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
     gesture.touchcancel(ev([], [t(1500, 300)], 1100), p.ins);
-    gesture.__pump(20);
+    // 无 __pump：cancel 瞬时落位，不挂帧驱动动画
     const cv = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
-    ok("F cancel 回弹", cv && parseFloat(cv[1]) === 0 && parseFloat(mid[1]) !== 0, `${mid[1]}→${cv[1]}`);
+    ok("F cancel 瞬时落位回界", cv && parseFloat(cv[1]) === 0 && parseFloat(mid[1]) !== 0, `${mid[1]}→${cv[1]}`);
+    // cancel 清双击窗：第一击挂窗 → cancel → 40ms 内同位第二击不放大
+    gesture.touchstart(ev([t(150, 300)], null, 1120), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1140), p.ins);
+    gesture.touchcancel(ev([], [t(150, 300)], 1150), p.ins);
+    gesture.touchstart(ev([t(150, 300)], null, 1160), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1180), p.ins);
+    gesture.__pump(20);
+    const sc = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("F cancel 清双击窗", sc && near(parseFloat(sc[1]), ds.initS, 1e-9), sc && sc[1]);
+    // cancel 复位状态：随后纯 tap 的标记点按仍回传（moved 已复位，不被残留位移吞掉）
+    p.calls.length = 0;
+    gesture.touchstart(ev([t(150, 300)], null, 1200), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1220), p.ins);
+    gesture.onMarkerTap({ instance: { getDataset: () => ({ trip: "t-f", name: "罗马" }) } }, p.ins);
+    const hit = p.calls.filter((c) => c.name === "openCity").pop();
+    ok("F cancel 后纯 tap 回传 openCity", hit && hit.arg.trip === "t-f", hit && JSON.stringify(hit.arg));
   }
 
   // 场景 E2：双击两击位置 slop（Flutter doubleTapSlop 惯例）——远距第二击不算连击
