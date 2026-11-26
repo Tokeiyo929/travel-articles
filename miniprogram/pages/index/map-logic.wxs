@@ -6,8 +6,9 @@
 // 铁律：本文件必须保持 WXS 兼容的 ES5 子集（只用 var/function/Math 数学，
 //       禁模板串/箭头/let/const/解构/简写对象属性），改完必须跑：
 //       node ci/sync-map-logic.mjs && node ci/test-map.mjs
-// 手感调参只动 FADES（缩放分带）/ FLING（惯性）常数（口径：maplibre zoom 分带与
-// inertia 惯例，Leaflet Map.Drag 衰减滑行；交叉淡化带重叠）
+// 手感调参只动 FADES（缩放分带）/ FLING（惯性）/ RUBBER_C（橡皮筋刚度）常数
+// （口径：maplibre zoom 分带与 inertia 惯例，Leaflet Map.Drag 衰减滑行，
+//  WebKit UIScrollView 指数橡皮筋；交叉淡化带重叠）
 
 var FADES = {
   routesOut: [2.3, 2.8], // 航线+经纬网层（概览元素）：s 2.3→2.8 线性淡出
@@ -15,7 +16,7 @@ var FADES = {
 };
 var SCALE_MIN = 1;
 var SCALE_MAX = 4;
-var DAMPING = 0.3;   // 越界橡皮筋阻尼（跟手可拉，松手回界）
+var RUBBER_C = 0.55; // WebKit iOS 橡皮筋刚度系数（UIScrollView 同款）
 var MARKER_EM = 14;  // 标记 em 基准：font-size = 14/s px，标记屏幕尺寸恒定
 // 松手惯性（Leaflet Map.Drag / maplibre inertia 惯例：速度衰减滑行、撞界即停无回弹）
 var FLING = {
@@ -45,10 +46,18 @@ function bounds(s, d) {
   };
 }
 
-// 越界橡皮筋显示值：clamp(raw) + 越界量×阻尼（raw 不衰减，松手回 clamp）
-function dampedClamp(v, min, max, damp) {
-  var c = clamp(v, min, max);
-  return c + (v - c) * damp;
+// WebKit iOS 橡皮筋（UIScrollView 同款）：越界 x 的显示偏移 = (1 - 1/(x*c/d + 1)) * d。
+// 拖得越远单位增益越小、指数收敛上限 d（线性阻尼会拖 2000px 显示 600px，太夸张）；
+// x=0 时连续为 0。d 取视口尺寸（位移轴）/缩放区间宽度（scale 轴）。
+function rubberOffset(x, dim) {
+  return (1 - 1 / ((x * RUBBER_C / dim) + 1)) * dim;
+}
+
+// 越界橡皮筋显示值：界内恒等，界外走 WebKit 指数阻尼（raw 不衰减，松手回 clamp）
+function rubberClamp(v, min, max, dim) {
+  if (v > max) return max + rubberOffset(v - max, dim);
+  if (v < min) return min - rubberOffset(min - v, dim);
+  return v;
 }
 
 // 松手速度：最近两个触摸采样 {t,x,y} 的位移/时间（采样间隔≤0 视为无效零速）
@@ -113,7 +122,7 @@ module.exports = {
   FADES: FADES,
   SCALE_MIN: SCALE_MIN,
   SCALE_MAX: SCALE_MAX,
-  DAMPING: DAMPING,
+  RUBBER_C: RUBBER_C,
   MARKER_EM: MARKER_EM,
   FLING: FLING,
   velocityFrom: velocityFrom,
@@ -124,7 +133,8 @@ module.exports = {
   routesOpacity: routesOpacity,
   detailOpacity: detailOpacity,
   bounds: bounds,
-  dampedClamp: dampedClamp,
+  rubberOffset: rubberOffset,
+  rubberClamp: rubberClamp,
   anchorZoom: anchorZoom,
   pinchAnchor: pinchAnchor,
   dblTapTarget: dblTapTarget,

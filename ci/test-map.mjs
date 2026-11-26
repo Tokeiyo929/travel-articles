@@ -43,7 +43,7 @@ function near(a, b, eps = 1e-9) { return Math.abs(a - b) <= eps; }
 // ---------- 3) 纯函数单测 ----------
 const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\\").join("/"))).default;
 {
-  const { clamp, band, routesOpacity, detailOpacity, bounds, dampedClamp, anchorZoom, pinchAnchor, dblTapTarget, markerFont, initialView } = logic;
+  const { clamp, band, routesOpacity, detailOpacity, bounds, rubberOffset, rubberClamp, anchorZoom, pinchAnchor, dblTapTarget, markerFont, initialView } = logic;
   ok("clamp 边界", clamp(-1, 0, 10) === 0 && clamp(11, 0, 10) === 10 && clamp(5, 0, 10) === 5);
   ok("band 下限", band(0, 2.3, 2.8) === 0);
   ok("band 上限", band(9, 2.3, 2.8) === 1);
@@ -62,8 +62,12 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
   const bc = bounds(1.5, d); // 936*1.5-390=1014; 468*1.5-844=-142 → y 居中
   ok("bounds 内容短居中", bc.x[0] === -1014 && bc.y[0] === 71 && bc.y[1] === 71);
 
-  ok("橡皮筋阻尼", near(dampedClamp(-600, -576, 0, 0.3), -583.2));
-  ok("橡皮筋界内无阻尼", dampedClamp(-100, -576, 0, 0.3) === -100);
+  // WebKit UIScrollView 指数橡皮筋：offset=(1-1/(x*c/d+1))*d，连续/收敛/界内恒等
+  ok("橡皮筋界内恒等", rubberClamp(-100, -576, 0, 390) === -100);
+  ok("橡皮筋越界偏移公式值", near(rubberOffset(600, 390), 178.75, 1e-9), rubberOffset(600, 390));
+  ok("橡皮筋 clamp 组合", near(rubberClamp(-600, -576, 0, 390), -576 - rubberOffset(24, 390), 1e-9));
+  ok("橡皮筋零点连续", rubberOffset(0, 390) === 0);
+  ok("橡皮筋大距收敛 < 视口", rubberOffset(5000, 390) < 390 && rubberOffset(5000, 390) > 330, rubberOffset(5000, 390));
 
   // 锚点缩放不变式：锚点下地图点不动
   const z = anchorZoom(-649, -100, 2, 150, 400);
@@ -156,12 +160,12 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     gesture.touchmove(ev([t(700, 300)], null, 1050), p.ins); // +600 界内
     const b = logic.bounds(ds.initS, ds);
     const raw = ds.initTx + 600;
-    const expect = raw <= b.x[1] ? raw : raw > 0 ? raw * logic.DAMPING : raw; // 简化：本例 -649+600=-49 界内
+    const expect = raw <= b.x[1] ? raw : raw; // 本例 -649+600=-49 界内恒等
     let cv = p.comps[".map-canvas"].styles.transform.match(/translate3d\((-?[\d.]+)px/);
     ok("B 界内拖动跟手", cv && near(parseFloat(cv[1]), expect, 1e-6), cv && cv[1]);
     gesture.touchmove(ev([t(1500, 300)], null, 1100), p.ins); // +800 → raw 751 越界
     cv = p.comps[".map-canvas"].styles.transform.match(/translate3d\((-?[\d.]+)px/);
-    ok("B 越界橡皮筋 0.3 阻尼", cv && near(parseFloat(cv[1]), 751 * logic.DAMPING, 1e-6), cv && cv[1]);
+    ok("B 越界 WebKit 橡皮筋", cv && near(parseFloat(cv[1]), logic.rubberOffset(751, ds.areaW), 1e-6), cv && cv[1]);
     // 慢速尾帧压末速（60px/500ms=0.12 < startV 0.15）：拖过头慢慢松手走回弹，不误起惯性
     gesture.touchmove(ev([t(1560, 300)], null, 1600), p.ins);
     gesture.touchend(ev([], [t(1560, 300)], 1650), p.ins);
@@ -176,7 +180,7 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     const gesture = freshGesture();
     gesture.touchstart(ev([t(100, 400), t(200, 400)], null, 1000), p.ins);
     gesture.touchmove(ev([t(100, 400), t(400, 400)], null, 1050), p.ins); // 距离 x3，中心 150→250
-    const ns = logic.dampedClamp(ds.initS * 3, logic.SCALE_MIN, logic.SCALE_MAX, logic.DAMPING);
+    const ns = logic.rubberClamp(ds.initS * 3, logic.SCALE_MIN, logic.SCALE_MAX, logic.SCALE_MAX - logic.SCALE_MIN);
     const tf = p.comps[".map-canvas"].styles.transform || "";
     ok("C 超上限阻尼 scale", tf.includes(`scale(${ns})`), tf);
     // 严格跟手不变式：起手中心(150,400)下地图点锁定在新中心(250,400)下

@@ -5,7 +5,7 @@
 //  1) 松手惯性 fling（Leaflet Map.Drag / maplibre inertia 惯例）：touchmove 尾采样测速，
 //     超门槛起 setInterval 滑行——速度逐帧衰减、撞界即停（无回弹）；再抓屏立即取消
 //  2) 逐帧 transition:'none'，松手才挂过渡（惯性帧亦无过渡）
-//  3) 越界橡皮筋：越界量 x0.3 阻尼，松手 clamp 回界
+//  3) 越界橡皮筋：WebKit UIScrollView 指数阻尼（越界增益随距离收敛上限=视口），松手 clamp 回界
 //  4) 缩放 [SCALE_MIN, SCALE_MAX]，双击 300ms 窗口相对初始视野往返
 //  5) 捏合严格跟手：起手捏合中心下地图点锁定在当前中心下（v4 增量式
 //     「锚新中心+位移」在缩放与中心同动时有 (k-1)×位移 二阶漂移，v5 修掉）
@@ -112,7 +112,7 @@ function touchmove(e, ins) {
     if (!st.pinch) beginPinch(t);
     // 双指：基准状态 x 距离比 + 严格跟手（起手中心下地图点锁定在当前中心下）
     var d1 = dist(t[0], t[1]);
-    var ns = logic.dampedClamp(st.baseS * (d1 / (st.d0 || d1)), st.minS, st.maxS, logic.DAMPING);
+    var ns = logic.rubberClamp(st.baseS * (d1 / (st.d0 || d1)), st.minS, st.maxS, logic.SCALE_MAX - logic.SCALE_MIN);
     var cx = (t[0].pageX + t[1].pageX) / 2;
     var cy = (t[0].pageY + t[1].pageY) / 2;
     var z = logic.pinchAnchor(st.mx, st.my, cx, cy, ns);
@@ -128,8 +128,8 @@ function touchmove(e, ins) {
   }
   if (!t.length) return;
   if (st.pinch) { st.pinch = false; st.rawX = st.tx; st.rawY = st.ty; st.h0 = null; }
-  // 单指拖动 + 贴边橡皮筋：raw 与显示分离（gest.wxs 模式）
-  // 显示 = clamp(raw) + 越界量x0.3（线性阻尼，越界跟手可拉动；raw 不衰减）
+  // 单指拖动 + WebKit 指数橡皮筋：raw 与显示分离；界外显示偏移随越界距离指数收敛
+  // （ UIScrollView 同款物理，raw 不衰减，松手 clamp 回界）
   var dx = t[0].pageX - st.lx;
   var dy = t[0].pageY - st.ly;
   st.moved += Math.abs(dx) + Math.abs(dy);
@@ -138,8 +138,8 @@ function touchmove(e, ins) {
   // 惯性测速尾采样：保留最近两个触摸点（touchend 用其差分测速）
   st.h0 = st.h1; st.h1 = { t: e.timeStamp, x: t[0].pageX, y: t[0].pageY };
   var bx2 = logic.bounds(st.s, d);
-  st.tx = logic.dampedClamp(st.rawX, bx2.x[0], bx2.x[1], logic.DAMPING);
-  st.ty = logic.dampedClamp(st.rawY, bx2.y[0], bx2.y[1], logic.DAMPING);
+  st.tx = logic.rubberClamp(st.rawX, bx2.x[0], bx2.x[1], d.areaW);
+  st.ty = logic.rubberClamp(st.rawY, bx2.y[0], bx2.y[1], d.areaH);
   apply(ins, false);
 }
 
