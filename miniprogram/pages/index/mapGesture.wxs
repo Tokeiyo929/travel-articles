@@ -49,6 +49,7 @@ var st = {
   timer: null,          // 惯性滑行/收敛动画共用 setInterval 句柄（touchstart 统一取消）
   lastS: null,          // 渲染缓存：s 未变不写 opacity/font-size（transform 仍逐帧）
   d: null,              // dataset 缓存（touchstart 读一次，move/end 复用——getDataset 是桥调用）
+  debug: false,         // 探针开关（dataset debug）：生产默认静默，测试/联调 wxml 显式挂 data-debug
   comp: null, compR: null, compD: null, compM: null
 };
 
@@ -72,13 +73,15 @@ function readDataset(e) {
   var ds = e.instance.getDataset();
   return {
     mapW: ds.mapW, mapH: ds.mapH, areaW: ds.areaW, areaH: ds.areaH,
-    initTx: ds.initTx, initTy: ds.initTy, initS: ds.initS
+    initTx: ds.initTx, initTy: ds.initTy, initS: ds.initS,
+    debug: ds.debug
   };
 }
 
 function touchstart(e, ins) {
   var d = readDataset(e);
   st.d = d;
+  st.debug = !!d.debug;
   // 再抓屏立即取消惯性滑行/收敛动画（Leaflet PosAnimation.stop：从当前渲染值继续）
   if (st.timer) { clearInterval(st.timer); st.timer = null; }
   st.h0 = null; st.h1 = null;
@@ -96,7 +99,6 @@ function touchstart(e, ins) {
   }
   // raw 与显示分离（橡皮筋用）：从当前显示值起新一轮累计
   st.rawX = st.tx; st.rawY = st.ty;
-  ins.callMethod('onWxsTouch', { phase: 'start' });
   // 接管：无过渡从当前状态继续（中断回弹/动画）
   apply(ins);
   var t = e.touches;
@@ -320,9 +322,12 @@ function startFling(ins, d, v) {
   return true;
 }
 
-// 探针：回传手势引擎内部状态（ci/test-map.mjs 沙盒断言 + 未来联调用）；
-// 显式传 tx/ty/s 时上报目标意图值（收敛动画启动瞬间目标尚未渲染）
+// 探针：回传手势引擎内部状态（ci/test-map.mjs 沙盒断言 + 真机联调用）；
+// debug 开关默认关（生产每手势 callMethod→setData 是纯调试桥的高频无谓开销），
+// 需要时 wxml 根节点挂 data-debug="{{true}}"。显式传 tx/ty/s 时上报目标意图值
+// （收敛动画启动瞬间目标尚未渲染）
 function probe(ins, phase, tx, ty, s) {
+  if (!st.debug) return;
   if (tx == null) { tx = st.tx; ty = st.ty; s = st.s; }
   ins.callMethod('onWxsTouch', {
     phase: phase, tx: tx, ty: ty, s: s,

@@ -134,7 +134,7 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     return g;
   }
 
-  const ds = { mapW: 936, mapH: 468, areaW: 390, areaH: 844, initTx: 0, initTy: 0, initS: 1 };
+  const ds = { mapW: 936, mapH: 468, areaW: 390, areaH: 844, initTx: 0, initTy: 0, initS: 1, debug: true };
   const v0 = logic.initialView([], 936, 468, 390, 844);
   ds.initTx = v0.tx; ds.initTy = v0.ty; ds.initS = v0.s0;
   const ev = (touches, changed, ts) => ({
@@ -663,6 +663,30 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     gesture.__pump(20);
     const cv = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px,(-?[\d.]+)px.*scale\(([\d.]+)\)/);
     ok("R 终态仍回初始视图", cv && near(parseFloat(cv[3]), ds.initS, 1e-6), cv && cv[3]);
+  }
+
+  // 场景 S：probe 探针 debug 开关（v14）——生产默认静默（零桥调用/setData），data-debug 打开
+  {
+    const noDbg = Object.assign({}, ds, { debug: undefined });
+    const p = makePage();
+    const gesture = freshGesture();
+    const evN = (touches, changed, ts) => ({
+      instance: { getDataset: () => noDbg },
+      touches, changedTouches: changed || touches, timeStamp: ts
+    });
+    gesture.touchstart(evN([t(100, 300)], null, 1000), p.ins);
+    gesture.touchmove(evN([t(150, 300)], null, 1050), p.ins);
+    gesture.touchend(evN([], [t(150, 300)], 1100), p.ins);
+    gesture.__pump(20);
+    ok("S debug 关探针静默", !p.calls.some((c) => c.name === "onWxsTouch"),
+      JSON.stringify(p.calls.map((c) => c.name)));
+    // 打开后既有断言路径不受影响：touchend 回弹 probe 正常上报
+    const p2 = makePage();
+    const gesture2 = freshGesture();
+    gesture2.touchstart(ev([t(100, 300)], null, 1000), p2.ins);
+    gesture2.touchend(ev([], [t(100, 300)], 1050), p2.ins);
+    ok("S debug 开探针正常", p2.calls.some((c) => c.name === "onWxsTouch"),
+      JSON.stringify(p2.calls.map((c) => c.name)));
   }
 }
 
