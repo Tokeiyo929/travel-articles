@@ -261,6 +261,24 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     ok("E 拖动后不误触发双击", sc3 && sc3[1] === sBefore, sc3 && sc3[1]);
   }
 
+  // 场景 E3：拖动 abort 双击残留窗——tap 挂窗后快拖（moved≥8 不进双击块、lastTap 跨
+  // 序列存活），300ms 内原位再 tap 曾误触发双击缩放（touchend 拖动路径清窗后修复；
+  // Flutter GestureDetector 拖动 cancel tap/doubleTap recognizer 同款语义）
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(150, 300)], null, 1000), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1050), p.ins);   // 第一击挂窗 lastTap=1050
+    gesture.touchstart(ev([t(150, 300)], null, 1100), p.ins);
+    gesture.touchmove(ev([t(400, 300)], null, 1120), p.ins); // 快拖 moved≥8
+    gesture.touchend(ev([], [t(400, 300)], 1130), p.ins);    // 拖动松手：应清窗
+    gesture.touchstart(ev([t(150, 300)], null, 1250), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1300), p.ins);    // 1300-1050=250<300 同位
+    gesture.__pump(20);
+    const sc = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("E3 拖动 abort 双击残留窗", sc && near(parseFloat(sc[1]), ds.initS, 1e-9), sc && sc[1]);
+  }
+
   // 场景 F：touchcancel 独立处置（maplibre cancel→_reset：瞬时落位、不挂动画、清双击窗）
   {
     const p = makePage();

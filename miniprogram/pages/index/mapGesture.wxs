@@ -271,6 +271,11 @@ function touchend(e, ins) {
     }
     st.lastTap = now;
     st.lastTapX = acx0; st.lastTapY = acy0;
+  } else {
+    // 拖动 abort 双击序列：清残留窗——否则 tap 挂窗后快拖（moved≥8 不进上分支、
+    // lastTap 跨序列存活），300ms 内原位再 tap 会误触发双击缩放（Flutter
+    // GestureDetector 拖动 cancel tap/doubleTap recognizer 同款语义）
+    st.lastTap = 0;
   }
   // 松手收敛：scale 橡皮筋余量 clamp 回界（捏合超限抬一指接管后松手同样生效）
   var sPrev = st.s;
