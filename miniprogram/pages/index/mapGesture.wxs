@@ -33,6 +33,11 @@
 //     （handler 只回 zoomDelta 无 around，handler_manager._resolveAround 缺省
 //     centerPoint，触点 y 只是滚动条读数）；baseS×k 累计基数防越界显示值回流；
 //     dx 计入 moved，拖动后松手自动吞双击、零速度无惯性、走回弹收敛（仲裁零新增代码）
+// 13) 瓦片挂载清单上报（GridLayer setView 语义）：三个 settle 路径（startAnim 目标值/
+//     startFling 实际终值/touchcancel 落位）callMethod('onMapSettle',{tx,ty,s}) 给逻辑层
+//     算 regionTiles——不进每帧路径；零变化也报（界内慢放 startAnim 零变化早退前上报，
+//     否则清单漏更新），去重在逻辑层 tilesEqual。淡入（bindload→tileOn→.tile-in）在
+//     index.js/wxss，不经本文件
 // dataset 挂在事件绑定节点：mapW/mapH/areaW/areaH(px)、initTx/initTy/initS
 
 var logic = require('./map-logic.wxs');
