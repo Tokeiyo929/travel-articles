@@ -29,9 +29,20 @@ Page({
   },
   onLoad() {
     const visited = DB.visited || [];
-    const sys = wx.getSystemInfoSync();
-    const areaW = sys.windowWidth;
-    const areaH = sys.windowHeight;
+    // 窗口信息一次取齐（getSystemInfoSync 已废弃，官方迁移指南推荐 getWindowInfo）；
+    // 极老基础库保底走 getSystemInfoSync
+    let areaW, areaH, statusBarHeight;
+    try {
+      const win = wx.getWindowInfo();
+      areaW = win.windowWidth;
+      areaH = win.windowHeight;
+      statusBarHeight = win.statusBarHeight;
+    } catch (e) {
+      const sys = wx.getSystemInfoSync();
+      areaW = sys.windowWidth;
+      areaH = sys.windowHeight;
+      statusBarHeight = sys.statusBarHeight;
+    }
     // 放大版地图：宽 = 屏宽 2.4 倍（等距圆柱 2:1）
     const mapW = Math.round(areaW * 2.4);
     const mapH = Math.round(mapW / 2);
@@ -43,11 +54,7 @@ Page({
     const ty0 = v0.ty;
 
     // 顶部标题避让状态栏（env(safe-area-inset-top) 部分环境为 0）
-    let brandPadTop = 12;
-    try {
-      const win = wx.getWindowInfo ? wx.getWindowInfo() : sys;
-      brandPadTop = (win.statusBarHeight || 20) + 6;
-    } catch (e) { /* 保底 12 */ }
+    const brandPadTop = (statusBarHeight || 20) + 6;
 
     this.setData({
       visited,
