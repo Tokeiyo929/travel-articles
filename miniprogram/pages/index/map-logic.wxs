@@ -38,6 +38,12 @@ var TAP2 = {
 var TAPDRAG = {
   pxPerZoom: 128
 };
+// 瓦片金字塔（预研基座，尚未接入运行时渲染）：三层整图 LOD（L0/L1/L2）的深放大
+// 极限与内存占用都卡在「全图一张位图」——真优化是按视口切片按需挂载（78ba201 注）。
+// 瓦片边长=地图平面单位（L0 3600×1800 / 600 → 6×3 网格；生成脚本按层源分辨率等比
+// 切片）。TILE_PAD 张预取缓冲（Leaflet GridLayer keepBuffer 惯例）
+var TILE = 600;
+var TILE_PAD = 1;
 // 松手惯性（Leaflet Map.Drag 闭式模型）：松手用尾采样速度一次规划总位移+时长，
 // 帧驱动 ease-out 滑行到位（PosAnimation 同款曲线）；撞界即停无回弹
 var FLING = {
@@ -198,6 +204,30 @@ function initialView(visited, mapW, mapH, areaW, areaH) {
   return { s0: s0, tx: tx, ty: ty };
 }
 
+// 瓦片网格规格：行列数（尾差 0.001 容忍浮点整除）
+function tileGrid(mapW, mapH, tile) {
+  return { cols: Math.ceil((mapW - 0.001) / tile), rows: Math.ceil((mapH - 0.001) / tile) };
+}
+
+// 当前视口覆盖的瓦片行列（Leaflet GridLayer 同款数学，预研基座——手势 END 后逻辑层
+// 调用一次 setData 更新挂载清单，不进 WXS 每帧路径）：视口在地图坐标的
+// [x0,x1]×[y0,y1]（画布变换逆推 screenX = p*s + tx → p = (x - tx)/s），瓦片 i 覆盖
+// [i*tile,(i+1)*tile)，行列号 floor 区间 ±pad 预取，钳到网格界内；视口完全出图返 []
+function visibleTiles(tx, ty, s, areaW, areaH, mapW, mapH, tile, pad) {
+  var g = tileGrid(mapW, mapH, tile);
+  var x0 = -tx / s, x1 = (areaW - tx) / s;
+  var y0 = -ty / s, y1 = (areaH - ty) / s;
+  var i0 = Math.floor(x0 / tile) - pad, i1 = Math.floor((x1 - 0.001) / tile) + pad;
+  var j0 = Math.floor(y0 / tile) - pad, j1 = Math.floor((y1 - 0.001) / tile) + pad;
+  i0 = Math.max(0, i0); j0 = Math.max(0, j0);
+  i1 = Math.min(g.cols - 1, i1); j1 = Math.min(g.rows - 1, j1);
+  var tiles = [], i, j;
+  for (j = j0; j <= j1; j++) {
+    for (i = i0; i <= i1; i++) tiles.push({ i: i, j: j });
+  }
+  return tiles;
+}
+
 module.exports = {
   FADES: FADES,
   SCALE_MIN: SCALE_MIN,
@@ -208,6 +238,10 @@ module.exports = {
   TAP_MOVE: TAP_MOVE,
   TAP2: TAP2,
   TAPDRAG: TAPDRAG,
+  TILE: TILE,
+  TILE_PAD: TILE_PAD,
+  tileGrid: tileGrid,
+  visibleTiles: visibleTiles,
   FLING: FLING,
   ANIM: ANIM,
   velocityFrom: velocityFrom,

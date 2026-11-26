@@ -996,5 +996,35 @@ function decodePNG(p) {
     bBad.length ? bBad.slice(0, 3).join("; ") : `${bCount} 块全合法`);
 }
 
+// 瓦片金字塔预研基座：visibleTiles/tileGrid 纯函数断言（尚无运行时渲染，先钉数学）。
+// 核心收益=深放大挂载清单有界（全图位图方案在此退化为 O(全图)）
+{
+  const g = logic.tileGrid(3600, 1800, 600);
+  ok("tileGrid 6x3", g.cols === 6 && g.rows === 3, `${g.cols}x${g.rows}`);
+  const g2 = logic.tileGrid(3599.999, 599.999, 600);
+  ok("tileGrid 尾差容忍", g2.cols === 6 && g2.rows === 1, `${g2.cols}x${g2.rows}`);
+  // 初始视野：瓦片非空、去重、全部钳在网格界内
+  const AW = 390, AH = 844;
+  const iv = logic.initialView([], 3600, 1800, AW, AH);
+  const t0 = logic.visibleTiles(iv.tx, iv.ty, iv.s0, AW, AH, 3600, 1800, 600, logic.TILE_PAD);
+  const uniq = new Set(t0.map((t) => t.i + "," + t.j));
+  const inb = t0.every((t) => t.i >= 0 && t.i < 6 && t.j >= 0 && t.j < 3);
+  ok("初始视野瓦片界内且去重", t0.length > 0 && uniq.size === t0.length && inb,
+    `${t0.length} 块 uniq=${uniq.size}`);
+  // 视口完全出图 → 空（挂载清单归零路径）
+  const out = logic.visibleTiles(-4000, 0, 1, AW, AH, 3600, 1800, 600, 0);
+  ok("视口出图返空", Array.isArray(out) && out.length === 0, `${out.length}`);
+  // pad 预取单调：pad=0 集合 ⊆ pad=1 集合
+  const p0 = logic.visibleTiles(iv.tx, iv.ty, iv.s0, AW, AH, 3600, 1800, 600, 0);
+  const p1set = new Set(t0.map((t) => t.i + "," + t.j));
+  ok("pad 预取单调", p0.every((t) => p1set.has(t.i + "," + t.j)),
+    `${p0.length} ⊆ ${t0.length}`);
+  // 深放大挂载上界：s=4 时视口只落 (areaW/(s*tile)+2pad)×(...) 瓦片——
+  // 防清单爆炸断言（上限=行列各 +2，实际通常更小）
+  const t4 = logic.visibleTiles(iv.tx, iv.ty, 4, AW, AH, 3600, 1800, 600, logic.TILE_PAD);
+  const cap = (Math.ceil(AW / (4 * 600)) + 2) * (Math.ceil(AH / (4 * 600)) + 2);
+  ok("深放大清单有界", t4.length > 0 && t4.length <= cap, `${t4.length} ≤ ${cap}`);
+}
+
 console.log(`\n${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);
