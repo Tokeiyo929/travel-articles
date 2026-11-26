@@ -8,22 +8,45 @@ Page({
     playing: {},
     // 图集预览（wx.previewImage 微信官方标配）：本篇全部 img 块按序 src，
     // onLoad 预收集，tap 时只定位 current 不重遍历 blocks
-    gallery: []
+    gallery: [],
+    // 文末「下一篇」卡（内容型小程序标配，消除死胡同）：trips 数组序环形 +1
+    next: null
   },
   onLoad(options) {
     // 朋友圈分享卡点开按 path?query 冷启动落地，query 必须带回真实 id——
     // onLoad 兜底 "1" 会把分享出去的游记错落成第一篇
-    this._tripId = String(options.id || "1");
-    const trip = DB.articles[this._tripId];
-    if (!trip) {
+    const id = String(options.id || "1");
+    if (!DB.articles[id]) {
       wx.reLaunch({ url: "/pages/index/index" });
       return;
     }
+    this.loadTrip(id);
+  },
+  // 装载一篇（onLoad 冷启动与文末「下一篇」共用）：标题栏/分享 id/gallery 全同步，
+  // playing 整体清空——上篇视频若在播，切篇必须卸载（wx:if 重渲染回占位）
+  loadTrip(id) {
+    this._tripId = id;
+    const trip = DB.articles[id];
+    // 下一篇按 trips 数组序环形 +1（顺序真源是数组，不依赖 articles 键序）；
+    // idx<0 只在数据校验破防时出现，next=null 隐藏卡片
+    const trips = DB.trips || [];
+    const idx = trips.findIndex((t) => String(t.id) === id);
+    const next = idx >= 0 ? trips[(idx + 1) % trips.length] : null;
     wx.setNavigationBarTitle({ title: trip.title });
     this.setData({
       trip,
+      next,
+      playing: {},
       gallery: trip.blocks.filter((b) => b.t === "img").map((b) => b.src)
     });
+  },
+  // 文末下一篇：就地换数据不重载页面（redirectTo 闪白、navigateTo 无限堆栈），
+  // 回顶与换篇并行——loadTrip 内标题栏/分享 id/playing 清空全同步
+  goNext() {
+    const next = this.data.next;
+    if (!next) return;
+    wx.pageScrollTo({ scrollTop: 0, duration: 300 });
+    this.loadTrip(String(next.id));
   },
   // 点图全屏预览：原生自带双指缩放/左右滑动/保存。current 用 dataset.src 直接
   // 定位（块 index ≠ gallery index，src 是预览层唯一稳定键）

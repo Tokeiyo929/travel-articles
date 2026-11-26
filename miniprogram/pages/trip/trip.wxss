@@ -128,3 +128,40 @@
   letter-spacing: 4px;
   color: #a99f90;
 }
+
+/* 文末「下一篇」卡：横向 cover+文案，点按就地换篇 */
+.next-card {
+  display: flex;
+  align-items: center;
+  margin: 22px 0 46px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #efe9dc;
+}
+.next-cover {
+  width: 92px;
+  height: 64px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+.next-info {
+  flex: 1;
+  margin-left: 12px;
+  overflow: hidden;
+}
+.next-kicker {
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: #a4452c;
+}
+.next-title {
+  margin-top: 4px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #3c352b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}

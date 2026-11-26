@@ -64,4 +64,14 @@
   </block>
 
   <view class="end">— 手帖完 —</view>
+
+  <!-- 文末「下一篇」卡（内容型小程序标配）：就地换数据不重载页面，loadTrip 同步
+       标题栏/分享 id/playing 清空；环形链末篇回首篇 -->
+  <view wx:if="{{next}}" class="next-card" bindtap="goNext">
+    <image class="next-cover" src="{{next.cover}}" mode="aspectFill" webp="{{true}}" lazy-load="{{true}}" />
+    <view class="next-info">
+      <view class="next-kicker">下一篇</view>
+      <view class="next-title">{{next.title}}</view>
+    </view>
+  </view>
 </view>

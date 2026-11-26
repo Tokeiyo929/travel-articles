@@ -1048,7 +1048,7 @@ function decodePNG(p) {
   ok("trip 分享声明 onShareAppMessage/onShareTimeline",
     tripSrc.includes("onShareAppMessage") && tripSrc.includes("onShareTimeline"));
   ok("trip 朋友圈卡 _tripId 存取与 query 拼接成对",
-    tripSrc.includes('this._tripId = String(options.id') &&
+    tripSrc.includes("this._tripId = id") &&
     /query:\s*"id="\s*\+\s*this\._tripId/.test(tripSrc));
 }
 

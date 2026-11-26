@@ -334,6 +334,26 @@ try {
   } catch (e) {
     ok("trip 点按播放链路", false, `失败: ${e.message.slice(0, 60)}`);
   }
+  // 文末「下一篇」卡（goNext 就地换篇，内容型小程序标配）：tap 真事件走
+  // bindtap→goNext→loadTrip（bindtap 非 callMethod 桥，video 块同款真链路）——
+  // 本篇由 trips[0] 进入，next 环形序=trips[1]；断言 data 与 head 标题双翻面
+  try {
+    const nextEl = await tp.$(".next-card");
+    const expectNext = DB.trips[1 % DB.trips.length];
+    ok("trip 下一篇卡渲染", !!nextEl && !!tripData.next && String(tripData.next.id) === String(expectNext.id),
+      tripData.next ? `data.next.id=${tripData.next.id}` : "next=null");
+    if (nextEl) {
+      await nextEl.tap();
+      await sleep(900);
+      const tp2 = await mp.currentPage();
+      const head2 = await (await tp2.$(".head-title")).text();
+      const d2 = await tp2.data();
+      ok("trip goNext 就地换篇（事件链路）",
+        d2.trip.title === expectNext.title && head2 === expectNext.title, `"${head2}"`);
+    }
+  } catch (e) {
+    ok("trip 下一篇链路", false, `失败: ${e.message.slice(0, 60)}`);
+  }
 } catch (e) {
   ok("trip 页实测", false, `navigateTo/渲染失败: ${e.message.slice(0, 60)}`);
 }
