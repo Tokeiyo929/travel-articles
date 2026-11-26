@@ -1,8 +1,14 @@
 // LOD 地图图层构建：把 SVG 源光栅化成三层金字塔（参考 Leaflet 瓦片金字塔 /
 // maplibre zoom 分带惯例 —— 不同细节层次只在对应缩放带显示）
-//   L0 map-base.png   3600×1800 全图（陆地+海岸线，无经纬网）—— 永远显示
-//   L1 map-routes.png 2400×1200 透明底（经纬网+航线+圆环）—— 概览带显示，2.3→2.8 淡出
-//   L2 map-detail.png 1080×720  足迹区域裁剪（不透明纸底，无经纬网，6x 投影密度）—— 2.5→3.0 淡入
+//   L0 map-base.png   3600×1800 全图（陆地+海岸线，无经纬网）—— 永远显示（s=1 DPR3 需求 2.8 px/单位，
+//                     源 3.6 已够；深放大靠 L2 盖足迹区，全图提密度撞 4096 纹理上限，不上瓦片不改）
+//   L1 map-routes.png 3840×1920 透明底（经纬网+航线+圆环）—— 概览带显示，2.3→2.8 淡出
+//   L2 map-detail.png 2160×1440  足迹区域裁剪（不透明纸底，无经纬网，12x 投影密度）—— 2.5→3.0 淡入
+// 分辨率基准（2026-11-26 验算，替代旧 2400/1080 的 IDE 视角尺寸）：需求=mapW×s×DPR/1000 px/单位
+// （mapW=2.4×areaW）；s_max=4、DPR=3、areaW=390~430 时 L2 需求 11.2~12.4 px/单位 → 源与 oversize
+// 都按 12 配。decode≈元素 CSS×oversize 是独立于源分辨率的第二道瓶颈，两个都要够——只换源
+// 不换 oversize 无效（旧 detail 4× oversize 时解码面仅 674px，s=4 DPR3 需求 2022px）。L1 同理按
+// oversize 4×（wxss）配源 3840；真机验收后如仍有锐度反馈再上分层预光栅化/瓦片。
 // L1 透明底：概览态陆地必须从 L0 透出来（旧版纸底 rect 在淡出前把陆地整个盖住，回归）；
 // 经纬网并入 L1 与航线同带淡出，高倍放大不再有底图网格残线（原残线=L0 网格在
 // 裁剪带外露出）。透明光栅化走 Edge --default-background-color=00000000（RGBA 截图）。
@@ -16,7 +22,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ASSETS = path.join(ROOT, "miniprogram", "assets");
 const PAPER = "#fffdf8"; // 与 .map-canvas 背景一致
 // 足迹区域（viewBox 1000×500 坐标系）：两城 (79.4,43.3)(79.15,50) 外扩
-const DETAIL = { x: 700, y: 170, w: 180, h: 120, density: 6 };
+const DETAIL = { x: 700, y: 170, w: 180, h: 120, density: 12 };
 
 const worldInner = inner("world-map.svg");
 const routesInner = inner("routes.svg");
@@ -31,7 +37,7 @@ await rasterize(
   "map-base.png"
 );
 await rasterize(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1200" viewBox="0 0 1000 500">${graticule}${routesInner}</svg>`,
+  `<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="1920" viewBox="0 0 1000 500">${graticule}${routesInner}</svg>`,
   "map-routes.png",
   { transparent: true }
 );

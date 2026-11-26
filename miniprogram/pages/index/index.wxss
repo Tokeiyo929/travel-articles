@@ -34,19 +34,23 @@
   -webkit-transform: scale(0.33333);
   transform-origin: 0 0;
 }
+/* 航线层 oversize 4×（解码面≈4×mapW，与源 3840×1920 配对盖住 DPR3×s≈2.3 需求；
+   深放大带本来就在淡出，线稿软化可接受——全宽高密度会撞 4096 纹理上限） */
 .routes-img {
   position: absolute;
   left: 0;
   top: 0;
-  width: 300%;
-  height: 300%;
-  transform: scale(0.33333);
-  -webkit-transform: scale(0.33333);
+  width: 400%;
+  height: 400%;
+  transform: scale(0.25);
+  -webkit-transform: scale(0.25);
   transform-origin: 0 0;
   will-change: opacity;
 }
-/* 细节层：足迹区域裁剪（viewBox 700 170 180 120 的 6 倍密度源 1080×720），
-   父级裁剪定位，子图 4 倍 oversize + scale(0.25) 回位；放大带才淡入 */
+/* 细节层：足迹区域裁剪（viewBox 700 170 180 120 的 12 倍密度源 2160×1440），
+   父级裁剪定位，子图 12 倍 oversize + scale(1/12) 回位；放大带才淡入。
+   解码面=CSS×oversize 与源分辨率是两道独立瓶颈，都按 12 配对 s_max=4×DPR=3 需求
+   （2026-11-26 验算：旧 4× oversize 解码面仅 674px，s=4 DPR3 需求 2022px——只换源无效） */
 .detail-clip {
   position: absolute;
   left: 70%;
@@ -60,10 +64,10 @@
   position: absolute;
   left: 0;
   top: 0;
-  width: 400%;
-  height: 400%;
-  transform: scale(0.25);
-  -webkit-transform: scale(0.25);
+  width: 1200%;
+  height: 1200%;
+  transform: scale(0.0833333);
+  -webkit-transform: scale(0.0833333);
   transform-origin: 0 0;
 }
 /* markers 独立层：无自身 transform（位置由画布 scale 天然吸附到地图点），

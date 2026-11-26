@@ -855,9 +855,9 @@ function decodePNG(p) {
   }
   ok("L0 尺寸 3600x1800", base.w === 3600 && base.h === 1800);
   ok("L0 不透明 RGB", base.ct === 2);
-  ok("L1 尺寸 2400x1200", routes.w === 2400 && routes.h === 1200);
+  ok("L1 尺寸 3840x1920", routes.w === 3840 && routes.h === 1920);
   ok("L1 透明 RGBA", routes.ct === 6);
-  ok("L2 尺寸 1080x720", detail.w === 1080 && detail.h === 720);
+  ok("L2 尺寸 2160x1440", detail.w === 2160 && detail.h === 1440);
   ok("L2 不透明 RGB", detail.ct === 2);
 
   const px = (img, x, y) => { const i = (y * img.w + x) * img.ch; return [img.data[i], img.data[i + 1], img.data[i + 2], img.ch === 4 ? img.data[i + 3] : 255]; };
