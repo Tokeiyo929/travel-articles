@@ -6,7 +6,8 @@
 // 铁律：本文件必须保持 WXS 兼容的 ES5 子集（只用 var/function/Math 数学，
 //       禁模板串/箭头/let/const/解构/简写对象属性），改完必须跑：
 //       node ci/sync-map-logic.mjs && node ci/test-map.mjs
-// 手感调参只动 FADES 两个窗口常数（口径：maplibre zoom 分带惯例，交叉淡化带重叠）
+// 手感调参只动 FADES（缩放分带）/ FLING（惯性）常数（口径：maplibre zoom 分带与
+// inertia 惯例，Leaflet Map.Drag 衰减滑行；交叉淡化带重叠）
 
 var FADES = {
   routesOut: [2.3, 2.8], // 航线+经纬网层（概览元素）：s 2.3→2.8 线性淡出
@@ -16,6 +17,13 @@ var SCALE_MIN = 1;
 var SCALE_MAX = 4;
 var DAMPING = 0.3;   // 越界橡皮筋阻尼（跟手可拉，松手回界）
 var MARKER_EM = 14;  // 标记 em 基准：font-size = 14/s px，标记屏幕尺寸恒定
+// 松手惯性（Leaflet Map.Drag / maplibre inertia 惯例：速度衰减滑行、撞界即停无回弹）
+var FLING = {
+  decay: 0.95,  // 每 dt 帧速度保留比
+  minV: 0.02,   // 低于此速度(px/ms)惯性终止
+  dt: 16,       // 惯性帧间隔 ms（WXS setInterval）
+  startV: 0.15  // 松手速度超过此值(px/ms)才起惯性（轻放/慢拖不滑）
+};
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
@@ -41,6 +49,24 @@ function bounds(s, d) {
 function dampedClamp(v, min, max, damp) {
   var c = clamp(v, min, max);
   return c + (v - c) * damp;
+}
+
+// 松手速度：最近两个触摸采样 {t,x,y} 的位移/时间（采样间隔≤0 视为无效零速）
+function velocityFrom(s0, s1) {
+  var dt = s1 && s0 ? s1.t - s0.t : 0;
+  if (dt <= 0) return { vx: 0, vy: 0 };
+  return { vx: (s1.x - s0.x) / dt, vy: (s1.y - s0.y) / dt };
+}
+
+// 起滑门槛（与方向无关，任一轴超速即滑）
+function flingStart(v) {
+  return Math.abs(v.vx) >= FLING.startV || Math.abs(v.vy) >= FLING.startV;
+}
+
+// 惯性速度衰减：每帧乘 decay，低于 minV 归零（终止条件）
+function flingNext(v) {
+  var nv = v * FLING.decay;
+  return nv > FLING.minV || nv < -FLING.minV ? nv : 0;
 }
 
 // 锚点缩放：保持锚点(ax,ay)下的地图点不动（双击点锚用增量式）
@@ -89,6 +115,10 @@ module.exports = {
   SCALE_MAX: SCALE_MAX,
   DAMPING: DAMPING,
   MARKER_EM: MARKER_EM,
+  FLING: FLING,
+  velocityFrom: velocityFrom,
+  flingStart: flingStart,
+  flingNext: flingNext,
   clamp: clamp,
   band: band,
   routesOpacity: routesOpacity,

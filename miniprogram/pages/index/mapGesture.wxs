@@ -1,17 +1,18 @@
-// 地图手势引擎 v5（WXS 视图层响应事件）——逻辑与渲染分离版
-// 纯数学（bounds/淡化分带/锚点缩放/橡皮筋/初始视图/双击目标）全部在 map-logic.wxs
+// 地图手势引擎 v6（WXS 视图层响应事件）——逻辑与渲染分离版
+// 纯数学（bounds/淡化分带/锚点缩放/橡皮筋/初始视图/双击目标/惯性）全部在 map-logic.wxs
 // （ci/sync-map-logic.mjs 从 map-logic.js 逐字节复制生成，页面 js 共用同一真源），
-// 本文件只保留触摸状态机 + setStyle 渲染，行为与 v4 逐公式等价：
-//  1) 无惯性 fling：松手一次 0.25s ease-out 收敛，速度不参与动画
-//  2) 逐帧 transition:'none'，松手才挂过渡
+// 本文件只保留触摸状态机 + setStyle 渲染：
+//  1) 松手惯性 fling（Leaflet Map.Drag / maplibre inertia 惯例）：touchmove 尾采样测速，
+//     超门槛起 setInterval 滑行——速度逐帧衰减、撞界即停（无回弹）；再抓屏立即取消
+//  2) 逐帧 transition:'none'，松手才挂过渡（惯性帧亦无过渡）
 //  3) 越界橡皮筋：越界量 x0.3 阻尼，松手 clamp 回界
 //  4) 缩放 [SCALE_MIN, SCALE_MAX]，双击 300ms 窗口相对初始视野往返
 //  5) 捏合严格跟手：起手捏合中心下地图点锁定在当前中心下（v4 增量式
 //     「锚新中心+位移」在缩放与中心同动时有 (k-1)×位移 二阶漂移，v5 修掉）
-//  5) 每帧只 setStyle transform（双写 -webkit-transform），descriptor 在 touchstart 缓存
-//  6) markers 屏幕尺寸恒定走 em 反缩放（font-size=14/s）：层无 transform，位置由画布
+//  6) 每帧只 setStyle transform（双写 -webkit-transform），descriptor 在 touchstart 缓存
+//  7) markers 屏幕尺寸恒定走 em 反缩放（font-size=14/s）：层无 transform，位置由画布
 //     变换天然吸附地图点——旧的层 scale(1/s) 会把标记位置除以 s，缩放后飞离地图点
-//  7) LOD 缩放分带（Leaflet 瓦片金字塔/maplibre zoom 分带惯例）：航线+经纬网层
+//  8) LOD 缩放分带（Leaflet 瓦片金字塔/maplibre zoom 分带惯例）：航线+经纬网层
 //     2.3→2.8 淡出、细节区域层 2.5→3.0 淡入（常数在 logic.FADES，只此一份）
 // dataset 挂在事件绑定节点：mapW/mapH/areaW/areaH(px)、initTx/initTy/initS
 
@@ -29,6 +30,8 @@ var st = {
   cx: 0, cy: 0,
   moved: 0,
   lastTap: 0,
+  h0: null, h1: null,   // 惯性测速尾采样 {t,x,y}
+  timer: null,          // 惯性滑行 setInterval 句柄
   comp: null, compR: null, compD: null, compM: null
 };
 
@@ -58,6 +61,9 @@ function readDataset(e) {
 
 function touchstart(e, ins) {
   var d = readDataset(e);
+  // 再抓屏立即取消惯性滑行（Leaflet 惯例）
+  if (st.timer) { clearInterval(st.timer); st.timer = null; }
+  st.h0 = null; st.h1 = null;
   // descriptor 缓存：每帧只 setStyle，不 selectComponent（开源通病，这里修正）
   st.comp = ins.selectComponent('.map-canvas');
   st.compR = ins.selectComponent('.routes-img');
@@ -121,7 +127,7 @@ function touchmove(e, ins) {
     return;
   }
   if (!t.length) return;
-  if (st.pinch) { st.pinch = false; st.rawX = st.tx; st.rawY = st.ty; }
+  if (st.pinch) { st.pinch = false; st.rawX = st.tx; st.rawY = st.ty; st.h0 = null; }
   // 单指拖动 + 贴边橡皮筋：raw 与显示分离（gest.wxs 模式）
   // 显示 = clamp(raw) + 越界量x0.3（线性阻尼，越界跟手可拉动；raw 不衰减）
   var dx = t[0].pageX - st.lx;
@@ -129,6 +135,8 @@ function touchmove(e, ins) {
   st.moved += Math.abs(dx) + Math.abs(dy);
   st.lx = t[0].pageX; st.ly = t[0].pageY;
   st.rawX += dx; st.rawY += dy;
+  // 惯性测速尾采样：保留最近两个触摸点（touchend 用其差分测速）
+  st.h0 = st.h1; st.h1 = { t: e.timeStamp, x: t[0].pageX, y: t[0].pageY };
   var bx2 = logic.bounds(st.s, d);
   st.tx = logic.dampedClamp(st.rawX, bx2.x[0], bx2.x[1], logic.DAMPING);
   st.ty = logic.dampedClamp(st.rawY, bx2.y[0], bx2.y[1], logic.DAMPING);
@@ -144,6 +152,7 @@ function touchend(e, ins) {
       st.pinch = false;
       st.rawX = st.tx; st.rawY = st.ty;
       st.lx = e.touches[0].pageX; st.ly = e.touches[0].pageY;
+      st.h0 = null; st.h1 = { t: e.timeStamp, x: st.lx, y: st.ly }; // 重新起头测速
       return;
     }
     // 松手一帧内 clamp 回界（scale 与位移），0.25s 过渡收敛
@@ -179,7 +188,14 @@ function touchend(e, ins) {
     }
     st.lastTap = now;
   }
-  // 非双击：若越界（橡皮筋中）则按 raw 回弹，否则不动（无惯性，微信同款）
+  // 非双击：尾采样测速，超门槛起惯性滑行（Leaflet Map.Drag / maplibre inertia）
+  var v = logic.velocityFrom(st.h0, st.h1);
+  st.h0 = null; st.h1 = null;
+  if (st.moved >= 8 && logic.flingStart(v)) {
+    startFling(ins, d, v);
+    return;
+  }
+  // 慢放/慢拖：若越界（橡皮筋中）则按 raw 回弹，否则不动
   var b3 = logic.bounds(st.s, d);
   var ox = logic.clamp(st.rawX, b3.x[0], b3.x[1]);
   var oy = logic.clamp(st.rawY, b3.y[0], b3.y[1]);
@@ -189,6 +205,30 @@ function touchend(e, ins) {
     apply(ins, true);
   }
   probe(ins, 'end');
+}
+
+// 惯性滑行：setInterval 每帧 raw 前进 v*dt、速度衰减，撞界即停（maplibre inertia 无回弹）
+function startFling(ins, d, v) {
+  var b = logic.bounds(st.s, d);
+  st.timer = setInterval(function () {
+    st.rawX += v.vx * logic.FLING.dt;
+    st.rawY += v.vy * logic.FLING.dt;
+    v.vx = logic.flingNext(v.vx);
+    v.vy = logic.flingNext(v.vy);
+    st.tx = logic.clamp(st.rawX, b.x[0], b.x[1]);
+    st.ty = logic.clamp(st.rawY, b.y[0], b.y[1]);
+    var done = v.vx === 0 && v.vy === 0;
+    var hitBound = st.tx !== st.rawX || st.ty !== st.rawY;
+    if (done || hitBound) {
+      clearInterval(st.timer);
+      st.timer = null;
+      st.rawX = st.tx; st.rawY = st.ty;
+      apply(ins, true);
+      probe(ins, 'fling-end');
+    } else {
+      apply(ins, false);
+    }
+  }, logic.FLING.dt);
 }
 
 // 探针：回传手势引擎内部状态（ci/test-map.mjs 沙盒断言 + 未来联调用）

@@ -111,8 +111,19 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
   wxsSrc = wxsSrc.replace("require('./map-logic.wxs')", "require(" + JSON.stringify(path.join(PAGE, "map-logic.js").split("\\").join("/")) + ")");
   function freshGesture() {
     const mod = { exports: {} };
-    new Function("module", "require", wxsSrc)(mod, () => logic);
-    return mod.exports;
+    // 定时器桩：setInterval/clearInterval 以参数注入（遮蔽 Node 真定时器），
+    // __pump 手动驱动帧 → 惯性滑行完全确定性
+    const timers = { cb: null, started: 0, cleared: 0 };
+    let handle = 0;
+    new Function("module", "require", "setInterval", "clearInterval", wxsSrc)(
+      mod, () => logic,
+      (cb) => { timers.started++; timers.cb = cb; return ++handle; },
+      () => { timers.cleared++; timers.cb = null; }
+    );
+    const g = mod.exports;
+    g.__pump = (n) => { for (let i = 0; i < n && timers.cb; i++) timers.cb(); };
+    g.__timers = timers;
+    return g;
   }
 
   const ds = { mapW: 936, mapH: 468, areaW: 390, areaH: 844, initTx: 0, initTy: 0, initS: 1 };
@@ -151,7 +162,9 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     gesture.touchmove(ev([t(1500, 300)], null, 1100), p.ins); // +800 → raw 751 越界
     cv = p.comps[".map-canvas"].styles.transform.match(/translate3d\((-?[\d.]+)px/);
     ok("B 越界橡皮筋 0.3 阻尼", cv && near(parseFloat(cv[1]), 751 * logic.DAMPING, 1e-6), cv && cv[1]);
-    gesture.touchend(ev([], [t(1500, 300)], 1200), p.ins);
+    // 慢速尾帧压末速（60px/500ms=0.12 < startV 0.15）：拖过头慢慢松手走回弹，不误起惯性
+    gesture.touchmove(ev([t(1560, 300)], null, 1600), p.ins);
+    gesture.touchend(ev([], [t(1560, 300)], 1650), p.ins);
     cv = p.comps[".map-canvas"].styles.transform.match(/translate3d\((-?[\d.]+)px/);
     ok("B 松手回弹到界", cv && parseFloat(cv[1]) === 0, cv && cv[1]);
     ok("B 松手挂过渡", (p.comps[".map-canvas"].styles.transition || "").includes("0.25s"));
@@ -234,6 +247,78 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     gesture.touchcancel(ev([], [t(1500, 300)], 1100), p.ins);
     const cv = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
     ok("F cancel 回弹", cv && parseFloat(cv[1]) === 0 && parseFloat(mid[1]) !== 0, `${mid[1]}→${cv[1]}`);
+  }
+
+  // 惯性纯函数（Leaflet Map.Drag / maplibre inertia 惯例的衰减模型）
+  {
+    const vv = logic.velocityFrom({ t: 100, x: 0, y: 0 }, { t: 150, x: 100, y: -50 });
+    ok("P velocityFrom 差分测速", near(vv.vx, 2, 1e-9) && near(vv.vy, -1, 1e-9), JSON.stringify(vv));
+    ok("P velocityFrom 单样本/逆序零速", logic.velocityFrom(null, { t: 1, x: 5, y: 5 }).vx === 0
+      && logic.velocityFrom({ t: 100, x: 0, y: 0 }, { t: 90, x: 5, y: 5 }).vx === 0);
+    ok("P flingNext 每帧衰减 0.95", near(logic.flingNext(1), 0.95, 1e-9), logic.flingNext(1));
+    ok("P flingNext 低于门限归零", logic.flingNext(0.02) === 0 && logic.flingNext(-0.02) === 0);
+    ok("P flingStart 门槛 0.15", logic.flingStart({ vx: 0.2, vy: 0 }) && !logic.flingStart({ vx: 0.1, vy: 0.1 }));
+  }
+
+  // 场景 G：惯性起滑 → 衰减收敛（确定性帧驱动）
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(100, 300)], null, 1000), p.ins);
+    gesture.touchmove(ev([t(110, 300)], null, 1040), p.ins);
+    gesture.touchmove(ev([t(140, 300)], null, 1070), p.ins); // 尾速 30px/30ms = 1px/ms
+    gesture.touchend(ev([], [t(140, 300)], 1080), p.ins);
+    const tm = gesture.__timers;
+    ok("G 起滑挂 interval", tm.started === 1 && !!tm.cb, `started=${tm.started}`);
+    const tx0 = parseFloat((p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/)[1]);
+    gesture.__pump(1);
+    const tf1 = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
+    ok("G 惯性首帧前进 v*dt=16px", tf1 && near(parseFloat(tf1[1]), tx0 + 16, 1e-6), tf1 && tf1[1]);
+    gesture.__pump(80);
+    // 等比衰减总滑距 = 16*(1-0.95^78)/0.05 ≈ 314px；逐帧无过渡，终态挂 0.25s
+    const tfEnd = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
+    const total = parseFloat(tfEnd[1]) - tx0;
+    ok("G 惯性衰减终止并清 interval", tm.cb === null && tm.cleared === 1, `cleared=${tm.cleared}`);
+    ok("G 滑行总距落在衰减区间", total > 100 && total < 320, String(total));
+    ok("G 惯性帧无过渡/终态挂过渡",
+      (p.comps[".map-canvas"].styles.transition || "").includes("0.25s"));
+  }
+
+  // 场景 H：撞界即停（maplibre inertia 无回弹）+ 再抓屏取消
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(100, 300)], null, 1000), p.ins);
+    gesture.touchmove(ev([t(130, 300)], null, 1040), p.ins);
+    gesture.touchmove(ev([t(220, 300)], null, 1070), p.ins); // 90px/30ms = 3px/ms 向右
+    gesture.touchend(ev([], [t(220, 300)], 1080), p.ins);
+    gesture.__pump(80);
+    const tfEnd = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
+    ok("H 撞右界即停 tx=0", gesture.__timers.cb === null && parseFloat(tfEnd[1]) === 0, tfEnd[1]);
+
+    const p2 = makePage();
+    const g2 = freshGesture();
+    g2.touchstart(ev([t(100, 300)], null, 1000), p2.ins);
+    g2.touchmove(ev([t(130, 300)], null, 1040), p2.ins);
+    g2.touchmove(ev([t(220, 300)], null, 1070), p2.ins);
+    g2.touchend(ev([], [t(220, 300)], 1080), p2.ins);
+    const pre = g2.__timers.cleared;
+    g2.touchstart(ev([t(220, 300)], null, 1200), p2.ins); // 滑行中再抓屏
+    ok("H 再抓取消惯性", pre === 0 && g2.__timers.cleared === 1 && g2.__timers.cb === null,
+      `cleared=${g2.__timers.cleared}`);
+    const tfHold = p2.comps[".map-canvas"].styles.transform || "";
+    g2.__pump(5);
+    ok("H 取消后滑行冻结", (p2.comps[".map-canvas"].styles.transform || "") === tfHold);
+  }
+
+  // 场景 I：慢拖/轻放不起滑（速度低于门槛走原回弹路径）
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(100, 300)], null, 1000), p.ins);
+    gesture.touchmove(ev([t(110, 300)], null, 1200), p.ins); // 10px/200ms = 0.05 px/ms
+    gesture.touchend(ev([], [t(110, 300)], 1250), p.ins);
+    ok("I 慢拖不起滑", gesture.__timers.started === 0, `started=${gesture.__timers.started}`);
   }
 }
 
