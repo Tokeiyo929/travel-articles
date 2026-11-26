@@ -44,7 +44,7 @@ var st = {
   moved: 0,
   pcx: 0, pcy: 0, pd: 0, // 捏合上一帧中心与指距（位移计入 moved，防捏合释放被当 tap）
   lastTap: 0, lastTapX: 0, lastTapY: 0, // 双击窗口：时间 + 位置 slop（Flutter doubleTapSlop）
-  pinT: 0,             // 捏合起手时间戳（双指轻点 500ms 窗，maplibre MAX_TOUCH_TIME）
+  pinT: 0,             // 本段捏合起手时间戳（双指轻点 500ms 窗；接管重入在 beginPinch 刷新）
   h0: null, h1: null,   // 惯性测速尾采样 {t,x,y}
   timer: null,          // 惯性滑行/收敛动画共用 setInterval 句柄（touchstart 统一取消）
   lastS: null,          // 渲染缓存：s 未变不写 opacity/font-size（transform 仍逐帧）
@@ -102,18 +102,19 @@ function touchstart(e, ins) {
   var t = e.touches;
   st.moved = 0;
   if (t.length >= 2) {
-    st.pinT = e.timeStamp;
-    beginPinch(t);
+    beginPinch(t, e.timeStamp);
   } else {
     st.pinch = false;
     st.lx = t[0].pageX; st.ly = t[0].pageY;
   }
 }
 
-function beginPinch(t) {
+function beginPinch(t, ts) {
   // 起手基准：基准状态 x 距离比 + 起手捏合中心下地图点锁定
-  // （中途加指/换指重取基准与锚点，平滑接管）
+  // （中途加指/换指重取基准与锚点，平滑接管）；tap2 窗口随本段捏合重新计时
+  // （maplibre TapRecognizer MAX_TOUCH_TIME 按当前触摸段起算，接管重入不刷新会提前超窗）
   st.pinch = true;
+  st.pinT = ts;
   st.baseS = st.s;
   st.d0 = dist(t[0], t[1]);
   var cx = (t[0].pageX + t[1].pageX) / 2;
@@ -131,7 +132,7 @@ function touchmove(e, ins) {
   var d = st.d; // dataset 缓存（touchstart 已读，move 逐帧 getDataset 是重复桥调用）
   var t = e.touches;
   if (t.length >= 2) {
-    if (!st.pinch) beginPinch(t);
+    if (!st.pinch) beginPinch(t, e.timeStamp);
     // 双指：基准状态 x 距离比 + 严格跟手（起手中心下地图点锁定在当前中心下）
     var d1 = dist(t[0], t[1]);
     var ns = logic.rubberClamp(st.baseS * (d1 / (st.d0 || d1)), st.minS, st.maxS, logic.SCALE_MAX - logic.SCALE_MIN);

@@ -539,6 +539,24 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
       JSON.stringify(p3.calls.map((c) => c.arg.phase)));
     const sc3 = (p3.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
     ok("M 超位移走回弹 scale 不变", sc3 && near(parseFloat(sc3[1]), ds.initS, 1e-9), sc3 && sc3[1]);
+    // d2) 接管重入刷新窗口（v13）：第一段捏合平移 10px 拖 600ms → 抬一指接管 → 重入捏合
+    // 300ms 后全松。pinT 若不刷新（从第一段起手算 1200ms）会误判超窗走回弹；刷新后
+    // 300ms < 500 仍判轻点。moved 全程累计 10+10+0（中心位移+指距零变化）< 30 纯净隔离
+    const p5 = makePage();
+    const g5 = freshGesture();
+    g5.touchstart(ev([t(100, 300), t(200, 300)], null, 1000), p5.ins);  // 第一段捏合起手
+    g5.touchmove(ev([t(110, 300), t(210, 300)], null, 1050), p5.ins);   // 整体平移 10px <30
+    g5.touchend(ev([], [t(110, 300)], 1600), p5.ins);                    // 600ms 后抬一指接管
+    g5.touchmove(ev([t(110, 300), t(210, 300)], null, 1900), p5.ins);    // 重入捏合（刷新 pinT）
+    g5.touchend(ev([], [t(110, 300), t(210, 300)], 2200), p5.ins);       // 300ms 后全松
+    ok("M 接管重入刷新 tap2 窗", p5.calls.some((c) => c.arg.phase === "end-tap2"),
+      JSON.stringify(p5.calls.map((c) => c.arg.phase)));
+    g5.__pump(20);
+    // 对照：不刷新 pinT 的旧实现下 2200-1000=1200ms > 500 会走回弹（无 end-tap2）。
+    // 当前 s=initS≈1.8 → s/2≈0.9 < SCALE_MIN=1 被 clamp → 终态=1（场景 a 的 2·initS 起点
+    // 才是纯减半路径），本条钉「tap2 动画确实挂上且走 minS clamp 终态」
+    const sc5 = (p5.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("M 接管重入轻点 minS clamp", sc5 && near(parseFloat(sc5[1]), logic.SCALE_MIN, 1e-9), sc5 && sc5[1]);
     // d) minS 不变：s=1 再轻点 → 目标=当前，只上报不挂帧（ started 不增）
     const p4 = makePage();
     const g4 = freshGesture();
