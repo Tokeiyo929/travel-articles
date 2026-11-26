@@ -82,14 +82,18 @@
    热区 1.714em(24px) 以锚点为中心：盒子 margin 负偏移半宽，子元素坐标相应换算 */
 .marker {
   position: absolute;
-  width: 1.714em;
-  height: 1.714em;
-  margin: -0.857em 0 0 -0.857em;
+  /* 44px 触控热区（iOS HIG/Material/WCAG 2.5.5 共识最小值）：视觉 dot 仅 10px，
+     单手点按命中率低。热区上限由标记间距约束——最紧机型 375×667 下河内-金边
+     屏幕间距 = 6.62%×mapH×s0 ≈ 44px，与热区直径临界相切不重叠，无点按歧义 */
+  width: 3.143em;
+  height: 3.143em;
+  margin: -1.571em 0 0 -1.571em;
 }
 .dot {
   position: absolute;
-  left: 0.5em;
-  top: 0.5em;
+  /* 盒中心 22px - dot 半径 5px = 17px = 1.214em：dot/pulse 中心恒在锚点 */
+  left: 1.214em;
+  top: 1.214em;
   width: 0.714em;
   height: 0.714em;
   border-radius: 50%;
@@ -98,8 +102,8 @@
 }
 .pulse {
   position: absolute;
-  left: 0.5em;
-  top: 0.5em;
+  left: 1.214em;
+  top: 1.214em;
   width: 0.714em;
   height: 0.714em;
   border-radius: 50%;
@@ -112,7 +116,8 @@
 }
 .label {
   position: absolute;
-  left: 1.714em;
+  /* 22px 半宽 + 12px 原间隙 = 34px = 2.429em：扩热区后 dot 与文字关系不变 */
+  left: 2.429em;
   top: -0.286em;
   background: rgba(255, 253, 248, 0.94);
   border: 0.071em solid #e2d9c8;
@@ -127,7 +132,7 @@
 }
 .label-left {
   left: auto;
-  right: 1.714em;
+  right: 2.429em;
   text-align: right;
 }
 .label-name {
