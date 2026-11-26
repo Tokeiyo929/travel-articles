@@ -953,6 +953,47 @@ function decodePNG(p) {
   }
   ok("journeys 结构（mode/date/端点坐标）", (DB.journeys || []).length > 0 && jBad.length === 0,
     jBad.length ? jBad.slice(0, 4).join("; ") : `${DB.journeys.length} 段全合法`);
+
+  // trip 页链路：trip.js onLoad 用 String(options.id) 查 DB.articles——trips.id 键不落
+  // articles 则跳转后静默 reLaunch 回首页（无报错无提示）；反向孤立 articles 键=永远
+  // 不可达的内容。trips.js 与 articles.js 都是 build.js 生成产物
+  const art = DB.articles || {};
+  let aBad = [];
+  for (const t of DB.trips || []) {
+    if (!art[String(t.id)]) aBad.push(`trips.id=${t.id} 无 articles 键`);
+    if (!(t.title && t.date && t.location && t.cover)) aBad.push(`trips.id=${t.id}:head 字段缺`);
+    if (!Array.isArray(t.spots) || !t.spots.length) aBad.push(`trips.id=${t.id}:spots`);
+  }
+  for (const k of Object.keys(art)) {
+    if (!tripIds.has(Number(k))) aBad.push(`articles[${k}] 无对应 trips.id`);
+  }
+  ok("trip 链路 trips.id↔articles 键对齐（双向）", aBad.length === 0,
+    aBad.length ? aBad.slice(0, 3).join("; ") : `${(DB.trips || []).length} 篇全对齐`);
+
+  // blocks 结构：t 枚举必须闭合在 trip.wxml 分支集（h1/p/img/video/li）内——枚举外的
+  // 类型 rich-text/wx:if 全落空，内容静默消失无报错；各类型必需字段与 wxml 引用同步
+  // 维护（改 trip.wxml 分支或 build.js 产出类型时两边一起改）。p.x 走 rich-text nodes，
+  // 合法输入=非空 string（HTML/纯文本）或非空 array（节点数组），实测 build.js 产纯文本
+  const BLOCK_TYPES = { h1: ["x"], img: ["src", "alt"], video: ["src", "poster"], li: ["x"] };
+  let bBad = [], bCount = 0;
+  for (const [id, art2] of Object.entries(art)) {
+    for (let i = 0; i < (art2.blocks || []).length; i++) {
+      const b = art2.blocks[i];
+      bCount++;
+      if (b.t === "p") {
+        const okP = (typeof b.x === "string" && b.x.length > 0) || (Array.isArray(b.x) && b.x.length > 0);
+        if (!okP) bBad.push(`[${id}]#${i}:t=p x 空`);
+        continue;
+      }
+      const need = BLOCK_TYPES[b.t];
+      if (!need) { bBad.push(`[${id}]#${i}:未知类型 t=${b.t}`); continue; }
+      for (const f of need) {
+        if (b[f] == null || b[f] === "") bBad.push(`[${id}]#${i}:t=${b.t} 缺 ${f}`);
+      }
+    }
+  }
+  ok("blocks 类型枚举闭合+必需字段", bCount > 0 && bBad.length === 0,
+    bBad.length ? bBad.slice(0, 3).join("; ") : `${bCount} 块全合法`);
 }
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);
