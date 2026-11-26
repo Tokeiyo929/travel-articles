@@ -313,8 +313,12 @@ try {
     h1s.length === h1Blocks.length && h1Blocks.length > 0 && (await h1s[0].text()) === h1Blocks[0].x,
     `${h1s.length}/${h1Blocks.length} 首个 "${h1Blocks[0] ? h1Blocks[0].x : ""}"`);
   const figs = await tp.$$(".fig");
-  const figCount = (tripData.trip.blocks || []).filter((b) => b.t === "img" || b.t === "video").length;
-  ok("trip fig 数量(img/video)", figs.length === figCount, `${figs.length}/${figCount}`);
+  // fig DOM 数=媒体块数−入组图数+组数（相邻 img 合并 gallery section，video 不入组）
+  const mediaBlocks = (tripData.trip.blocks || []).filter((b) => b.t === "img" || b.t === "video").length;
+  const gals = (tripData.sections || []).filter((s) => s.t === "gallery");
+  const galImgs = gals.reduce((n, s) => n + s.imgs.length, 0);
+  ok("trip fig 数量(块-入组+组)", figs.length === mediaBlocks - galImgs + gals.length,
+    `${figs.length}/${mediaBlocks - galImgs + gals.length}`);
   // 点按播放链路（callMethod 走逻辑层真链路）：video 是原生组件，金边篇同屏 5 个视频
   // 全量挂载=5 个媒体上下文——占位图零挂载起手 → 点按挂 1 个 → 播完/出错卸载回占位
   const vCount = (tripData.trip.blocks || []).filter((b) => b.t === "video").length;
@@ -355,6 +359,42 @@ try {
       gallery.length === imgCount && imgCount > 0 && gallery.every((u, i) => (tripData.trip.blocks.filter((b) => b.t === "img")[i] || {}).src === u),
       `${gallery.length}/${imgCount} 首个 ${gallery[0] ? gallery[0].slice(-24) : "无"}`);
     ok("trip fig-img 预览挂点", figImgs.length === imgCount, `${figImgs.length}/${imgCount}`);
+    // 横滑图集（微信图集交互惯例）：相邻 img 运行时合并 gallery section（数据
+    // 正本不动）。滑动真链路留真机（swiper 原生组件手势，合成 touch 不进原生
+    // 组件——round-24/25 结论），CI 钉派生数据+swiper/徽标挂载+计数初值 1/N
+    ok("trip 图集分组数据",
+      gals.every((s) => s.imgs.length >= 2 && s.imgs.every((im) => im.src && im.blockIdx !== undefined)),
+      `${gals.length} 组 ${galImgs} 图`);
+    const swipers = await tp.$$(".fig-swiper");
+    const counts = await tp.$$(".fig-count");
+    const c0 = counts[0] ? await counts[0].text() : "";
+    ok("trip swiper+计数徽标挂载",
+      swipers.length === gals.length && counts.length === gals.length,
+      `${swipers.length} swiper / ${counts.length} count / ${gals.length} 组`);
+    ok("trip 图集计数初值", gals.length === 0 || c0 === `1/${gals[0].imgs.length}`, `"${c0}"`);
+    // 状态→渲染翻面（galCur key=section 序，wxml galCur[index]）：setData 等价路径
+    // 钉徽标+图注随 current 切换——onGalSwipe 只在真人滑动时写，合成手势不进
+    // swiper 原生组件（round-24/25 结论），滑动真链路留真机，同 playing/imgFail
+    // 哲学；末尾复位防污染后续断言。key 用 sections.findIndex 不是 gals 序号
+    if (gals.length > 0) {
+      let galFig = null;
+      for (const f of await tp.$$(".fig")) {
+        if (await f.$(".fig-swiper")) { galFig = f; break; }
+      }
+      const galSec0 = tripData.sections.findIndex((s) => s.t === "gallery");
+      await tp.setData({ galCur: { [galSec0]: 1 } });
+      let cnt1 = "", cap1 = "";
+      for (let i = 0; i < 6; i++) {
+        await sleep(250);
+        cnt1 = await (await galFig.$(".fig-count")).text();
+        cap1 = await (await galFig.$(".fig-cap")).text();
+        if (cnt1 === "2/2") break; // 翻面即出循环
+      }
+      ok("trip 图集翻面（galCur→徽标+图注）",
+        cnt1 === "2/2" && cap1 === gals[0].imgs[1].alt,
+        `"${cnt1}" "${cap1.slice(0, 12)}"`);
+      await tp.setData({ galCur: {} });
+    }
     // 图失败重试链路（图源 GitHub Pages 国内不稳）：binderror→imgFail 走 setData
     // 等价路径（真实网络错误 IDE 无法稳定注入，与 playing 卸载同哲学）；tap 重试走
     // 真事件 Element.tap→bindtap→retryImg→重挂 image。钉双条件 imgFail["0"]===false

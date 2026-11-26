@@ -10,7 +10,9 @@
     </view>
   </view>
 
-  <block wx:for="{{trip.blocks}}" wx:key="index">
+  <!-- 渲染块流 sections（loadTrip 派生）：相邻 img 合并 gallery section；
+       imgFail/playing 挂载表按块 index 寻址，media 挂点一律 data-idx=blockIdx -->
+  <block wx:for="{{sections}}" wx:key="index">
     <view wx:if="{{item.t === 'h1'}}" class="h1">
       <view class="h1-bar"></view>
       <text class="h1-x">{{item.x}}</text>
@@ -25,7 +27,7 @@
            滑动/保存，gallery 为本篇全部 img 块按序 src，current 用 dataset 直定位。
            图源 GitHub Pages 国内访问不稳：binderror 落失败占位、点按重试（重挂
            image 重新请求，与 video 点播同语法） -->
-      <view wx:if="{{imgFail[index]}}" class="fig-fail" data-idx="{{index}}" bindtap="retryImg">
+      <view wx:if="{{imgFail[item.blockIdx]}}" class="fig-fail" data-idx="{{item.blockIdx}}" bindtap="retryImg">
         <view class="fig-fail-x">图片走丢了 · 点按重试</view>
       </view>
       <image
@@ -36,11 +38,38 @@
         webp="{{true}}"
         lazy-load="{{true}}"
         data-src="{{item.src}}"
-        data-idx="{{index}}"
+        data-idx="{{item.blockIdx}}"
         binderror="onImgError"
         bindtap="previewFig"
       />
       <view class="fig-cap">{{item.alt}}</view>
+    </view>
+
+    <!-- 横滑图集（微信图集交互惯例）：相邻 img 同场景连拍收拢一组，56vw 高
+         aspectFill + 右下计数徽标，图注随 current 切换；组内图同样挂预览/失败
+         重试（previewImage 的 urls 仍是全篇 gallery，预览滑序不变） -->
+    <view wx:elif="{{item.t === 'gallery'}}" class="fig">
+      <swiper class="fig-swiper" data-gidx="{{index}}" bindchange="onGalSwipe">
+        <swiper-item wx:for="{{item.imgs}}" wx:for-item="im" wx:key="blockIdx">
+          <view wx:if="{{imgFail[im.blockIdx]}}" class="fig-fail" data-idx="{{im.blockIdx}}" bindtap="retryImg">
+            <view class="fig-fail-x">图片走丢了 · 点按重试</view>
+          </view>
+          <image
+            wx:else
+            class="fig-img fig-swiper-img"
+            src="{{im.src}}"
+            mode="aspectFill"
+            webp="{{true}}"
+            lazy-load="{{true}}"
+            data-src="{{im.src}}"
+            data-idx="{{im.blockIdx}}"
+            binderror="onImgError"
+            bindtap="previewFig"
+          />
+        </swiper-item>
+      </swiper>
+      <view class="fig-count">{{(galCur[index] || 0) + 1}}/{{item.imgs.length}}</view>
+      <view class="fig-cap">{{item.imgs[galCur[index] || 0].alt}}</view>
     </view>
 
     <view wx:elif="{{item.t === 'video'}}" class="fig">
@@ -48,7 +77,7 @@
            全量挂载=5 个媒体上下文。占位图(自身 lazy-load) + 播放徽标，点按才挂
            video 并自动播放，播完/出错(bindended/binderror 共用 onVideoDone)卸载
            回占位，出错时可重试点按 -->
-      <view wx:if="{{!playing[index]}}" class="fig-video-cover" data-idx="{{index}}" bindtap="playVideo">
+      <view wx:if="{{!playing[item.blockIdx]}}" class="fig-video-cover" data-idx="{{item.blockIdx}}" bindtap="playVideo">
         <image class="fig-video-poster" src="{{item.poster}}" mode="aspectFill" webp="{{true}}" lazy-load="{{true}}" />
         <view class="fig-play"></view>
       </view>
@@ -60,7 +89,7 @@
         controls
         object-fit="contain"
         enable-progress-gesture="{{false}}"
-        data-idx="{{index}}"
+        data-idx="{{item.blockIdx}}"
         bindended="onVideoDone"
         binderror="onVideoDone"
       ></video>

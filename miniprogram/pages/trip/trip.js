@@ -1,5 +1,30 @@
 const DB = require("../../data/articles.js");
 
+// 相邻 img 块合并为横滑图集（微信图集交互惯例：swiper+计数徽标，同场景连拍
+// 收拢一组）。video 不入组：video 是原生组件，swiper-item 内嵌原生 video 同层
+// 渲染层级有坑（点播挂载/自动播放受影响），相邻视频对保持纵向各自点播。
+// article 数据正本不动（build.js 产物），loadTrip 运行时派生 view model；
+// blockIdx 透传原块序——imgFail/playing 挂载表都按块 index 寻址
+function toSections(blocks) {
+  const sections = [];
+  let i = 0;
+  while (i < blocks.length) {
+    const b = blocks[i];
+    if (b.t === "img" && blocks[i + 1] && blocks[i + 1].t === "img") {
+      const imgs = [];
+      while (i < blocks.length && blocks[i].t === "img") {
+        imgs.push({ src: blocks[i].src, alt: blocks[i].alt || "", blockIdx: i });
+        i++;
+      }
+      sections.push({ t: "gallery", imgs });
+    } else {
+      sections.push(Object.assign({}, b, { blockIdx: i }));
+      i++;
+    }
+  }
+  return sections;
+}
+
 Page({
   data: {
     trip: null,
@@ -16,7 +41,11 @@ Page({
     next: null,
     // 回顶浮钮（公众号文章页/TDesign BackTop 惯例）：滚过一屏才浮出——长游记
     // 滚到文末回文头没有手段（返回离开页面，goNext 只在换篇时回顶）
-    showTop: false
+    showTop: false,
+    // 横滑图集当前页（section 序→子图序）：onGalSwipe 写入，计数徽标与图注取值用
+    galCur: {},
+    // 渲染用块流（loadTrip 派生）：相邻 img 合并成 gallery section，其余透传
+    sections: []
   },
   onLoad(options) {
     // 朋友圈分享卡点开按 path?query 冷启动落地，query 必须带回真实 id——
@@ -44,6 +73,8 @@ Page({
       next,
       playing: {},
       imgFail: {},
+      galCur: {},
+      sections: toSections(trip.blocks),
       gallery: trip.blocks.filter((b) => b.t === "img").map((b) => b.src)
     });
   },
@@ -104,6 +135,13 @@ Page({
     const idx = e.currentTarget.dataset.idx;
     if (idx === undefined || idx === null) return;
     this.setData({ ["imgFail." + idx]: false });
+  },
+  // 图集横滑计数：swiper change 只在人手滑动时触发（低频，无需防抖），
+  // key=section 序（wx:for index）；计数徽标与图注随 current 切换
+  onGalSwipe(e) {
+    const gi = e.currentTarget.dataset.gidx;
+    if (gi === undefined || gi === null) return;
+    this.setData({ ["galCur." + gi]: e.detail.current });
   },
 
   onShareAppMessage() {

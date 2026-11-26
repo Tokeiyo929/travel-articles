@@ -67,7 +67,35 @@
 
 /* 图与视频：通栏 widthFix 自然高 */
 .fig {
+  position: relative;
   margin: 10px 0 18px;
+}
+/* 横滑图集（微信图集交互惯例）：56vw 高对齐视频占位高惯例，aspectFill 裁切；
+   计数徽标半透明黑底白字贴右下（微信图集样式），图注随 current 切换 */
+.fig-swiper {
+  width: 100%;
+  height: 56vw;
+  border: 1px solid #e2d9c8;
+  border-radius: 2px;
+  background: #e8e0d2;
+}
+.fig-swiper-img {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+}
+.fig-count {
+  position: absolute;
+  right: 8px;
+  bottom: 32px;
+  padding: 2px 8px;
+  border-radius: 9px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #fff;
+  background: rgba(28, 26, 23, 0.55);
+  letter-spacing: 0.5px;
 }
 .fig-img {
   width: 100%;
