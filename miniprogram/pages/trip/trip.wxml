@@ -14,7 +14,9 @@
       <text class="h1-x">{{item.x}}</text>
     </view>
 
-    <rich-text wx:elif="{{item.t === 'p'}}" class="para" nodes="{{item.x}}"></rich-text>
+    <!-- 正文 text 组件直插（rich-text 退役）：数据全为纯文本无换行，text 化后
+         automator text() 可读进正文，CI 文字级断言才成立（h1 先例同配方） -->
+    <text wx:elif="{{item.t === 'p'}}" class="para">{{item.x}}</text>
 
     <view wx:elif="{{item.t === 'img'}}" class="fig">
       <!-- 点图全屏预览（wx.previewImage 微信官方标配）：原生自带双指缩放/左右

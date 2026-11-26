@@ -7,7 +7,7 @@
 //  6) wx:for 渲染完整性：.marker 数量 = visited.length
 //  7) LOD opacity 分带：初始/dz 拖缩走 DOM 读回，双击还原走探针目标值
 //  8) L2 瓦片挂载/淡入/prune 链路（d879b42 接入 + Leaflet fadeAnimation 对齐）
-//  9) trip 页实测：navigateTo 落地 + head 渲染 + rich-text 纯文本非空 + 块数量
+//  9) trip 页实测：navigateTo 落地 + head 渲染 + p/h1 文字级断言（text 化后可读）+ 块数量
 // 坐标语义：automator Element 无 boundingClientRect；offset()=页面布局坐标
 // （含 margin、不含 transform），size()=布局宽高。em 体系布局值=视觉/s0，
 // 无 transform 元素布局=视觉。锚点断言用布局坐标 x%·mapW（可与 dot 中心精确相等）。
@@ -260,10 +260,9 @@ try {
 }
 
 // 9) trip 页渲染实测（navigateTo 实走页面栈）：trip.js String(id) 查 articles 落地、
-//    head 区字段渲染、块数量闭合。rich-text 纯文本疑点 round-27 裁决：纯文本字符串
-//    nodes 真渲染（截图目检正文完整无断层），但 automator text() 读不进 rich-text 内部
-//    （全部 24 段恒 0，仪表限制）——CI 只钉 DOM 存在性，文字内容钉 .h1-x（普通 text
-//    元素可读），rich-text 渲染回归留真机/截图目检。trip 块放最后，收尾 reLaunch 复位
+//    head 区字段渲染、块数量与文字闭合。p 块已 text 组件直插（rich-text 退役）：
+//    round-27 时代 text() 读不进 rich-text 内部（24 段恒 0），text 化后正文可读，
+//    数量+首段全文双断言；h1 同配方。trip 块放最后，收尾 reLaunch 复位
 try {
   const { createRequire } = await import("node:module");
   const DB = createRequire(import.meta.url)("../miniprogram/data/articles.js");
@@ -278,8 +277,12 @@ try {
   const titleTxt = titleEl ? await titleEl.text() : "";
   ok("trip head 标题渲染", titleTxt === tripData.trip.title, `"${titleTxt}"`);
   const paras = await tp.$$(".para");
-  const pCount = (tripData.trip.blocks || []).filter((b) => b.t === "p").length;
-  ok("trip p 块数量", paras.length === pCount, `${paras.length}/${pCount}`);
+  const pBlocks = (tripData.trip.blocks || []).filter((b) => b.t === "p");
+  ok("trip p 块数量", paras.length === pBlocks.length, `${paras.length}/${pBlocks.length}`);
+  // 正文文字级断言（text 化 2026-11-26 后 text() 可读，.h1-x 先例同配方；rich-text
+  // 时代 24 段恒 0 读不进）：wx:for 顺序渲染保证 blocks 过滤序=DOM 序，比首段全文
+  const pFirst = paras[0] ? await paras[0].text() : "";
+  ok("trip 正文首段文字渲染", pFirst === pBlocks[0].x, `"${pFirst.slice(0, 24)}"`);
   const h1s = await tp.$$(".h1-x");
   const h1Blocks = (tripData.trip.blocks || []).filter((b) => b.t === "h1");
   ok("trip h1 小节标题渲染",

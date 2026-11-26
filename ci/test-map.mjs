@@ -1011,9 +1011,9 @@ function decodePNG(p) {
     aBad.length ? aBad.slice(0, 3).join("; ") : `${(DB.trips || []).length} 篇全对齐`);
 
   // blocks 结构：t 枚举必须闭合在 trip.wxml 分支集（h1/p/img/video/li）内——枚举外的
-  // 类型 rich-text/wx:if 全落空，内容静默消失无报错；各类型必需字段与 wxml 引用同步
-  // 维护（改 trip.wxml 分支或 build.js 产出类型时两边一起改）。p.x 走 rich-text nodes，
-  // 合法输入=非空 string（HTML/纯文本）或非空 array（节点数组），实测 build.js 产纯文本
+  // 类型 wx:if 全落空，内容静默消失无报错；各类型必需字段与 wxml 引用同步维护（改
+  // trip.wxml 分支或 build.js 产出类型时两边一起改）。p.x 走 text 组件直插（rich-text
+  // 已退役），合法输入=非空 string——array 插值进 text 渲染 [object Object]，收紧
   const BLOCK_TYPES = { h1: ["x"], img: ["src", "alt"], video: ["src", "poster"], li: ["x"] };
   let bBad = [], bCount = 0;
   for (const [id, art2] of Object.entries(art)) {
@@ -1021,8 +1021,8 @@ function decodePNG(p) {
       const b = art2.blocks[i];
       bCount++;
       if (b.t === "p") {
-        const okP = (typeof b.x === "string" && b.x.length > 0) || (Array.isArray(b.x) && b.x.length > 0);
-        if (!okP) bBad.push(`[${id}]#${i}:t=p x 空`);
+        const okP = typeof b.x === "string" && b.x.length > 0;
+        if (!okP) bBad.push(`[${id}]#${i}:t=p x 非空 string`);
         continue;
       }
       const need = BLOCK_TYPES[b.t];
