@@ -92,6 +92,10 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
   ok("初始视图空足迹对准 (0.5,0.35)", near(v0.tx, -649.0, 1) && near(v0.ty, 0, 1));
   const v1 = initialView([{ x: 50, y: 50 }], 936, 468, 390, 844);
   ok("初始视图足迹中心", near(v1.tx, -(0.5 * 936 * v1.s0 - 195), 1));
+
+  // 双指轻点缩小常数（maplibre TapRecognizer：MAX_TOUCH_TIME 500 / MAX_DIST 30）
+  ok("TAP2 常数（TapRecognizer 同值）", logic.TAP2.winMs === 500 && logic.TAP2.maxDist === 30,
+    JSON.stringify(logic.TAP2));
 }
 
 // ---------- 4) mapGesture.wxs 沙盒手势模拟 ----------
@@ -382,17 +386,22 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
 
   // 场景 J：捏合不误入双击窗口（Leaflet：原生 dblclick 不跨捏合）
   {
-    // a) tap → 无移动双指按下抬起 → tap：起手捏合清双击窗，第二击不放大
+    // a) tap → 无移动双指按下抬起 → tap：双指轻点缩小生效（缩到 minS），起手捏合
+    //    清双击窗，第二击 tap 不放大（否则 220ms 内同位会误放大到 2·initS）
     const p = makePage();
     const gesture = freshGesture();
     gesture.touchstart(ev([t(150, 300)], null, 1000), p.ins);
     gesture.touchend(ev([], [t(150, 300)], 1050), p.ins);               // 第一击挂窗
     gesture.touchstart(ev([t(100, 300), t(200, 300)], null, 1150), p.ins);
-    gesture.touchend(ev([], [t(100, 300), t(200, 300)], 1200), p.ins);  // 双指原地按下抬起
+    gesture.touchend(ev([], [t(100, 300), t(200, 300)], 1200), p.ins);  // 双指原地按下抬起 → 轻点缩小
+    gesture.__pump(20);                                                 // initS/2 被 clamp 到 minS
+    const sc0 = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("J 双指轻点缩小到 minS", sc0 && near(parseFloat(sc0[1]), logic.SCALE_MIN, 1e-9), sc0 && sc0[1]);
     gesture.touchstart(ev([t(150, 300)], null, 1220), p.ins);
     gesture.touchend(ev([], [t(150, 300)], 1270), p.ins);               // 距第一击 220ms
+    gesture.__pump(20);
     const sc1 = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
-    ok("J 捏合起手清双击窗", sc1 && near(parseFloat(sc1[1]), ds.initS, 1e-9), sc1 && sc1[1]);
+    ok("J 捏合起手清双击窗", sc1 && near(parseFloat(sc1[1]), logic.SCALE_MIN, 1e-9), sc1 && sc1[1]);
 
     // b) tap → 捏合移动 → 抬一指接管 → 原地松手 → tap：捏合位移计入 moved，
     //    松手不被当 tap（否则松手即触发双击回退、后续 tap 又误放大）
@@ -471,6 +480,63 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     const after = parseFloat((p.comps[".map-canvas"].styles.transform || "")
       .match(/translate3d\((-?[\d.]+)px/)[1]);
     ok("L 从冻结值继续拖动", near(after, midV - 50, 1e-6), `${midV}→${after}`);
+  }
+
+  // 场景 M：双指轻点缩小（maplibre TapZoomOut：两指同点、≤30px 位移、≤500ms、同时抬起 → s/2）
+  {
+    // a) 双击放大后双指轻点 → 缩回一半；锚定两指中心（与双击同点）恰好回到初始视野
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(150, 300)], null, 1000), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1050), p.ins);
+    gesture.touchstart(ev([t(150, 300)], null, 1150), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1200), p.ins);   // 双击放大 → 2·initS
+    gesture.__pump(20);
+    gesture.touchstart(ev([t(100, 300), t(200, 300)], null, 1300), p.ins);
+    gesture.touchend(ev([], [t(100, 300), t(200, 300)], 1350), p.ins); // 双指轻点
+    const tm = gesture.__timers;
+    ok("M 轻点缩小挂动画", tm.started === 2 && !!tm.cb, `started=${tm.started}`);
+    const probe = p.calls.filter((c) => c.name === "onWxsTouch" && c.arg.phase === "end-tap2").pop();
+    ok("M probe 上报目标意图 s=initS", probe && near(probe.arg.s, ds.initS, 1e-9), probe && probe.arg.s);
+    gesture.__pump(20);
+    const tf = (p.comps[".map-canvas"].styles.transform || "")
+      .match(/translate3d\((-?[\d.]+)px,(-?[\d.]+)px,0\) scale\(([\d.]+)\)/);
+    ok("M 轻点缩小回初始视野", tf && near(parseFloat(tf[3]), ds.initS, 1e-9)
+      && near(parseFloat(tf[1]), ds.initTx, 1e-6) && near(parseFloat(tf[2]), ds.initTy, 1e-6),
+      tf && tf[0]);
+    // b) 超时不算轻点：双指按住 600ms（>500）松手 → 走松手回弹路径，无 end-tap2
+    const p2 = makePage();
+    const g2 = freshGesture();
+    g2.touchstart(ev([t(100, 300), t(200, 300)], null, 1000), p2.ins);
+    g2.touchend(ev([], [t(100, 300), t(200, 300)], 1600), p2.ins); // 600ms > 500
+    ok("M 超时不算轻点", !p2.calls.some((c) => c.arg.phase === "end-tap2"),
+      JSON.stringify(p2.calls.map((c) => c.arg.phase)));
+    const sc2 = (p2.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("M 超时走回弹 scale 不变", sc2 && near(parseFloat(sc2[1]), ds.initS, 1e-9), sc2 && sc2[1]);
+    // c) 超位移不算轻点：双指整体挪 60px（>30）松手 → 无 end-tap2，scale 不变
+    const p3 = makePage();
+    const g3 = freshGesture();
+    g3.touchstart(ev([t(100, 300), t(200, 300)], null, 1000), p3.ins);
+    g3.touchmove(ev([t(160, 300), t(260, 300)], null, 1050), p3.ins); // 整体挪 60px（指距不变）
+    g3.touchend(ev([], [t(160, 300), t(260, 300)], 1100), p3.ins);
+    ok("M 超位移不算轻点", !p3.calls.some((c) => c.arg.phase === "end-tap2"),
+      JSON.stringify(p3.calls.map((c) => c.arg.phase)));
+    const sc3 = (p3.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("M 超位移走回弹 scale 不变", sc3 && near(parseFloat(sc3[1]), ds.initS, 1e-9), sc3 && sc3[1]);
+    // d) minS 不变：s=1 再轻点 → 目标=当前，只上报不挂帧（ started 不增）
+    const p4 = makePage();
+    const g4 = freshGesture();
+    g4.touchstart(ev([t(100, 300), t(200, 300)], null, 1000), p4.ins);
+    g4.touchend(ev([], [t(100, 300), t(200, 300)], 1050), p4.ins);   // 第一次轻点：initS/2 → clamp 1
+    g4.__pump(20);
+    const started4 = g4.__timers.started;
+    g4.touchstart(ev([t(100, 300), t(200, 300)], null, 1200), p4.ins);
+    g4.touchend(ev([], [t(100, 300), t(200, 300)], 1250), p4.ins);   // s=1 再轻点：s/2 被 clamp 无变化
+    ok("M minS 轻点无变化只上报不挂帧",
+      g4.__timers.started === started4 && g4.__timers.cb === null,
+      `started=${g4.__timers.started}`);
+    const sc4 = (p4.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("M minS 轻点 scale 保持 1", sc4 && near(parseFloat(sc4[1]), logic.SCALE_MIN, 1e-9), sc4 && sc4[1]);
   }
 }
 

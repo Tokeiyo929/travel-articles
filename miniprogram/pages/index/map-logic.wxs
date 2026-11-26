@@ -6,11 +6,13 @@
 // 铁律：本文件必须保持 WXS 兼容的 ES5 子集（只用 var/function/Math 数学，
 //       禁模板串/箭头/let/const/解构/简写对象属性），改完必须跑：
 //       node ci/sync-map-logic.mjs && node ci/test-map.mjs
-// 手感调参只动 FADES（缩放分带）/ FLING（惯性）/ ANIM（收敛动画）/ RUBBER_C（橡皮筋刚度）常数
+// 手感调参只动 FADES（缩放分带）/ FLING（惯性）/ ANIM（收敛动画）/ TAP2（双指轻点）/
+// RUBBER_C（橡皮筋刚度）常数
 // （口径：maplibre zoom 分带惯例，Leaflet Map.Drag 闭式惯性滑行（DragHandler._onDragEnd
 //  + PosAnimation 五次幂 ease-out），WebKit UIScrollView 指数橡皮筋；
 //  双击缩放/松手回弹 JS 帧驱动 + cubic-bezier(0,0,0.25,1)（Leaflet zoom-anim 曲线，
-//  maplibre clickZoom 300ms）——transition 彻底退场，中断即从当前渲染值继续）
+//  maplibre clickZoom 300ms）——transition 彻底退场，中断即从当前渲染值继续；
+//  双指轻点缩小 TapZoomOut（TapRecognizer MAX_TOUCH_TIME 500ms/MAX_DIST 30px））
 
 var FADES = {
   routesOut: [2.3, 2.8], // 航线+经纬网层（概览元素）：s 2.3→2.8 线性淡出
@@ -21,6 +23,11 @@ var SCALE_MAX = 4;
 var RUBBER_C = 0.55; // WebKit iOS 橡皮筋刚度系数（UIScrollView 同款）
 var MARKER_EM = 14;  // 标记 em 基准：font-size = 14/s px，标记屏幕尺寸恒定
 var DOUBLE_SLOP = 40; // 双击两击最大间距 px（Flutter GestureDetector doubleTapSlop 惯例，平方比较）
+// 双指轻点缩小（maplibre TapZoomOut 同款：两指同点、短暂停留、同时抬起 → 缩小 1 级）
+var TAP2 = {
+  winMs: 500,  // 最长触摸时长（TapRecognizer MAX_TOUCH_TIME，超窗不算轻点）
+  maxDist: 30  // 最大位移 px（TapRecognizer MAX_DIST；这里用捏合中心+指距累计近似按指判定）
+};
 // 松手惯性（Leaflet Map.Drag 闭式模型）：松手用尾采样速度一次规划总位移+时长，
 // 帧驱动 ease-out 滑行到位（PosAnimation 同款曲线）；撞界即停无回弹
 var FLING = {
@@ -182,6 +189,7 @@ module.exports = {
   RUBBER_C: RUBBER_C,
   MARKER_EM: MARKER_EM,
   DOUBLE_SLOP: DOUBLE_SLOP,
+  TAP2: TAP2,
   FLING: FLING,
   ANIM: ANIM,
   velocityFrom: velocityFrom,

@@ -1,4 +1,4 @@
-// 地图手势引擎 v7（WXS 视图层响应事件）——逻辑与渲染分离版
+// 地图手势引擎 v8（WXS 视图层响应事件）——逻辑与渲染分离版
 // 纯数学（bounds/淡化分带/锚点缩放/橡皮筋/初始视图/双击目标/惯性/动画曲线）全部在
 // map-logic.wxs（ci/sync-map-logic.mjs 从 map-logic.js 逐字节复制生成，页面 js 共用同一真源），
 // 本文件只保留触摸状态机 + setStyle 渲染：
@@ -11,7 +11,8 @@
 //     全程 transition:'none' 逐帧 setStyle
 //  3) 越界橡皮筋：WebKit UIScrollView 指数阻尼（越界增益随距离收敛上限=视口），松手 clamp
 //     回界（位移与 scale 一并收敛——捏合超限后抬一指接管再松手，scale 余量同样回界）
-//  4) 缩放 [SCALE_MIN, SCALE_MAX]，双击 300ms 窗口+两击 slop 相对初始视野往返
+//  4) 缩放 [SCALE_MIN, SCALE_MAX]，双击 300ms 窗口+两击 slop 相对初始视野往返；
+//     双指轻点缩小（两指同点 ≤30px/≤500ms 同时抬起 → s/2，maplibre TapZoomOut）
 //  5) 捏合严格跟手：起手捏合中心下地图点锁定在当前中心下（v4 增量式
 //     「锚新中心+位移」在缩放与中心同动时有 (k-1)×位移 二阶漂移，v5 修掉）
 //  6) 每帧只 setStyle transform（双写 -webkit-transform），descriptor 在 touchstart 缓存
@@ -36,6 +37,7 @@ var st = {
   moved: 0,
   pcx: 0, pcy: 0, pd: 0, // 捏合上一帧中心与指距（位移计入 moved，防捏合释放被当 tap）
   lastTap: 0, lastTapX: 0, lastTapY: 0, // 双击窗口：时间 + 位置 slop（Flutter doubleTapSlop）
+  pinT: 0,             // 捏合起手时间戳（双指轻点 500ms 窗，maplibre MAX_TOUCH_TIME）
   h0: null, h1: null,   // 惯性测速尾采样 {t,x,y}
   timer: null,          // 惯性滑行/收敛动画共用 setInterval 句柄（touchstart 统一取消）
   lastS: null,          // 渲染缓存：s 未变不写 opacity/font-size（transform 仍逐帧）
@@ -91,6 +93,7 @@ function touchstart(e, ins) {
   var t = e.touches;
   st.moved = 0;
   if (t.length >= 2) {
+    st.pinT = e.timeStamp;
     beginPinch(t);
   } else {
     st.pinch = false;
@@ -166,6 +169,18 @@ function touchend(e, ins) {
       st.rawX = st.tx; st.rawY = st.ty;
       st.lx = e.touches[0].pageX; st.ly = e.touches[0].pageY;
       st.h0 = null; st.h1 = { t: e.timeStamp, x: st.lx, y: st.ly }; // 重新起头测速
+      return;
+    }
+    // 双指轻点缩小（maplibre TapZoomOut：两指同点、≤30px 位移、≤500ms、同时抬起 →
+    // 缩小 1 级，锚定两指中心）。touchcancel 共用本函数：超窗概率极低且行为无害，不单列
+    if (st.moved < logic.TAP2.maxDist && e.timeStamp - st.pinT < logic.TAP2.winMs) {
+      st.pinch = false;
+      var t2 = logic.clamp(st.s / 2, st.minS, st.maxS);
+      var z2 = logic.anchorZoom(st.tx, st.ty, t2 / st.s, st.pcx, st.pcy);
+      var bp = logic.bounds(t2, d);
+      startAnim(ins, d,
+        logic.clamp(z2.tx, bp.x[0], bp.x[1]),
+        logic.clamp(z2.ty, bp.y[0], bp.y[1]), t2, 'end-tap2');
       return;
     }
     // 松手 clamp 回界（scale 与位移），帧驱动收敛动画（有变化才挂）
