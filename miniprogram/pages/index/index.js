@@ -120,5 +120,17 @@ Page({
     } else {
       wx.showToast({ title: `${name} · 手帖未至`, icon: "none" });
     }
+  },
+  // 分享卡片（内容型小程序标配）：无声明时转发卡=默认截图+小程序名，无品牌语境；
+  // 文案带 cityCount 动态数字。imageUrl 省略=当前页截图，地图页截图天然是分享图
+  onShareAppMessage() {
+    return {
+      title: `山河手帖 · 到过 ${this.data.cityCount} 座城市的旅行手帖`
+    };
+  },
+  onShareTimeline() {
+    return {
+      title: `山河手帖 · 到过 ${this.data.cityCount} 座城市的旅行手帖`
+    };
   }
 });

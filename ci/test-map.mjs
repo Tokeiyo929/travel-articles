@@ -1036,6 +1036,22 @@ function decodePNG(p) {
     bBad.length ? bBad.slice(0, 3).join("; ") : `${bCount} 块全合法`);
 }
 
+// 分享入口声明守卫（回流路径）：onShareAppMessage/onShareTimeline 是纯声明式 API，
+// automator 桥无法实测（callMethod 对页面失效先例）——源文本断言防回归删除。index
+// 无声明=转发卡退化为默认截图+小程序名无品牌语境；trip 朋友圈卡 query 缺 id 时点开
+// 冷启动落地 onLoad 兜底 "1" 错游记，故 _tripId 存取与 query 拼接必须成对存在
+{
+  const idxSrc = fs.readFileSync(path.join(PAGE, "index.js"), "utf8");
+  const tripSrc = fs.readFileSync(path.join(PAGE, "..", "trip", "trip.js"), "utf8");
+  ok("index 分享声明 onShareAppMessage/onShareTimeline",
+    idxSrc.includes("onShareAppMessage") && idxSrc.includes("onShareTimeline"));
+  ok("trip 分享声明 onShareAppMessage/onShareTimeline",
+    tripSrc.includes("onShareAppMessage") && tripSrc.includes("onShareTimeline"));
+  ok("trip 朋友圈卡 _tripId 存取与 query 拼接成对",
+    tripSrc.includes('this._tripId = String(options.id') &&
+    /query:\s*"id="\s*\+\s*this\._tripId/.test(tripSrc));
+}
+
 // 瓦片金字塔预研基座：visibleTiles/tileGrid 纯函数断言（尚无运行时渲染，先钉数学）。
 // 核心收益=深放大挂载清单有界（全图位图方案在此退化为 O(全图)）
 {

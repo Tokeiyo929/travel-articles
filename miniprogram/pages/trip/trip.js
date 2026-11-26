@@ -11,7 +11,10 @@ Page({
     gallery: []
   },
   onLoad(options) {
-    const trip = DB.articles[String(options.id || "1")];
+    // 朋友圈分享卡点开按 path?query 冷启动落地，query 必须带回真实 id——
+    // onLoad 兜底 "1" 会把分享出去的游记错落成第一篇
+    this._tripId = String(options.id || "1");
+    const trip = DB.articles[this._tripId];
     if (!trip) {
       wx.reLaunch({ url: "/pages/index/index" });
       return;
@@ -46,6 +49,16 @@ Page({
     const trip = this.data.trip;
     return {
       title: trip.title,
+      imageUrl: trip.cover
+    };
+  },
+  // 分享朋友圈（基础库 2.11.3+）：卡片点开落地 path?query，query 必须带 id；
+  // imageUrl 1:1 裁剪由原生处理，cover 横图被裁可接受
+  onShareTimeline() {
+    const trip = this.data.trip;
+    return {
+      title: trip.title,
+      query: "id=" + this._tripId,
       imageUrl: trip.cover
     };
   }
