@@ -292,6 +292,21 @@ try {
   // 时代 24 段恒 0 读不进）：wx:for 顺序渲染保证 blocks 过滤序=DOM 序，比首段全文
   const pFirst = paras[0] ? await paras[0].text() : "";
   ok("trip 正文首段文字渲染", pFirst === pBlocks[0].x, `"${pFirst.slice(0, 24)}"`);
+  // li 清单与图注同配方补文字级覆盖：li-x 是 text 插值（保底可读）；fig-cap 是
+  // view 直插——text() 对 view 内文本读取此前未实证，断言红了即撤回存在性
+  const liBlocks = (tripData.trip.blocks || []).filter((b) => b.t === "li");
+  if (liBlocks.length) {
+    const liFirst = await tp.$(".li-x");
+    const liTxt = liFirst ? await liFirst.text() : "";
+    const expectLi = (liBlocks[0].lead ? liBlocks[0].lead + "：" : "") + liBlocks[0].x;
+    ok("trip li 首条文字渲染", liTxt === expectLi, `"${liTxt.slice(0, 24)}"`);
+  }
+  const figCapEl = await tp.$(".fig-cap");
+  const capTxt = figCapEl ? await figCapEl.text() : "";
+  const firstFigBlock = (tripData.trip.blocks || []).find((b) => b.t === "img" || b.t === "video");
+  ok("trip 首条图注文字渲染",
+    capTxt === ((firstFigBlock.t === "img" ? firstFigBlock.alt : firstFigBlock.cap) || ""),
+    `"${capTxt.slice(0, 24)}"`);
   const h1s = await tp.$$(".h1-x");
   const h1Blocks = (tripData.trip.blocks || []).filter((b) => b.t === "h1");
   ok("trip h1 小节标题渲染",
