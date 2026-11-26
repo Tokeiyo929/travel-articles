@@ -5,6 +5,7 @@
 //   node ci/upload-miniprogram.js                          # 上传为后台开发版本
 //   node ci/upload-miniprogram.js --version 1.0.1 --desc "修复xx" --robot 1
 //   node ci/upload-miniprogram.js --preview                # 生成预览二维码 ci/output/preview-qr.png
+// 上传前强制跑 ci/test-map.mjs 门禁（全绿才放行），--skip-tests 可显式豁免。
 // 上传密钥默认取 ci/profiles/private.<appid>.key（gitignore，不入库）。
 
 const fs = require("fs");
@@ -29,6 +30,18 @@ function gitCommit() {
   catch (_) { return "nogit"; }
 }
 
+// 上传门禁：test-map 全绿才放行（--skip-tests 显式豁免，打印醒目提示）。
+// 白屏事故（6e0ffd3）证明沙盒测不出真 WXS 编译器问题，此门只是下限不是充分条件。
+function runTestGate(skip) {
+  if (skip) { console.warn("!! SKIP-TESTS：本次上传跳过回归门（风险自负）"); return; }
+  console.log("TEST_GATE running ci/test-map.mjs ...");
+  try {
+    execSync("node ci/test-map.mjs", { stdio: "inherit", cwd: path.resolve(__dirname, "..") });
+  } catch (_) {
+    throw new Error("TEST_GATE FAILED：test-map 未全绿，拒绝上传/预览（确需绕过用 --skip-tests）");
+  }
+}
+
 function loadCi() {
   try { return require("miniprogram-ci"); }
   catch (_) {
@@ -49,6 +62,7 @@ async function main() {
   if (!fs.existsSync(privateKeyPath) || !fs.statSync(privateKeyPath).isFile()) {
     throw new Error(`上传私钥不存在: ${privateKeyPath}\n从 mp.weixin.qq.com（开发管理-开发设置-小程序代码上传）下载后放到该位置`);
   }
+  runTestGate(args["skip-tests"] === true || args["skip-tests"] === "true");
 
   const ci = loadCi();
   const project = new ci.Project({
