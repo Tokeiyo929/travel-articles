@@ -193,3 +193,28 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
+
+/* 回顶浮钮（公众号文章页/TDesign BackTop 惯例）：滚过一屏浮出。
+   白底细边圆钮+暖色箭头对齐项目视觉语言，阴影轻量化避免压纸感 */
+.back-top {
+  position: fixed;
+  right: 18px;
+  bottom: calc(30px + env(safe-area-inset-bottom));
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #fff;
+  border: 1px solid #e2d9c8;
+  box-shadow: 0 2px 8px rgba(60, 53, 43, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+}
+.back-top-arrow {
+  width: 0;
+  height: 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-bottom: 10px solid #a4452c;
+}

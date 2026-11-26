@@ -410,6 +410,40 @@ try {
   } catch (e) {
     ok("trip 下一篇链路", false, `失败: ${e.message.slice(0, 60)}`);
   }
+  // 回顶浮钮（公众号文章页/TDesign BackTop 惯例，滚过一屏浮出+点按回顶）：
+  // automator Page 无 scrollTo（实测原型清单 data/setData/callMethod/scrollTop/
+  // windowProperty/send），滚动注入走 mp.evaluate(wx.pageScrollTo)——真滚动真
+  // 触发 onPageScroll（round-28b 失效的是 callMethod 桥不是滚动链路），scrollTop()
+  // 读回验收。duration:0 瞬移的 onPageScroll/setData 落地慢一拍（实测 3s 才稳），
+  // 断言一律轮询不死等；index 页地图全屏无滚动空间，evaluate 滚动只对 trip 页有效
+  try {
+    await mp.evaluate(() => wx.pageScrollTo({ scrollTop: 0, duration: 0 }));
+    await sleep(600);
+    const bt0 = await tp.$(".back-top");
+    ok("trip 回顶钮零起手", !bt0, bt0 ? "顶部仍见浮钮" : "");
+    await mp.evaluate(() => wx.pageScrollTo({ scrollTop: 900, duration: 0 }));
+    let bt1 = null;
+    for (let i = 0; i < 8; i++) {
+      await sleep(300);
+      bt1 = await tp.$(".back-top");
+      if (bt1) break;
+    }
+    ok("trip 滚过一屏浮出（onPageScroll 链路）", !!bt1, bt1 ? "" : "900px 未浮出");
+    if (bt1) {
+      await bt1.tap();
+      let st = 999;
+      for (let i = 0; i < 8; i++) {
+        await sleep(300);
+        st = await tp.scrollTop();
+        if (st < 50) break;
+      }
+      ok("trip 点按回顶（scrollTop 读回）", st < 50, `scrollTop=${st}`);
+    }
+    await mp.evaluate(() => wx.pageScrollTo({ scrollTop: 0, duration: 0 }));
+    await sleep(600);
+  } catch (e) {
+    ok("trip 回顶链路", false, `失败: ${e.message.slice(0, 60)}`);
+  }
   // 品牌名回首页（分享卡冷启动落 trip 页栈里没有首页，回流断点修复）：goHome 分流
   // getCurrentPages().length——本断言 navigateTo 进入（栈有 index）走 navigateBack，
   // 断言页栈回 index；冷启动 reLaunch 分支留真机（automator 无法构造栈长 1 的落地态

@@ -84,4 +84,10 @@
       <view class="next-title">{{next.title}}</view>
     </view>
   </view>
+
+  <!-- 回顶浮钮（公众号文章页/TDesign BackTop 惯例）：滚过一屏浮出，点按平滑回顶。
+       fixed 相对视口；44px 热区对齐触控惯例，箭头 CSS 三角对齐 .fig-play 惯例 -->
+  <view wx:if="{{showTop}}" class="back-top" bindtap="goTop">
+    <view class="back-top-arrow"></view>
+  </view>
 </view>

@@ -13,7 +13,10 @@ Page({
     // binderror 落失败占位、点按重试（重挂 image 重新请求，与 video 点播同语法）
     imgFail: {},
     // 文末「下一篇」卡（内容型小程序标配，消除死胡同）：trips 数组序环形 +1
-    next: null
+    next: null,
+    // 回顶浮钮（公众号文章页/TDesign BackTop 惯例）：滚过一屏才浮出——长游记
+    // 滚到文末回文头没有手段（返回离开页面，goNext 只在换篇时回顶）
+    showTop: false
   },
   onLoad(options) {
     // 朋友圈分享卡点开按 path?query 冷启动落地，query 必须带回真实 id——
@@ -60,6 +63,17 @@ Page({
     } else {
       wx.reLaunch({ url: "/pages/index/index" });
     }
+  },
+  // 回顶浮钮显隐（onPageScroll 滚动高频回调：状态翻转才 setData，滚动每帧
+  // setData 会卡列表渲染——惯例防抖法）。阈值 600≈一屏视口，滚过一屏才浮出
+  onPageScroll(e) {
+    const show = e.scrollTop > 600;
+    if (show !== this.data.showTop) this.setData({ showTop: show });
+  },
+  // 点浮钮回顶：与 goNext 换篇回顶同款 pageScrollTo 平滑滚动，showTop 由
+  // onPageScroll 在滚动到顶时自然归 false（浮钮自行隐去）
+  goTop() {
+    wx.pageScrollTo({ scrollTop: 0, duration: 300 });
   },
   // 点图全屏预览：原生自带双指缩放/左右滑动/保存。current 用 dataset.src 直接
   // 定位（块 index ≠ gallery index，src 是预览层唯一稳定键）
