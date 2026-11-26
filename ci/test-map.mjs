@@ -706,6 +706,108 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     ok("T 掉帧 48ms 7 帧内跑完动画", cv && near(parseFloat(cv[1]), ds.initS, 1e-6), cv && cv[1]);
     ok("T 动画定时器已收尾", gesture.__timers.cb === null);
   }
+
+  // 场景 U：双击按住拖动缩放（v16）——maplibre TapDragZoomHandler 全分支
+  {
+    // 主路径：tap 窗内第二击按住向下拖 128px（8 步×16px）→ scale 精确 ×2 绕触点锚
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(100, 300)], null, 1000), p.ins);
+    gesture.touchend(ev([], [t(100, 300)], 1050), p.ins);      // 第一击挂窗
+    gesture.touchstart(ev([t(100, 300)], null, 1100), p.ins);  // 第二击按住（dz 待命）
+    let k = 1;
+    for (let i = 1; i <= 8; i++) {
+      gesture.touchmove(ev([t(100, 300 + 16 * i)], null, 1100 + 16 * i), p.ins);
+      k *= logic.tapDragFactor(16);
+    }
+    let cv = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px,(-?[\d.]+)px,0\) scale\(([\d.]+)\)/);
+    const sExp = ds.initS * k;
+    ok("U 向下拖 128px 精确 ×2", cv && near(parseFloat(cv[3]), sExp, 1e-6), cv && cv[3]);
+    // 锚：绕视口中心缩放（maplibre handler 不带 around，_resolveAround 缺省 centerPoint）——
+    // 中心点 (areaW/2, areaH/2) 下地图点缩放前后不动；逐帧 anchorZoom 望远镜收敛=一次总算
+    const zc = logic.anchorZoom(ds.initTx, ds.initTy, k, ds.areaW / 2, ds.areaH / 2);
+    ok("U 绕视口中心锚缩放",
+      near(parseFloat(cv[1]), zc.tx, 1e-6) && near(parseFloat(cv[2]), zc.ty, 1e-6),
+      JSON.stringify(cv));
+    // 松手：moved≥128 吞双击、dz 不更新测速样本→零速度无惯性、界内直接落位不挂动画
+    gesture.touchend(ev([], [t(100, 428)], 1348), p.ins);
+    ok("U 松手吞双击", !p.calls.some((c) => c.arg.phase === "end-dbl"),
+      JSON.stringify(p.calls.map((c) => c.arg.phase)));
+    ok("U 界内落位无动画", gesture.__timers.cb === null && gesture.__timers.started === 0,
+      `started=${gesture.__timers.started}`);
+    cv = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("U 终态保持 ×2", cv && near(parseFloat(cv[1]), sExp, 1e-6), cv && cv[1]);
+
+    // 向上拖 128px → 缩小越下界走橡皮筋，松手挂回弹动画收敛到 SCALE_MIN
+    const p2 = makePage();
+    const gesture2 = freshGesture();
+    gesture2.touchstart(ev([t(100, 300)], null, 1000), p2.ins);
+    gesture2.touchend(ev([], [t(100, 300)], 1050), p2.ins);
+    gesture2.touchstart(ev([t(100, 300)], null, 1100), p2.ins);
+    k = 1;
+    for (let i = 1; i <= 8; i++) {
+      gesture2.touchmove(ev([t(100, 300 - 16 * i)], null, 1100 + 16 * i), p2.ins);
+      k *= logic.tapDragFactor(16);
+    }
+    const sRaw = ds.initS / k; // 0.9017 < SCALE_MIN=1 → 橡皮筋显示值
+    const sShow = logic.rubberClamp(sRaw, logic.SCALE_MIN, logic.SCALE_MAX, logic.SCALE_MAX - logic.SCALE_MIN);
+    cv = (p2.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("U 向上拖越界橡皮筋", cv && near(parseFloat(cv[1]), sShow, 1e-6) && sShow < 1, cv && cv[1]);
+    gesture2.touchend(ev([], [t(100, 172)], 1348), p2.ins);
+    ok("U 越界松手挂回弹", gesture2.__timers.cb !== null, "无动画");
+    gesture2.__pump(20);
+    cv = (p2.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("U 回弹收敛到下界", cv && near(parseFloat(cv[1]), 1, 1e-6) && gesture2.__timers.cb === null, cv && cv[1]);
+
+    // 换指（identifier 不同）不缩放（_swipeTouch 校验）
+    const p3 = makePage();
+    const gesture3 = freshGesture();
+    const tt = (x, y, id) => ({ pageX: x, pageY: y, identifier: id });
+    gesture3.touchstart(ev([tt(100, 300, 5)], null, 1000), p3.ins);
+    gesture3.touchend(ev([], [tt(100, 300, 5)], 1050), p3.ins);
+    gesture3.touchstart(ev([tt(100, 300, 5)], null, 1100), p3.ins); // dz 挂 id=5
+    gesture3.touchmove(ev([tt(100, 316, 9)], null, 1116), p3.ins);  // 换指 → 不缩放
+    cv = (p3.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("U 换指不缩放", cv && near(parseFloat(cv[1]), ds.initS, 1e-6), cv && cv[1]);
+
+    // 超窗第二击（350ms > 300ms 窗）不挂待命 → move 走普通拖动（tx 动、s 不动）
+    const p4 = makePage();
+    const gesture4 = freshGesture();
+    gesture4.touchstart(ev([t(100, 300)], null, 1000), p4.ins);
+    gesture4.touchend(ev([], [t(100, 300)], 1050), p4.ins);
+    gesture4.touchstart(ev([t(100, 300)], null, 1400), p4.ins);
+    gesture4.touchmove(ev([t(116, 316)], null, 1416), p4.ins);
+    cv = (p4.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px,(-?[\d.]+)px,0\) scale\(([\d.]+)\)/);
+    ok("U 超窗走普通拖动", cv && near(parseFloat(cv[1]), ds.initTx + 16, 1e-6) && near(parseFloat(cv[3]), ds.initS, 1e-6),
+      cv && cv.join(" "));
+
+    // 第二击不拖直接松 → 双击照常（dz 待命不吞双击判定）
+    const p5 = makePage();
+    const gesture5 = freshGesture();
+    gesture5.touchstart(ev([t(100, 300)], null, 1000), p5.ins);
+    gesture5.touchend(ev([], [t(100, 300)], 1050), p5.ins);
+    gesture5.touchstart(ev([t(100, 300)], null, 1100), p5.ins);
+    gesture5.touchend(ev([], [t(100, 300)], 1150), p5.ins);
+    ok("U 不拖双击照常", p5.calls.some((c) => c.arg.phase === "end-dbl"),
+      JSON.stringify(p5.calls.map((c) => c.arg.phase)));
+
+    // dz 待命中加第二指 → 转捏合（待命被清），抬一指后单指走普通拖动不再缩放
+    const p6 = makePage();
+    const gesture6 = freshGesture();
+    gesture6.touchstart(ev([t(100, 300)], null, 1000), p6.ins);
+    gesture6.touchend(ev([], [t(100, 300)], 1050), p6.ins);
+    gesture6.touchstart(ev([t(100, 300)], null, 1100), p6.ins); // dz 待命
+    gesture6.touchmove(ev([t(100, 300), t(160, 300)], null, 1116), p6.ins); // 加指起手（d0=60）
+    gesture6.touchmove(ev([t(100, 300), t(220, 300)], null, 1132), p6.ins); // 张开 → ×2
+    cv = (p6.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    const sP = parseFloat(cv && cv[1]);
+    ok("U 加指转捏合", cv && near(sP, ds.initS * 2, 1e-6), cv && cv[1]);
+    const txP = parseFloat((p6.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/)[1]);
+    gesture6.touchend(ev([t(220, 300)], [t(100, 300)], 1148), p6.ins);      // 抬一指转拖动
+    gesture6.touchmove(ev([t(260, 340)], null, 1164), p6.ins);              // 单指 move
+    cv = (p6.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px,(-?[\d.]+)px,0\) scale\(([\d.]+)\)/);
+    ok("U 捏合交接后单指走拖动", cv && near(parseFloat(cv[1]), txP + 40, 1e-6) && near(parseFloat(cv[3]), sP, 1e-6), cv && cv.join(" "));
+  }
 }
 
 // ---------- 5) 资产像素校验 ----------

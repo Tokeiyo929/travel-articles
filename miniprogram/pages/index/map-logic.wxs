@@ -12,7 +12,8 @@
 //  + PosAnimation 五次幂 ease-out），WebKit UIScrollView 指数橡皮筋；
 //  双击缩放/松手回弹 JS 帧驱动 + cubic-bezier(0,0,0.25,1)（Leaflet zoom-anim 曲线，
 //  maplibre clickZoom 300ms）——transition 彻底退场，中断即从当前渲染值继续；
-//  双指轻点缩小 TapZoomOut（TapRecognizer MAX_TOUCH_TIME 500ms/MAX_DIST 30px））
+//  双指轻点缩小 TapZoomOut（TapRecognizer MAX_TOUCH_TIME 500ms/MAX_DIST 30px）；
+//  双击按住拖动缩放 TapDragZoomHandler（dy/128 增量→zoom，向下拖=放大，只消费 y 不平移））
 
 var FADES = {
   routesOut: [2.3, 2.8], // 航线+经纬网层（概览元素）：s 2.3→2.8 线性淡出
@@ -28,6 +29,14 @@ var TAP_MOVE = 8;     // tap slop：单指触摸累计位移门槛 px——双�
 var TAP2 = {
   winMs: 500,  // 最长触摸时长（TapRecognizer MAX_TOUCH_TIME，超窗不算轻点）
   maxDist: 30  // 最大位移 px（TapRecognizer MAX_DIST；这里用捏合中心+指距累计近似按指判定）
+};
+// 双击按住拖动缩放（maplibre TapDragZoomHandler：tap 窗内第二击按住拖动连续缩放）——
+// 每帧增量 dy 映射 zoomDelta=dy/pxPerZoom（拖 128px=1 档 zoom=scale 2 倍，zoomRate=1），
+// 屏幕坐标 y 向下为正、zoom 增即放大（mercator_camera_motions 直接 view.zoom+zoomDelta）
+// → 向下拖=放大；只消费 y 不平移（handler 返回值仅 zoomDelta，around 缺省 centerPoint
+// → handler_manager._resolveAround，绕视口中心缩放，微信图集同款）
+var TAPDRAG = {
+  pxPerZoom: 128
 };
 // 松手惯性（Leaflet Map.Drag 闭式模型）：松手用尾采样速度一次规划总位移+时长，
 // 帧驱动 ease-out 滑行到位（PosAnimation 同款曲线）；撞界即停无回弹
@@ -161,6 +170,12 @@ function dblTapTarget(s, s0, maxS) {
   return s > s0 * 1.6 ? s0 : Math.min(s0 * 2, maxS);
 }
 
+// 双击按住拖动缩放的每帧 scale 因子（maplibre TapDragZoomHandler 增量式）：
+// dy>0 向下拖 → zoomDelta>0 → 放大；1 档 zoom=scale 2 倍（2^zoom 的 mercator 语义）
+function tapDragFactor(dy) {
+  return Math.pow(2, dy / TAPDRAG.pxPerZoom);
+}
+
 // 标记 em 反缩放字号（千分位取整防每帧抖动）
 function markerFont(s) {
   return Math.round(MARKER_EM * 1000 / s) / 1000 + 'px';
@@ -192,6 +207,7 @@ module.exports = {
   DOUBLE_SLOP: DOUBLE_SLOP,
   TAP_MOVE: TAP_MOVE,
   TAP2: TAP2,
+  TAPDRAG: TAPDRAG,
   FLING: FLING,
   ANIM: ANIM,
   velocityFrom: velocityFrom,
@@ -209,6 +225,7 @@ module.exports = {
   anchorZoom: anchorZoom,
   pinchAnchor: pinchAnchor,
   dblTapTarget: dblTapTarget,
+  tapDragFactor: tapDragFactor,
   markerFont: markerFont,
   initialView: initialView
 };

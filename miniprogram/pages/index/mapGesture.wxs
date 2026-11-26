@@ -27,6 +27,12 @@
 //     不挂双击窗、状态复位——取消的序列没有后续事件替动画收尾
 // 11) 回到初始视野按钮（Leaflet setView(initial)/maplibre flyTo(home) 标配）：startAnim
 //     帧驱动回 (initTx, initTy, initS)，连点天然幂等（新动画从当前渲染值继续）
+// 12) 双击按住拖动缩放（maplibre TapDragZoomHandler 默认开启 + 微信图集同款）：tap 窗内
+//     第二击按下挂待命（与 touchend 双击判定同源 300ms/slop²），move 即生效无阈值——
+//     每帧 dy→2^(dy/128) 缩放（向下拖=放大），只消费 y 不平移；绕视口中心缩放
+//     （handler 只回 zoomDelta 无 around，handler_manager._resolveAround 缺省
+//     centerPoint，触点 y 只是滚动条读数）；baseS×k 累计基数防越界显示值回流；
+//     dx 计入 moved，拖动后松手自动吞双击、零速度无惯性、走回弹收敛（仲裁零新增代码）
 // dataset 挂在事件绑定节点：mapW/mapH/areaW/areaH(px)、initTx/initTy/initS
 
 var logic = require('./map-logic.wxs');
@@ -44,6 +50,8 @@ var st = {
   moved: 0,
   pcx: 0, pcy: 0, pd: 0, // 捏合上一帧中心与指距（位移计入 moved，防捏合释放被当 tap）
   lastTap: 0, lastTapX: 0, lastTapY: 0, // 双击窗口：时间 + 位置 slop（Flutter doubleTapSlop）
+  dz: null,            // 双击按住拖动缩放待命/激活 {id, y, baseS, k}（tap 窗内第二击按下挂起；
+                       // baseS 锁挂起时 scale，k 累计缩放因子——越界 raw 指数走显示走橡皮筋）
   pinT: 0,             // 本段捏合起手时间戳（双指轻点 500ms 窗；接管重入在 beginPinch 刷新）
   h0: null, h1: null,   // 惯性测速尾采样 {t,x,y}
   timer: null,          // 惯性滑行/收敛动画共用 setInterval 句柄（touchstart 统一取消）
@@ -108,6 +116,17 @@ function touchstart(e, ins) {
   } else {
     st.pinch = false;
     st.lx = t[0].pageX; st.ly = t[0].pageY;
+    // 双击按住拖动缩放挂待命（maplibre TapDragZoomHandler.touchstart：第一击 tap 窗内、
+    // 第二击按下且位置 slop 内 → 挂 swipe；判定常数与 touchend 双击判定同源 300ms/slop²）
+    st.dz = null;
+    var nd = e.changedTouches && e.changedTouches[0];
+    if (nd && st.lastTap > 0) {
+      var ddx = nd.pageX - st.lastTapX, ddy = nd.pageY - st.lastTapY;
+      if (e.timeStamp - st.lastTap < 300 && ddx * ddx + ddy * ddy < logic.DOUBLE_SLOP * logic.DOUBLE_SLOP) {
+        // baseS 锁挂起时 scale（touchstart 已收敛界内），k 从 1 累计增量因子
+        st.dz = { id: t[0].identifier, y: t[0].pageY, baseS: st.s, k: 1 };
+      }
+    }
   }
 }
 
@@ -122,8 +141,9 @@ function beginPinch(t, ts) {
   var cx = (t[0].pageX + t[1].pageX) / 2;
   var cy = (t[0].pageY + t[1].pageY) / 2;
   st.pcx = cx; st.pcy = cy; st.pd = st.d0;
-  // 双指起手杀掉双击序列（Leaflet：原生 dblclick 不跨捏合）
+  // 双指起手杀掉双击序列（Leaflet：原生 dblclick 不跨捏合）与拖动缩放待命
   st.lastTap = 0;
+  st.dz = null;
   st.mx = (cx - st.tx) / st.s;
   st.my = (cy - st.ty) / st.s;
 }
@@ -156,6 +176,30 @@ function touchmove(e, ins) {
   }
   if (!t.length) return;
   if (st.pinch) { st.pinch = false; st.rawX = st.tx; st.rawY = st.ty; st.h0 = null; }
+  // 双击按住拖动缩放（maplibre TapDragZoomHandler：待命中无拖动阈值，move 即生效）——
+  // 只消费 y 不平移（handler 返回值仅 zoomDelta），dx 仅计入 moved 吞双击；绕视口中心
+  // 缩放（handler 不带 around，handler_manager._resolveAround 缺省 centerPoint，触点 y
+  // 只是滚动条读数）；越界走橡皮筋。h0/h1 不更新 → 松手零速度不起惯性（无 fling 同款）
+  if (st.dz) {
+    if (t[0].identifier !== st.dz.id) return; // 换指不缩放（_swipeTouch identifier 校验）
+    var dyz = t[0].pageY - st.dz.y;
+    st.moved += Math.abs(t[0].pageX - st.lx) + Math.abs(dyz);
+    st.lx = t[0].pageX; st.ly = t[0].pageY;
+    if (dyz === 0) return;
+    st.dz.y = t[0].pageY;
+    // baseS×k 累计：基数锁挂起时界内 scale，增量因子逐帧累乘——越界段 raw 指数走
+    // （继续拖继续缩），显示走橡皮筋；显示值不回流基数（否则越界越拖增益越钝）
+    st.dz.k *= logic.tapDragFactor(dyz);
+    var nsz = logic.rubberClamp(st.dz.baseS * st.dz.k, st.minS, st.maxS, logic.SCALE_MAX - logic.SCALE_MIN);
+    var zz = logic.anchorZoom(st.tx, st.ty, nsz / st.s, d.areaW / 2, d.areaH / 2);
+    var bz = logic.bounds(nsz, d);
+    st.s = nsz;
+    st.tx = logic.clamp(zz.tx, bz.x[0], bz.x[1]);
+    st.ty = logic.clamp(zz.ty, bz.y[0], bz.y[1]);
+    st.rawX = st.tx; st.rawY = st.ty;
+    apply(ins);
+    return;
+  }
   // 单指拖动 + WebKit 指数橡皮筋：raw 与显示分离；界外显示偏移随越界距离指数收敛
   // （ UIScrollView 同款物理，raw 不衰减，松手 clamp 回界）
   var dx = t[0].pageX - st.lx;
@@ -174,6 +218,7 @@ function touchmove(e, ins) {
 function touchend(e, ins) {
   if (!st.ready) return;
   var d = st.d; // dataset 缓存（touchstart 已读）
+  st.dz = null; // 拖动缩放待命随本段结束退出（后续判定只看 moved/双击窗，与 dz 无关）
   if (st.pinch) {
     // 还剩一指在屏上 → 转单指拖动（不收敛）
     if (e.touches && e.touches.length > 0) {
@@ -255,7 +300,7 @@ function touchcancel(e, ins) {
   st.tx = logic.clamp(st.rawX, b.x[0], b.x[1]);
   st.ty = logic.clamp(st.rawY, b.y[0], b.y[1]);
   st.rawX = st.tx; st.rawY = st.ty;
-  st.moved = 0; st.lastTap = 0;
+  st.moved = 0; st.lastTap = 0; st.dz = null;
   st.h0 = null; st.h1 = null;
   apply(ins);
   probe(ins, 'cancel');
@@ -344,6 +389,7 @@ function dist(a, b) {
 // 未触摸过地图时初始视图本就在位，直接忽略
 function onHomeTap(e, ins) {
   if (!st.ready || !st.d) return;
+  st.dz = null; // 防御清残余待命（手势路径 touchend 已清，非手势路径同 startAnim 先例）
   startAnim(ins, st.d, st.d.initTx, st.d.initTy, st.d.initS, 'home');
 }
 
