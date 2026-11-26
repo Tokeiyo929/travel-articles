@@ -901,5 +901,41 @@ function decodePNG(p) {
   ok("L1 有经纬网", g1 > 1500 && g1min > 50, `${g1} 命中/11列 最少列 ${g1min}`);
 }
 
+// 数据校验：articles.js 是 build.js 生成产物（勿手改），改动源头后生成产物若破结构
+// 这里拦——visited 坐标坏=标记飞出地图，side 坏=label 换边分支消失，trip 坏=跳转落空
+{
+  const { createRequire } = await import("node:module");
+  const DB = createRequire(import.meta.url)("../miniprogram/data/articles.js");
+  const tripIds = new Set((DB.trips || []).map((t) => t.id));
+  ok("trips id 唯一", tripIds.size === (DB.trips || []).length, `${tripIds.size}/${(DB.trips || []).length}`);
+
+  let vBad = [];
+  for (const v of DB.visited || []) {
+    if (!(v.name && v.country)) vBad.push(`${v.name}:name/country`);
+    if (!(typeof v.x === "number" && v.x >= 0 && v.x <= 100)) vBad.push(`${v.name}:x=${v.x}`);
+    if (!(typeof v.y === "number" && v.y >= 0 && v.y <= 100)) vBad.push(`${v.name}:y=${v.y}`);
+    if (v.side !== "left" && v.side !== "right") vBad.push(`${v.name}:side=${v.side}`);
+    if (v.trip != null && !tripIds.has(v.trip)) vBad.push(`${v.name}:trip=${v.trip}`);
+  }
+  ok("visited 结构（坐标/枚举/trip 引用）", (DB.visited || []).length > 0 && vBad.length === 0,
+    vBad.length ? vBad.join("; ") : `${DB.visited.length} 点全合法`);
+
+  let jBad = [];
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  for (const j of DB.journeys || []) {
+    const tag = `${j.from && j.from.name}→${j.to && j.to.name}`;
+    if (!(j.mode && typeof j.mode === "string")) jBad.push(`${tag}:mode`);
+    if (!(j.date && dateRe.test(j.date))) jBad.push(`${tag}:date=${j.date}`);
+    for (const end of ["from", "to"]) {
+      const p = j[end];
+      if (!(p && p.name != null)) { jBad.push(`${tag}:${end}.name`); continue; }
+      if (!(typeof p.lat === "number" && Math.abs(p.lat) <= 90)) jBad.push(`${tag}:${end}.lat=${p.lat}`);
+      if (!(typeof p.lng === "number" && Math.abs(p.lng) <= 180)) jBad.push(`${tag}:${end}.lng=${p.lng}`);
+    }
+  }
+  ok("journeys 结构（mode/date/端点坐标）", (DB.journeys || []).length > 0 && jBad.length === 0,
+    jBad.length ? jBad.slice(0, 4).join("; ") : `${DB.journeys.length} 段全合法`);
+}
+
 console.log(`\n${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);
