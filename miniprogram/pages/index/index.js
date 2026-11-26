@@ -22,6 +22,9 @@ Page({
     // L2 细节层瓦片挂载清单（regionTiles 产物，onMapSettle 手势落位后更新；
     // k=i:j 稳定 key 复用 DOM=keepBuffer 等价）。初始空=细节层 s<2.25 不挂
     tiles: [],
+    // 瓦片淡入（Leaflet GridLayer fadeAnimation 同构）：新挂载 opacity 0，bindload
+    // 置位后过渡到 1；onMapSettle 裁剪 tileOn 到新清单键集=未变瓦片不重播不闪
+    tileOn: {},
     initTx: 0,
     initTy: 0,
     initS: 1,
@@ -82,12 +85,27 @@ Page({
   },
   // 瓦片挂载清单更新（WXS 三挂点每 settle 路径上报：startAnim 目标值/fling 实际
   // 终值/touchcancel 落位，Leaflet GridLayer setView 语义——END 后算一次，不进
-  // 每帧路径）。tilesEqual 去重：清单不变跳过 setData，已挂 image 不重载不闪
+  // 每帧路径）。tilesEqual 去重：清单不变跳过 setData，已挂 image 不重载不闪。
+  // tileOn 裁剪到新清单键集：清单中已有键保 true 不重播（keepBuffer 平滑），
+  // 出区清空键=回程重新挂载重播淡入
   onMapSettle(e) {
     if (!e || !this.data.mapW) return;
     const tiles = logic.regionTiles(e.tx, e.ty, e.s, this.data.areaW, this.data.areaH, this.data.mapW, this.data.mapH);
     if (logic.tilesEqual(tiles, this.data.tiles)) return;
-    this.setData({ tiles });
+    const on = {};
+    for (let i = 0; i < tiles.length; i++) {
+      if (this.data.tileOn[tiles[i].k]) on[tiles[i].k] = true;
+    }
+    this.setData({ tiles, tileOn: on });
+  },
+  // 瓦片位图解码完成：opacity 0→1 过渡（bindload 每片一次，END 后低频路径）；
+  // 整体对象替换而非 setData 路径键——k 含冒号，路径写法有歧义风险
+  onTileLoad(e) {
+    const k = e && e.currentTarget && e.currentTarget.dataset.k;
+    if (!k) return;
+    const on = Object.assign({}, this.data.tileOn);
+    on[k] = true;
+    this.setData({ tileOn: on });
   },
   // 点城市标记（WXS 手势层裁决 tap slop 后回传 payload：拖动/捏合起手落在标记上不算点按）：
   // 有手帖进游记，没有则提示。500ms 节流：双击缩放与标记点按并存，防 navigateTo 双跳

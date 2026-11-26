@@ -6,7 +6,8 @@
 //  5) 首屏淡入挂点齐（3648ec1：map-canvas/home-btn/stats）
 //  6) wx:for 渲染完整性：.marker 数量 = visited.length
 //  7) LOD opacity 分带：初始/dz 拖缩走 DOM 读回，双击还原走探针目标值
-//  8) trip 页实测：navigateTo 落地 + head 渲染 + rich-text 纯文本非空 + 块数量
+//  8) L2 瓦片挂载/淡入/prune 链路（d879b42 接入 + Leaflet fadeAnimation 对齐）
+//  9) trip 页实测：navigateTo 落地 + head 渲染 + rich-text 纯文本非空 + 块数量
 // 坐标语义：automator Element 无 boundingClientRect；offset()=页面布局坐标
 // （含 margin、不含 transform），size()=布局宽高。em 体系布局值=视觉/s0，
 // 无 transform 元素布局=视觉。锚点断言用布局坐标 x%·mapW（可与 dot 中心精确相等）。
@@ -202,7 +203,63 @@ try {
   ok("LOD 双击还原目标=公式（探针）", false, `失败: ${e.message.slice(0, 60)}`);
 }
 
-// 8) trip 页渲染实测（navigateTo 实走页面栈）：trip.js String(id) 查 articles 落地、
+// 8) L2 瓦片挂载/淡入/prune 链路：初始零挂载 → onMapSettle（视口对准足迹区中心，
+//    s=3.5 落 L2 带）挂载 → bindload 置 tileOn → .tile-in class（Leaflet
+//    fadeAnimation 同构）→ 出区清空（prune 语义核心）。onMapSettle 走 page.callMethod
+//    （index 页桥未实证过；trip 页 round-28b 整体失效先例——失效/无效果则退化
+//    setData 等价路径：onMapSettle 的 setData 目标=tiles+裁剪后 tileOn，bindload
+//    链路本身不受桥影响）。去重/裁剪纯函数语义已在 test-map 覆盖，此处钉 DOM 链路
+try {
+  await mp.reLaunch("/pages/index/index");
+  await sleep(2500);
+  const wpage = await mp.currentPage();
+  if (wpage) page = wpage;
+  const wd = await page.data();
+  const tiles0 = await page.$$(".tile-img");
+  ok("瓦片初始零挂载", wd.tiles.length === 0 && tiles0.length === 0,
+    `${wd.tiles.length} data / ${tiles0.length} DOM`);
+  // 视口中心对准足迹区中心（viewBox 700+90=79% x / 170+60=46% y）：逆推 tx/ty
+  const fs = 3.5;
+  const fx = 0.79 * wd.mapW, fy = 0.46 * wd.mapH;
+  const settle = { tx: wd.areaW / 2 - fx * fs, ty: wd.areaH / 2 - fy * fs, s: fs };
+  const want = logic.regionTiles(settle.tx, settle.ty, settle.s, wd.areaW, wd.areaH, wd.mapW, wd.mapH);
+  let viaCallMethod = false;
+  try {
+    await page.callMethod("onMapSettle", settle);
+    await sleep(300);
+    viaCallMethod = (await page.data()).tiles.length === want.length && want.length > 0;
+  } catch (e) { /* 桥失效 → 等价路径 */ }
+  if (!viaCallMethod) {
+    await page.setData({ tiles: want, tileOn: {} });
+    await sleep(300);
+  }
+  const tiles1 = await page.$$(".tile-img");
+  ok(`瓦片挂载（${viaCallMethod ? "callMethod" : "setData 等价"}）`,
+    tiles1.length === want.length && want.length > 0, `${tiles1.length}/${want.length}`);
+  // bindload 链路：image 解码完成后 onTileLoad 置 tileOn → class tile-in 淡入
+  await sleep(1200);
+  const wd1 = await page.data();
+  const loadedCnt = want.filter((t) => wd1.tileOn[t.k]).length;
+  const inCls = await page.$$(".tile-img.tile-in");
+  ok("瓦片 bindload 置位 tileOn", loadedCnt === want.length, `${loadedCnt}/${want.length}`);
+  ok("瓦片 .tile-in 淡入 class", inCls.length === want.length, `${inCls.length}/${want.length}`);
+  // 出区（tx 拉到地图右缘外=视口内地图坐标全负）→ regionTiles 返 [] → 节点删净
+  const away = { tx: wd.mapW, ty: 0, s: fs };
+  const want2 = logic.regionTiles(away.tx, away.ty, away.s, wd.areaW, wd.areaH, wd.mapW, wd.mapH);
+  if (viaCallMethod) {
+    await page.callMethod("onMapSettle", away);
+  } else {
+    await page.setData({ tiles: want2, tileOn: {} });
+  }
+  await sleep(300);
+  const tiles2 = await page.$$(".tile-img");
+  ok("瓦片出区清空（prune）", want2.length === 0 && tiles2.length === 0,
+    `want ${want2.length} / DOM ${tiles2.length}`);
+} catch (e) {
+  ok("瓦片淡入链路", false, `失败: ${e.message.slice(0, 60)}`);
+}
+
+// 9) trip 页渲染实测（navigateTo 实走页面栈）：trip.js String(id) 查 articles 落地、
 //    head 区字段渲染、块数量闭合。rich-text 纯文本疑点 round-27 裁决：纯文本字符串
 //    nodes 真渲染（截图目检正文完整无断层），但 automator text() 读不进 rich-text 内部
 //    （全部 24 段恒 0，仪表限制）——CI 只钉 DOM 存在性，文字内容钉 .h1-x（普通 text

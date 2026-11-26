@@ -24,13 +24,18 @@
     <view class="detail-clip" style="opacity: {{initDetailOpacity}};">
       <!-- L2 瓦片挂载清单（GridLayer 同构）：regionTiles 出区返 []，clip 空=足迹区外
            深放大 0 片（整图 2160×1440 常驻解码卸载=瓦片方案核心收益，不回退整图）；
-           wx:key=k 稳定复用不重载不闪。初始空+opacity 带外 0，双保险 -->
+           wx:key=k 稳定复用不重载不闪。初始空+opacity 带外 0，双保险。
+           淡入=Leaflet fadeAnimation 同构：新挂载 opacity 0，bindload 后 .tile-in
+           过渡到 1；清单中未变的键 tileOn 保 true 不重播（key 相同则 src 相同，
+           不存在复用换 src 场景） -->
       <image
         wx:for="{{tiles}}"
         wx:key="k"
-        class="tile-img"
+        class="tile-img {{tileOn[item.k] ? 'tile-in' : ''}}"
         src="/assets/map-tile-{{item.i}}-{{item.j}}.png"
         style="left: {{item.i * 33.3333}}%; top: {{item.j * 50}}%;"
+        bindload="onTileLoad"
+        data-k="{{item.k}}"
       />
     </view>
     <!-- markers 独立层：无 transform（位置由画布吸附），WXS 写 font-size=14/s 使标记屏幕尺寸恒定 -->

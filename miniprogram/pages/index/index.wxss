@@ -71,6 +71,13 @@
   transform: scale(0.0833333);
   -webkit-transform: scale(0.0833333);
   transform-origin: 0 0;
+  /* 淡入（Leaflet fadeAnimation 同构）：挂载 opacity 0，位图 bindload 后
+     .tile-in 过渡到 1（250ms，Leaflet 默认值）——避免加载完瞬间硬切跳出 */
+  opacity: 0;
+}
+.tile-img.tile-in {
+  opacity: 1;
+  transition: opacity 0.25s;
 }
 /* markers 独立层：无自身 transform（位置由画布 scale 天然吸附到地图点），
    尺寸反缩放走 em 体系——WXS 每帧写 font-size=14/s，标记屏幕尺寸/热区恒定。
