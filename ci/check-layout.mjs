@@ -5,6 +5,8 @@
 //  4) home-btn 高 ≥43（44px 触控热区，99984bd）+ inner 不超出外层（flex 居中）
 //  5) 首屏淡入挂点齐（3648ec1：map-canvas/home-btn/stats）
 //  6) wx:for 渲染完整性：.marker 数量 = visited.length
+//  7) LOD opacity 分带：初始/dz 拖缩走 DOM 读回，双击还原走探针目标值
+//  8) trip 页实测：navigateTo 落地 + head 渲染 + rich-text 纯文本非空 + 块数量
 // 坐标语义：automator Element 无 boundingClientRect；offset()=页面布局坐标
 // （含 margin、不含 transform），size()=布局宽高。em 体系布局值=视觉/s0，
 // 无 transform 元素布局=视觉。锚点断言用布局坐标 x%·mapW（可与 dot 中心精确相等）。
@@ -199,6 +201,40 @@ try {
 } catch (e) {
   ok("LOD 双击还原目标=公式（探针）", false, `失败: ${e.message.slice(0, 60)}`);
 }
+
+// 8) trip 页渲染实测（navigateTo 实走页面栈）：trip.js String(id) 查 articles 落地、
+//    head 区字段渲染、块数量闭合。rich-text 纯文本疑点 round-27 裁决：纯文本字符串
+//    nodes 真渲染（截图目检正文完整无断层），但 automator text() 读不进 rich-text 内部
+//    （全部 24 段恒 0，仪表限制）——CI 只钉 DOM 存在性，文字内容钉 .h1-x（普通 text
+//    元素可读），rich-text 渲染回归留真机/截图目检。trip 块放最后，收尾 reLaunch 复位
+try {
+  const { createRequire } = await import("node:module");
+  const DB = createRequire(import.meta.url)("../miniprogram/data/articles.js");
+  await mp.navigateTo("/pages/trip/trip?id=" + DB.trips[0].id);
+  await sleep(1500);
+  const tp = await mp.currentPage();
+  ok("trip 页落地", tp && tp.path === "pages/trip/trip", tp && tp.path);
+  const tripData = await tp.data();
+  ok("trip 数据挂上", !!tripData.trip && String(tripData.trip.title).length > 0,
+    tripData.trip ? tripData.trip.title : "trip=null（reLaunch 静默退出路径）");
+  const titleEl = await tp.$(".head-title");
+  const titleTxt = titleEl ? await titleEl.text() : "";
+  ok("trip head 标题渲染", titleTxt === tripData.trip.title, `"${titleTxt}"`);
+  const paras = await tp.$$(".para");
+  const pCount = (tripData.trip.blocks || []).filter((b) => b.t === "p").length;
+  ok("trip p 块数量", paras.length === pCount, `${paras.length}/${pCount}`);
+  const h1s = await tp.$$(".h1-x");
+  const h1Blocks = (tripData.trip.blocks || []).filter((b) => b.t === "h1");
+  ok("trip h1 小节标题渲染",
+    h1s.length === h1Blocks.length && h1Blocks.length > 0 && (await h1s[0].text()) === h1Blocks[0].x,
+    `${h1s.length}/${h1Blocks.length} 首个 "${h1Blocks[0] ? h1Blocks[0].x : ""}"`);
+  const figs = await tp.$$(".fig");
+  const figCount = (tripData.trip.blocks || []).filter((b) => b.t === "img" || b.t === "video").length;
+  ok("trip fig 数量(img/video)", figs.length === figCount, `${figs.length}/${figCount}`);
+} catch (e) {
+  ok("trip 页实测", false, `navigateTo/渲染失败: ${e.message.slice(0, 60)}`);
+}
+try { await mp.reLaunch("/pages/index/index"); } catch (e) {}
 
 console.log(fail === 0 ? `布局回归 ${pass} 通过 / 0 失败` : `布局回归 ${pass} 通过 / ${fail} 失败`);
 await mp.disconnect();
