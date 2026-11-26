@@ -22,7 +22,10 @@ Page({
     initTx: 0,
     initTy: 0,
     initS: 1,
-    brandPadTop: 12
+    brandPadTop: 12,
+    // WXS 探针开关（v14 设计）：默认关=生产零 onWxsTouch 桥调用；联调/回归用
+    // page.setData({debug:true}) 临时打开，下次 touchstart 缓存进 st.debug 生效
+    debug: false
   },
   onLoad() {
     const visited = DB.visited || [];

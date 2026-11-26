@@ -61,14 +61,21 @@ if (!page) {
   await mp.disconnect();
   process.exit(1);
 }
-if (page.path.includes("trip")) {
-  try { await mp.navigateBack(); await sleep(1800); } catch (e) {}
-  page = await mp.currentPage();
-}
+// reLaunch 重置页面状态：WXS 手势引擎 st（模块态）与 logic data 跨 automator 连接存活，
+// 上一次跑残留的放大态会污染初始断言（实证：残留态下初始 opacity 读 0/1、marker 布局
+// 12.7=放大态字号）。reLaunch 实测干净重载（页面重载、st/探针全复位；旧笔记「reLaunch
+// 抛 Uncaught」已过时）。trip 页也不必特殊处理——直接 reLaunch 回首页
+try {
+  await mp.reLaunch("/pages/index/index");
+  await sleep(2500);
+  const p2 = await mp.currentPage();
+  if (p2) page = p2;
+} catch (e) { console.log(`  reLaunch skip: ${e.message.slice(0, 60)}`); }
 console.log(`page: ${page.path}`);
 
 const d = await page.data();
 const s0 = d.initS;
+const logic = (await import("file://" + path.join(ROOT, "..", "miniprogram", "pages", "index", "map-logic.js").split("\\").join("/"))).default;
 let pass = 0, fail = 0;
 function ok(name, cond, detail) {
   if (cond) { pass++; console.log(`  ✓ ${name}  ${detail || ""}`); }
@@ -126,6 +133,72 @@ for (const sel of [".map-canvas", ".home-btn", ".stats"]) {
 // 6) wx:for 渲染完整性
 const markers = await page.$$(".marker");
 ok("marker 数=visited", markers.length === d.visited.length, `${markers.length} vs ${d.visited.length}`);
+
+// 7) LOD opacity 分带实测（mapGesture.wxs apply 每帧 setStyle 写入值 vs logic 公式）：
+//    初始态=「wxml init 值」与「style() 桥读回」双源一致（reLaunch 保证新鲜态）；
+//    dz 拖缩态=真走 WXS apply（v16 TapDragZoom：第二击按下挂待命、move 即生效无阈值，
+//    dy=120px→s=s0×2^(120/128)≈3.45 落 routes/detail 两带平坦区 0/1 恒值，对钳制/回弹
+//    两种实现均不敏感——断言稳；松手 moved>=8 吞双击、dz 路径零惯性）。
+//    双击还原走探针断言：automator 环境下 WXS setInterval 定时器驱动的动画帧不落 DOM
+//    （round-24/25 实证——end-dbl 探针上报正确目标 s0 但 st.s/opacity 纹丝不动；触摸
+//    事件驱动的 setStyle 正常落地。动画渲染只能真机验收，数学已在 test-map 沙盒覆盖）。
+//    判定链与目标计算可测：page.setData({debug:true}) 开探针，断言 end-dbl 上报值。
+//    automator tap() 进不了 WXS 渲染层（tap 合成只发生在逻辑层，home-btn/marker 实测全哑），
+//    home-btn 真实链路留真机。
+async function opa(sel) {
+  const el = await page.$(sel);
+  return parseFloat(await el.style("opacity"));
+}
+const px = d.areaW / 2, py = d.areaH * 0.9; // 屏幕下方远离标记热区
+const tt = (id, x, y) => ({ identifier: id, pageX: x, pageY: y, clientX: x, clientY: y });
+const pgeo = await page.$(".page");
+// 探针开关：生产 data.debug=false 零桥调用；回归 setData 临时打开（wxml data-debug 动态绑定），
+// 下次 touchstart 缓存进 st.debug——探针在 startAnim 入口同步上报目标意图值
+try { await page.setData({ debug: true }); } catch (e) {}
+async function dzZoom() {
+  await pgeo.touchstart({ touches: [tt(1, px, py)], changedTouches: [tt(1, px, py)] });
+  await pgeo.touchend({ touches: [], changedTouches: [tt(1, px, py)] });
+  await pgeo.touchstart({ touches: [tt(2, px, py)], changedTouches: [tt(2, px, py)] });
+  for (let i = 1; i <= 12; i++) {
+    await pgeo.touchmove({ touches: [tt(2, px, py + i * 10)], changedTouches: [tt(2, px, py + i * 10)] });
+  }
+  await pgeo.touchend({ touches: [], changedTouches: [tt(2, px, py + 120)] });
+  await sleep(600); // 300ms 收敛动画 + 余量
+}
+const dzS = s0 * Math.pow(2, 120 / 128);
+try {
+  const r0 = await opa(".routes-img"), d0 = await opa(".detail-clip");
+  ok("LOD 初始 opacity=公式", Math.abs(r0 - logic.routesOpacity(s0)) <= 0.02 && Math.abs(d0 - logic.detailOpacity(s0)) <= 0.02,
+    `s=${s0.toFixed(2)} routes ${r0.toFixed(3)} detail ${d0.toFixed(3)}`);
+} catch (e) {
+  ok("LOD 初始 opacity=公式", false, `style() 桥读取失败: ${e.message.slice(0, 60)}`);
+}
+await dzZoom();
+try {
+  const r1 = await opa(".routes-img"), d1 = await opa(".detail-clip");
+  ok("LOD dz 拖缩后 opacity=公式", Math.abs(r1 - logic.routesOpacity(dzS)) <= 0.02 && Math.abs(d1 - logic.detailOpacity(dzS)) <= 0.02,
+    `s->${dzS.toFixed(3)} routes ${r1.toFixed(3)} detail ${d1.toFixed(3)}`);
+} catch (e) {
+  ok("LOD dz 拖缩后 opacity=公式", false, `读取失败: ${e.message.slice(0, 60)}`);
+}
+// 双击还原=裸触双击+探针断言（dz 后 s≈3.45>s0×1.6 → dblTapTarget 回 s0 分支；round-24/25
+// 两次实证 end-dbl 目标 s=1.8034=s0、ro/dO 为公式值）。断言读探针上报的目标意图值而非 DOM：
+// 动画 setInterval 帧此环境不落地（见块头），DOM 层 opacity 恒 0/1 测不了
+try {
+  await pgeo.touchstart({ touches: [tt(1, px, py)], changedTouches: [tt(1, px, py)] });
+  await pgeo.touchend({ touches: [], changedTouches: [tt(1, px, py)] });
+  await pgeo.touchstart({ touches: [tt(2, px, py)], changedTouches: [tt(2, px, py)] });
+  await pgeo.touchend({ touches: [], changedTouches: [tt(2, px, py)] });
+  await sleep(400); // 探针在 startAnim 入口同步写，无需等动画收敛
+  const p = (await page.data()).wxsProbe || {};
+  const rT = logic.routesOpacity(p.s || 0), dT = logic.detailOpacity(p.s || 0);
+  ok("LOD 双击还原目标=公式（探针）",
+    p.phase === "end-dbl" && Math.abs((p.s || 0) - s0) <= 0.01 &&
+    Math.abs((p.ro || 0) - rT) <= 0.02 && Math.abs((p.dO || 0) - dT) <= 0.02,
+    `phase=${p.phase} s=${(p.s || 0).toFixed(4)} (s0=${s0.toFixed(4)}) ro=${p.ro} dO=${p.dO}`);
+} catch (e) {
+  ok("LOD 双击还原目标=公式（探针）", false, `失败: ${e.message.slice(0, 60)}`);
+}
 
 console.log(fail === 0 ? `布局回归 ${pass} 通过 / 0 失败` : `布局回归 ${pass} 通过 / ${fail} 失败`);
 await mp.disconnect();

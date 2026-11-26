@@ -12,6 +12,7 @@
   data-init-tx="{{initTx}}"
   data-init-ty="{{initTy}}"
   data-init-s="{{initS}}"
+  data-debug="{{debug}}"
 >
   <view class="map-canvas fade-in" style="width: {{mapW}}px; height: {{mapH}}px; transform: {{initTf}};">
     <!-- LOD 三层金字塔（Leaflet 瓦片金字塔/maplibre zoom 分带惯例）：
