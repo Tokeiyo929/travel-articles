@@ -231,6 +231,39 @@ try {
   const figs = await tp.$$(".fig");
   const figCount = (tripData.trip.blocks || []).filter((b) => b.t === "img" || b.t === "video").length;
   ok("trip fig 数量(img/video)", figs.length === figCount, `${figs.length}/${figCount}`);
+  // 点按播放链路（callMethod 走逻辑层真链路）：video 是原生组件，金边篇同屏 5 个视频
+  // 全量挂载=5 个媒体上下文——占位图零挂载起手 → 点按挂 1 个 → 播完/出错卸载回占位
+  const vCount = (tripData.trip.blocks || []).filter((b) => b.t === "video").length;
+  const covers0 = await tp.$$(".fig-video-cover");
+  ok("trip 视频零挂载起手", vCount > 0 && covers0.length === vCount,
+    `${covers0.length} cover / ${vCount} video 块`);
+  try {
+    // 真链路：Element.tap() 实走 bindtap→playVideo→dataset.idx→setData→wx:if。
+    // callMethod 桥在本环境对 trip 页整体失效（连老方法 onShareAppMessage 都报
+    // not a function，round-28b 实锤），卸载断言改走 page.setData({playing:{}})——
+    // 与 onVideoDone 的 setData 目标等价、wx:if 链路同款；bindended 真播放结束留真机
+    await covers0[0].tap();
+    let vids1 = [], covers1 = [];
+    for (let i = 0; i < 6; i++) {
+      await sleep(250);
+      vids1 = await tp.$$(".fig-video");
+      covers1 = await tp.$$(".fig-video-cover");
+      if (vids1.length + covers1.length !== vCount) break; // 状态翻转中
+    }
+    // 容忍 binderror 快速失败路径（远端 mp4 不可达时 error→onVideoDone 回占位，
+    // 同样证明事件→卸载链路通）：vids+covers 恒守恒
+    ok("trip 点按挂载 video（事件链路）",
+      vids1.length === 1 && covers1.length === vCount - 1,
+      `${vids1.length} video / ${covers1.length} cover`);
+    await tp.setData({ playing: {} });
+    await sleep(400);
+    const vids2 = await tp.$$(".fig-video");
+    const covers2 = await tp.$$(".fig-video-cover");
+    ok("trip 卸载回占位", vids2.length === 0 && covers2.length === vCount,
+      `${vids2.length} video / ${covers2.length} cover`);
+  } catch (e) {
+    ok("trip 点按播放链路", false, `失败: ${e.message.slice(0, 60)}`);
+  }
 } catch (e) {
   ok("trip 页实测", false, `navigateTo/渲染失败: ${e.message.slice(0, 60)}`);
 }

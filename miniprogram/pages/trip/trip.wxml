@@ -28,13 +28,25 @@
     </view>
 
     <view wx:elif="{{item.t === 'video'}}" class="fig">
+      <!-- 点按播放（零挂载起手）：video 是原生组件，游记同屏最多 5 个视频，
+           全量挂载=5 个媒体上下文。占位图(自身 lazy-load) + 播放徽标，点按才挂
+           video 并自动播放，播完/出错(bindended/binderror 共用 onVideoDone)卸载
+           回占位，出错时可重试点按 -->
+      <view wx:if="{{!playing[index]}}" class="fig-video-cover" data-idx="{{index}}" bindtap="playVideo">
+        <image class="fig-video-poster" src="{{item.poster}}" mode="aspectFill" webp="{{true}}" lazy-load="{{true}}" />
+        <view class="fig-play"></view>
+      </view>
       <video
+        wx:else
         class="fig-video"
         src="{{item.src}}"
-        poster="{{item.poster}}"
+        autoplay="{{true}}"
         controls
         object-fit="contain"
         enable-progress-gesture="{{false}}"
+        data-idx="{{index}}"
+        bindended="onVideoDone"
+        binderror="onVideoDone"
       ></video>
       <view class="fig-cap">{{item.cap}}</view>
     </view>
