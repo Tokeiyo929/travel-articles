@@ -6,10 +6,11 @@
 // 铁律：本文件必须保持 WXS 兼容的 ES5 子集（只用 var/function/Math 数学，
 //       禁模板串/箭头/let/const/解构/简写对象属性），改完必须跑：
 //       node ci/sync-map-logic.mjs && node ci/test-map.mjs
-// 手感调参只动 FADES（缩放分带）/ FLING（惯性）/ RUBBER_C（橡皮筋刚度）常数
+// 手感调参只动 FADES（缩放分带）/ FLING（惯性）/ ANIM（收敛动画）/ RUBBER_C（橡皮筋刚度）常数
 // （口径：maplibre zoom 分带惯例，Leaflet Map.Drag 闭式惯性滑行（DragHandler._onDragEnd
 //  + PosAnimation 五次幂 ease-out），WebKit UIScrollView 指数橡皮筋；
-//  收敛过渡用 Leaflet zoom-anim 同款 CSS 曲线 cubic-bezier(0,0,0.25,1)）
+//  双击缩放/松手回弹 JS 帧驱动 + cubic-bezier(0,0,0.25,1)（Leaflet zoom-anim 曲线，
+//  maplibre clickZoom 300ms）——transition 彻底退场，中断即从当前渲染值继续）
 
 var FADES = {
   routesOut: [2.3, 2.8], // 航线+经纬网层（概览元素）：s 2.3→2.8 线性淡出
@@ -29,6 +30,15 @@ var FLING = {
   winMs: 50,    // 测速采样窗（Leaflet _prunePositions：窗外样本丢弃 → 不滑）
   startV: 0.13, // 起滑门槛 px/ms（≈Leaflet offset.round() 自然截断 u≥130px/s）
   dt: 16        // 惯性帧间隔 ms（WXS setInterval）
+};
+// 收敛动画（双击缩放/松手回弹）帧驱动常数：时长取 maplibre clickZoom easeTo duration=300ms，
+// 曲线 cubic-bezier(0,0,0.25,1)（leaflet.css zoom-anim 同款）；JS 帧驱动替代 CSS transition——
+// 再抓屏 touchstart 清定时器即从当前渲染值继续（Leaflet PosAnimation.stop 同款无缝中断）
+var ANIM = {
+  dur: 300,  // 动画时长 ms
+  dt: 16,    // 帧间隔 ms（WXS setInterval）
+  ex: 0.25,  // 曲线第二控制点 (ex, ey)——(0.25,1) 即 Leaflet zoom-anim 曲线
+  ey: 1
 };
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -101,6 +111,30 @@ function flingEase(t) {
   return 1 - Math.pow(1 - t, 1 / Math.max(FLING.ease, 0.2));
 }
 
+// 三次贝塞尔分量：控制点 (0,0)(a,b)(1,1)，t∈[0,1] → 坐标
+function bez(t, a, b) {
+  var u = 1 - t;
+  return 3 * t * u * u * a + 3 * t * t * u * b + t * t * t;
+}
+
+// 收敛动画缓动：cubic-bezier(0,0,0.25,1)（leaflet.css zoom-anim 同款）。
+// 用 Newton-Raphson 对 progress 反解曲线参数 t（x 分量单调），再取 y——
+// maplibre unitBezierFactory/WebKit UnitBezier 同式，p≤0→0、p≥1→1
+function animEase(p) {
+  if (p <= 0) return 0;
+  if (p >= 1) return 1;
+  var t = p, i, d, dv;
+  for (i = 0; i < 8; i++) {
+    d = bez(t, 0, ANIM.ex) - p;
+    if (d < 1e-6 && d > -1e-6) break;
+    dv = 6 * t * (1 - t) * ANIM.ex + 3 * t * t; // x 分量导数（x1=0：3(1-t)²·0 + 6t(1-t)ex + 3t²）
+    if (dv < 1e-6) break;
+    t -= d / dv;
+    if (t > 1) t = 1; if (t < 0) t = 0;
+  }
+  return bez(t, 0, ANIM.ey);
+}
+
 // 锚点缩放：保持锚点(ax,ay)下的地图点不动（双击点锚用增量式）
 // 推导：(ax - tx')/(s*k) = (ax - tx)/s  →  tx' = ax - (ax - tx)*k
 function anchorZoom(tx, ty, k, ax, ay) {
@@ -149,10 +183,12 @@ module.exports = {
   MARKER_EM: MARKER_EM,
   DOUBLE_SLOP: DOUBLE_SLOP,
   FLING: FLING,
+  ANIM: ANIM,
   velocityFrom: velocityFrom,
   flingStart: flingStart,
   flingPlan: flingPlan,
   flingEase: flingEase,
+  animEase: animEase,
   clamp: clamp,
   band: band,
   routesOpacity: routesOpacity,

@@ -1,11 +1,14 @@
-// 地图手势引擎 v6（WXS 视图层响应事件）——逻辑与渲染分离版
-// 纯数学（bounds/淡化分带/锚点缩放/橡皮筋/初始视图/双击目标/惯性）全部在 map-logic.wxs
-// （ci/sync-map-logic.mjs 从 map-logic.js 逐字节复制生成，页面 js 共用同一真源），
+// 地图手势引擎 v7（WXS 视图层响应事件）——逻辑与渲染分离版
+// 纯数学（bounds/淡化分带/锚点缩放/橡皮筋/初始视图/双击目标/惯性/动画曲线）全部在
+// map-logic.wxs（ci/sync-map-logic.mjs 从 map-logic.js 逐字节复制生成，页面 js 共用同一真源），
 // 本文件只保留触摸状态机 + setStyle 渲染：
 //  1) 松手惯性 fling（Leaflet Map.Drag 闭式模型）：touchmove 尾采样测速（50ms 采样窗），
 //     松手一次规划总位移+时长（速度×easeLinearity、PosAnimation 五次幂 ease-out），
 //     setInterval 帧驱动滑行到位，撞界即停（无回弹）；再抓屏立即取消
-//  2) 逐帧 transition:'none'，松手才挂过渡（惯性帧亦无过渡）
+//  2) 收敛动画（双击缩放/松手回弹）同为 setInterval 帧驱动（对齐 Leaflet PosAnimation/
+//     maplibre easeTo）：300ms + cubic-bezier(0,0,0.25,1)（leaflet.css zoom-anim 同款曲线）；
+//     再抓屏清定时器从当前渲染值继续——CSS transition 做不到无缝中断，v7 起彻底退场，
+//     全程 transition:'none' 逐帧 setStyle
 //  3) 越界橡皮筋：WebKit UIScrollView 指数阻尼（越界增益随距离收敛上限=视口），松手 clamp
 //     回界（位移与 scale 一并收敛——捏合超限后抬一指接管再松手，scale 余量同样回界）
 //  4) 缩放 [SCALE_MIN, SCALE_MAX]，双击 300ms 窗口+两击 slop 相对初始视野往返
@@ -34,28 +37,24 @@ var st = {
   pcx: 0, pcy: 0, pd: 0, // 捏合上一帧中心与指距（位移计入 moved，防捏合释放被当 tap）
   lastTap: 0, lastTapX: 0, lastTapY: 0, // 双击窗口：时间 + 位置 slop（Flutter doubleTapSlop）
   h0: null, h1: null,   // 惯性测速尾采样 {t,x,y}
-  timer: null,          // 惯性滑行 setInterval 句柄
+  timer: null,          // 惯性滑行/收敛动画共用 setInterval 句柄（touchstart 统一取消）
   lastS: null,          // 渲染缓存：s 未变不写 opacity/font-size（transform 仍逐帧）
   comp: null, compR: null, compD: null, compM: null
 };
 
-// withTransition=false 逐帧跟手；true 松手收敛（开源共识：只在这两态间切换）
+// 逐帧渲染（transition 恒 'none'：跟手与帧驱动动画都不要 CSS 过渡）
 // 渲染缓存：s 未变时只写 transform（opacity/font-size 值不变，省每帧 3 次 setStyle 桥开销）
-function apply(ins, withTransition) {
-  // Leaflet zoom-anim 同款 CSS 曲线（leaflet.css：cubic-bezier(0,0,0.25,1) 0.25s）
-  var t = withTransition
-    ? 'transform 0.25s cubic-bezier(0,0,0.25,1), opacity 0.25s cubic-bezier(0,0,0.25,1)'
-    : 'none';
+function apply(ins) {
   var tf = 'translate3d(' + st.tx + 'px,' + st.ty + 'px,0) scale(' + st.s + ')';
-  if (st.comp) st.comp.setStyle({ transition: t, transform: tf, '-webkit-transform': tf });
+  if (st.comp) st.comp.setStyle({ transition: 'none', transform: tf, '-webkit-transform': tf });
   if (st.s === st.lastS) return;
   st.lastS = st.s;
   // markers 尺寸反缩放走 em；LOD 分带 opacity 全部来自 logic 模块
   var f = logic.markerFont(st.s);
   var ro = logic.routesOpacity(st.s);
   var dO = logic.detailOpacity(st.s);
-  if (st.compR) st.compR.setStyle({ opacity: ro, transition: t });
-  if (st.compD) st.compD.setStyle({ opacity: dO, transition: t });
+  if (st.compR) st.compR.setStyle({ opacity: ro });
+  if (st.compD) st.compD.setStyle({ opacity: dO });
   if (st.compM) st.compM.setStyle({ 'font-size': f, fontSize: f });
 }
 
@@ -69,7 +68,7 @@ function readDataset(e) {
 
 function touchstart(e, ins) {
   var d = readDataset(e);
-  // 再抓屏立即取消惯性滑行（Leaflet 惯例）
+  // 再抓屏立即取消惯性滑行/收敛动画（Leaflet PosAnimation.stop：从当前渲染值继续）
   if (st.timer) { clearInterval(st.timer); st.timer = null; }
   st.h0 = null; st.h1 = null;
   // descriptor 缓存：每帧只 setStyle，不 selectComponent（开源通病，这里修正）
@@ -82,13 +81,13 @@ function touchstart(e, ins) {
     // 采用逻辑层算好的初始视图（cover 对准足迹区，wxml 已同值渲染）
     st.minS = logic.SCALE_MIN; st.maxS = logic.SCALE_MAX;
     st.tx = d.initTx; st.ty = d.initTy; st.s = d.initS;
-    apply(ins, false);
+    apply(ins);
   }
   // raw 与显示分离（橡皮筋用）：从当前显示值起新一轮累计
   st.rawX = st.tx; st.rawY = st.ty;
   ins.callMethod('onWxsTouch', { phase: 'start' });
-  // 接管：无过渡从当前状态继续（中断回弹）
-  apply(ins, false);
+  // 接管：无过渡从当前状态继续（中断回弹/动画）
+  apply(ins);
   var t = e.touches;
   st.moved = 0;
   if (t.length >= 2) {
@@ -137,7 +136,7 @@ function touchmove(e, ins) {
     st.tx = logic.clamp(st.tx, bx.x[0], bx.x[1]);
     st.ty = logic.clamp(st.ty, bx.y[0], bx.y[1]);
     st.rawX = st.tx; st.rawY = st.ty;
-    apply(ins, false);
+    apply(ins);
     return;
   }
   if (!t.length) return;
@@ -154,7 +153,7 @@ function touchmove(e, ins) {
   var bx2 = logic.bounds(st.s, d);
   st.tx = logic.rubberClamp(st.rawX, bx2.x[0], bx2.x[1], d.areaW);
   st.ty = logic.rubberClamp(st.rawY, bx2.y[0], bx2.y[1], d.areaH);
-  apply(ins, false);
+  apply(ins);
 }
 
 function touchend(e, ins) {
@@ -169,14 +168,13 @@ function touchend(e, ins) {
       st.h0 = null; st.h1 = { t: e.timeStamp, x: st.lx, y: st.ly }; // 重新起头测速
       return;
     }
-    // 松手一帧内 clamp 回界（scale 与位移），0.25s 过渡收敛
+    // 松手 clamp 回界（scale 与位移），帧驱动收敛动画（有变化才挂）
     st.pinch = false;
-    st.s = logic.clamp(st.s, st.minS, st.maxS);
-    var b = logic.bounds(st.s, d);
-    st.tx = logic.clamp(st.tx, b.x[0], b.x[1]);
-    st.ty = logic.clamp(st.ty, b.y[0], b.y[1]);
-    apply(ins, true);
-    probe(ins, 'end-pinch');
+    var ts = logic.clamp(st.s, st.minS, st.maxS);
+    var b = logic.bounds(ts, d);
+    startAnim(ins, d,
+      logic.clamp(st.tx, b.x[0], b.x[1]),
+      logic.clamp(st.ty, b.y[0], b.y[1]), ts, 'end-pinch');
     return;
   }
   // 双击缩放：300ms 窗口 + 两击位置 slop 内（Flutter doubleTapSlop 惯例）、非拖动，
@@ -193,14 +191,10 @@ function touchend(e, ins) {
       var target = logic.dblTapTarget(st.s, s0, st.maxS);
       var k = target / st.s;
       var z = logic.anchorZoom(st.tx, st.ty, k, acx0, acy0);
-      st.tx = z.tx; st.ty = z.ty;
-      st.s = target;
-      var b2 = logic.bounds(st.s, d);
-      st.tx = logic.clamp(st.tx, b2.x[0], b2.x[1]);
-      st.ty = logic.clamp(st.ty, b2.y[0], b2.y[1]);
-      st.rawX = st.tx; st.rawY = st.ty;
-      apply(ins, true);
-      probe(ins, 'end-dbl');
+      var b2 = logic.bounds(target, d);
+      startAnim(ins, d,
+        logic.clamp(z.tx, b2.x[0], b2.x[1]),
+        logic.clamp(z.ty, b2.y[0], b2.y[1]), target, 'end-dbl');
       return;
     }
     st.lastTap = now;
@@ -215,16 +209,38 @@ function touchend(e, ins) {
   if (st.moved >= 8 && logic.flingStart(v) && startFling(ins, d, v)) {
     return;
   }
-  // 慢放/慢拖：若越界（橡皮筋中）则按 raw 回弹；scale 或位移有变化才挂过渡
+  // 慢放/慢拖：若越界（橡皮筋中）则按 raw 回弹，帧驱动收敛（无变化只上报）
   var b3 = logic.bounds(st.s, d);
-  var ox = logic.clamp(st.rawX, b3.x[0], b3.x[1]);
-  var oy = logic.clamp(st.rawY, b3.y[0], b3.y[1]);
-  st.rawX = ox; st.rawY = oy;
-  if (ox !== st.tx || oy !== st.ty || st.s !== sPrev) {
-    st.tx = ox; st.ty = oy;
-    apply(ins, true);
-  }
-  probe(ins, 'end');
+  startAnim(ins, d,
+    logic.clamp(st.rawX, b3.x[0], b3.x[1]),
+    logic.clamp(st.rawY, b3.y[0], b3.y[1]), st.s, 'end');
+}
+
+// 收敛动画（双击缩放/松手回弹）：setInterval 帧驱动（对齐 Leaflet PosAnimation/
+// maplibre easeTo），起点=当前渲染值，逐帧 animEase（cubic-bezier(0,0,0.25,1)）内插
+// 到目标；再抓屏 touchstart 清定时器即从当前渲染值继续。probe 立即上报目标值
+// （意图），无变化则只上报不挂帧
+function startAnim(ins, d, nx, ny, ns, phase) {
+  probe(ins, phase, nx, ny, ns);
+  if (nx === st.tx && ny === st.ty && ns === st.s) return;
+  var x0 = st.tx, y0 = st.ty, s0 = st.s;
+  var frame = 0;
+  st.rawX = nx; st.rawY = ny;
+  st.timer = setInterval(function () {
+    frame++;
+    var p = frame * logic.ANIM.dt / logic.ANIM.dur;
+    if (p >= 1) {
+      clearInterval(st.timer); st.timer = null;
+      st.tx = nx; st.ty = ny; st.s = ns;
+      apply(ins);
+      return;
+    }
+    var e = logic.animEase(p);
+    st.tx = x0 + (nx - x0) * e;
+    st.ty = y0 + (ny - y0) * e;
+    st.s = s0 + (ns - s0) * e;
+    apply(ins);
+  }, logic.ANIM.dt);
 }
 
 // 惯性滑行：Leaflet 闭式规划（flingPlan）+ setInterval 帧驱动 ease-out 前进
@@ -248,21 +264,23 @@ function startFling(ins, d, v) {
       clearInterval(st.timer);
       st.timer = null;
       st.rawX = st.tx; st.rawY = st.ty;
-      apply(ins, true);
+      apply(ins);
       probe(ins, 'fling-end');
       return;
     }
-    apply(ins, false);
+    apply(ins);
   }, logic.FLING.dt);
   return true;
 }
 
-// 探针：回传手势引擎内部状态（ci/test-map.mjs 沙盒断言 + 未来联调用）
-function probe(ins, phase) {
+// 探针：回传手势引擎内部状态（ci/test-map.mjs 沙盒断言 + 未来联调用）；
+// 显式传 tx/ty/s 时上报目标意图值（收敛动画启动瞬间目标尚未渲染）
+function probe(ins, phase, tx, ty, s) {
+  if (tx == null) { tx = st.tx; ty = st.ty; s = st.s; }
   ins.callMethod('onWxsTouch', {
-    phase: phase, tx: st.tx, ty: st.ty, s: st.s,
-    ro: Math.round(logic.routesOpacity(st.s) * 100) / 100,
-    dO: Math.round(logic.detailOpacity(st.s) * 100) / 100
+    phase: phase, tx: tx, ty: ty, s: s,
+    ro: Math.round(logic.routesOpacity(s) * 100) / 100,
+    dO: Math.round(logic.detailOpacity(s) * 100) / 100
   });
 }
 

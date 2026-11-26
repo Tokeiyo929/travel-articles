@@ -169,9 +169,12 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     // 尾采样隔 500ms 超 50ms 测速窗（Leaflet _prunePositions）：测速作废，拖过头慢慢松手走回弹
     gesture.touchmove(ev([t(1560, 300)], null, 1600), p.ins);
     gesture.touchend(ev([], [t(1560, 300)], 1650), p.ins);
+    ok("B 松手挂回弹动画", gesture.__timers.started === 1 && !!gesture.__timers.cb,
+      `started=${gesture.__timers.started}`);
+    gesture.__pump(20);
     cv = p.comps[".map-canvas"].styles.transform.match(/translate3d\((-?[\d.]+)px/);
-    ok("B 松手回弹到界", cv && parseFloat(cv[1]) === 0, cv && cv[1]);
-    ok("B 松手挂过渡", (p.comps[".map-canvas"].styles.transition || "").includes("0.25s"));
+    ok("B 回弹动画到位到界", cv && parseFloat(cv[1]) === 0, cv && cv[1]);
+    ok("B 全程无过渡（v7 transition 退场）", p.comps[".map-canvas"].styles.transition === "none");
     // 渲染缓存：s 全程未变 → routes/detail/markers 各只写一次（touchstart 初始化），
     // transform 层照旧逐帧
     ok("B 渲染缓存：opacity 全程只写一次", p.comps[".routes-img"].n === 1, p.comps[".routes-img"].n);
@@ -196,6 +199,7 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     ok("C 起手锚点地图点跟随 y", near((400 - ty) / s, p0y, 1e-6), `${(400 - ty) / s} vs ${p0y}`);
     ok("C 捏合中无过渡", p.comps[".map-canvas"].styles.transition === "none");
     gesture.touchend(ev([], [t(100, 400), t(400, 400)], 1200), p.ins);
+    gesture.__pump(20);
     const tf2 = p.comps[".map-canvas"].styles.transform || "";
     ok("C 松手 clamp 到 maxS", tf2.includes("scale(4)"), tf2);
   }
@@ -223,6 +227,7 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     gesture.touchend(ev([], [t(150, 300)], 1050), p.ins);   // 第一击
     gesture.touchstart(ev([t(150, 300)], null, 1150), p.ins);
     gesture.touchend(ev([], [t(150, 300)], 1200), p.ins);   // 第二击 50ms 后
+    gesture.__pump(20);
     const sc = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
     ok("E 双击放大 2x", sc && near(parseFloat(sc[1]), ds.initS * 2, 1e-9), sc && sc[1]);
     const probe1 = p.calls.filter((c) => c.name === "onWxsTouch" && c.arg.phase === "end-dbl").pop();
@@ -232,6 +237,7 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     gesture.touchend(ev([], [t(150, 300)], 2050), p.ins);
     gesture.touchstart(ev([t(150, 300)], null, 2150), p.ins);
     gesture.touchend(ev([], [t(150, 300)], 2200), p.ins);
+    gesture.__pump(20);
     const sc2 = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
     ok("E 再双击回退 s0", sc2 && near(parseFloat(sc2[1]), ds.initS, 1e-9), sc2 && sc2[1]);
     // 拖动后单击不触发缩放
@@ -241,6 +247,7 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     gesture.touchend(ev([], [t(300, 300)], 3100), p.ins);
     gesture.touchstart(ev([t(150, 300)], null, 3150), p.ins);
     gesture.touchend(ev([], [t(150, 300)], 3200), p.ins);
+    gesture.__pump(20);
     const sc3 = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
     ok("E 拖动后不误触发双击", sc3 && sc3[1] === sBefore, sc3 && sc3[1]);
   }
@@ -253,6 +260,7 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     gesture.touchmove(ev([t(1500, 300)], null, 1050), p.ins);
     const mid = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
     gesture.touchcancel(ev([], [t(1500, 300)], 1100), p.ins);
+    gesture.__pump(20);
     const cv = (p.comps[".map-canvas"].styles.transform || "").match(/translate3d\((-?[\d.]+)px/);
     ok("F cancel 回弹", cv && parseFloat(cv[1]) === 0 && parseFloat(mid[1]) !== 0, `${mid[1]}→${cv[1]}`);
   }
@@ -265,10 +273,12 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     gesture.touchend(ev([], [t(150, 300)], 1050), p.ins);
     gesture.touchstart(ev([t(210, 320)], null, 1150), p.ins);
     gesture.touchend(ev([], [t(210, 320)], 1200), p.ins);   // 距第一击 √(60²+20²)≈63px > 40
+    gesture.__pump(20);
     const sc1 = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
     ok("E2 超slop第二击不放大", sc1 && near(parseFloat(sc1[1]), ds.initS, 1e-9), sc1 && sc1[1]);
     gesture.touchstart(ev([t(210, 320)], null, 1300), p.ins);
     gesture.touchend(ev([], [t(210, 320)], 1350), p.ins);   // 与第二击同位 150ms 内 → 放大
+    gesture.__pump(20);
     const sc2 = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
     ok("E2 同位连击才放大", sc2 && near(parseFloat(sc2[1]), ds.initS * 2, 1e-9), sc2 && sc2[1]);
   }
@@ -298,6 +308,13 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     ok("P flingEase 五次幂", near(logic.flingEase(0.5), 1 - Math.pow(0.5, 5), 1e-12), logic.flingEase(0.5));
     ok("P flingEase 单调", logic.flingEase(0.3) < logic.flingEase(0.7));
     ok("P flingStart 门槛 0.13", logic.flingStart({ vx: 0.2, vy: 0 }) && !logic.flingStart({ vx: 0.1, vy: 0.1 }));
+    // 收敛动画缓动：cubic-bezier(0,0,0.25,1)（leaflet.css zoom-anim 同款）Newton-Raphson 解算
+    ok("P animEase 端点连续", logic.animEase(0) === 0 && near(logic.animEase(1), 1, 1e-12));
+    ok("P animEase 越界钳制", logic.animEase(-0.5) === 0 && logic.animEase(1.5) === 1);
+    // 精确值：x(t)=0.75t²+0.25t³、y(t)=3t²-2t³；p=0.5→t≈0.73205→y≈0.82308、p=0.25→t≈0.53209→y≈0.54807
+    ok("P animEase p=0.5 精确值", near(logic.animEase(0.5), 0.82308, 5e-5), logic.animEase(0.5));
+    ok("P animEase p=0.25 精确值", near(logic.animEase(0.25), 0.54807, 5e-5), logic.animEase(0.25));
+    ok("P animEase 单调快出", logic.animEase(0.25) > 0.25 && logic.animEase(0.7) < logic.animEase(0.9));
   }
 
   // 场景 G：惯性闭式规划 → 帧驱动五次幂 ease-out 滑行到位（Leaflet Map.Drag 模型）
@@ -322,8 +339,8 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     ok("G 滑到闭式总距并终止",
       tm.cb === null && tm.cleared === 1 && near(parseFloat(tfEnd[1]), tx0 + plan.dx, 1e-6),
       `${tfEnd[1]} vs ${tx0 + plan.dx}`);
-    ok("G 惯性帧无过渡/终态挂过渡",
-      (p.comps[".map-canvas"].styles.transition || "").includes("0.25s"));
+    ok("G 惯性全程无过渡（v7 transition 退场）",
+      p.comps[".map-canvas"].styles.transition === "none");
   }
 
   // 场景 H：撞界即停（maplibre inertia 无回弹）+ 再抓屏取消
@@ -389,8 +406,71 @@ const logic = (await import("file://" + path.join(PAGE, "map-logic.js").split("\
     g2.touchend(ev([], [t(100, 400)], 850), p2.ins);                    // 原地松手
     g2.touchstart(ev([t(100, 400)], null, 900), p2.ins);
     g2.touchend(ev([], [t(100, 400)], 950), p2.ins);                    // 100ms 内 tap
+    g2.__pump(20);
     const sc2 = (p2.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
     ok("J 捏合位移计入 moved：松手后 tap 不放大", sc2 && near(parseFloat(sc2[1]), 4, 1e-9), sc2 && sc2[1]);
+  }
+
+  // 场景 K：双击收敛动画帧驱动（maplibre clickZoom 300ms + zoom-anim 曲线）+ 中断续跑
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(150, 300)], null, 1000), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1050), p.ins);
+    gesture.touchstart(ev([t(150, 300)], null, 1150), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1200), p.ins);   // 双击 → 挂收敛动画
+    const tm = gesture.__timers;
+    ok("K 双击挂收敛动画", tm.started === 1 && !!tm.cb, `started=${tm.started}`);
+    gesture.__pump(1);
+    // 首帧精确值：s = s0 + (2s0-s0)·animEase(16/300)（cubic-bezier(0,0,0.25,1) 内插）
+    const tf1 = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    const want = ds.initS * (1 + logic.animEase(16 / logic.ANIM.dur));
+    ok("K 首帧 zoom-anim 曲线内插", tf1 && near(parseFloat(tf1[1]), want, 1e-6),
+      `${tf1 && tf1[1]} vs ${want}`);
+    const mid = (p.comps[".map-canvas"].styles.transform || "")
+      .match(/translate3d\((-?[\d.]+)px,(-?[\d.]+)px,0\) scale\(([\d.]+)\)/);
+    const cleared0 = tm.cleared;
+    gesture.touchstart(ev([t(150, 300)], null, 1250), p.ins); // 动画中再抓屏
+    ok("K 动画中再抓屏取消", cleared0 === 0 && tm.cleared === 1 && tm.cb === null,
+      `cleared=${tm.cleared}`);
+    gesture.__pump(5);
+    const hold = p.comps[".map-canvas"].styles.transform || "";
+    ok("K 取消后动画冻结在中间值", hold.includes(mid[1]) && hold.includes(mid[3]), hold);
+    // 从冻结值继续双击（未过 1.6·s0 回退线 → 目标仍 2s0，起点=冻结值）
+    gesture.touchend(ev([], [t(150, 300)], 1260), p.ins);
+    gesture.touchstart(ev([t(150, 300)], null, 1360), p.ins);
+    gesture.touchend(ev([], [t(150, 300)], 1400), p.ins);
+    gesture.__pump(20);
+    const sc = (p.comps[".map-canvas"].styles.transform || "").match(/scale\(([\d.]+)\)/);
+    ok("K 中断后继续双击到位", sc && near(parseFloat(sc[1]), ds.initS * 2, 1e-9), sc && sc[1]);
+  }
+
+  // 场景 L：回弹动画中断——回弹中再抓屏从当前渲染值继续（Leaflet PosAnimation.stop 同款）
+  {
+    const p = makePage();
+    const gesture = freshGesture();
+    gesture.touchstart(ev([t(100, 300)], null, 1000), p.ins);
+    gesture.touchmove(ev([t(700, 300)], null, 1050), p.ins);
+    gesture.touchmove(ev([t(1500, 300)], null, 1100), p.ins); // 越界橡皮筋
+    gesture.touchmove(ev([t(1560, 300)], null, 1600), p.ins); // 测速窗失效
+    gesture.touchend(ev([], [t(1560, 300)], 1650), p.ins);    // 挂回弹动画
+    const tm = gesture.__timers;
+    ok("L 松手挂回弹动画", tm.started === 1 && !!tm.cb, `started=${tm.started}`);
+    gesture.__pump(10);                                       // 走到一半
+    const midV = parseFloat((p.comps[".map-canvas"].styles.transform || "")
+      .match(/translate3d\((-?[\d.]+)px/)[1]);
+    ok("L 回弹走一半仍在途", midV > 0 && tm.cb !== null, midV);
+    gesture.touchstart(ev([t(1560, 300)], null, 1750), p.ins); // 回弹中再抓屏
+    ok("L 回弹中再抓屏取消", tm.cleared === 1 && tm.cb === null, `cleared=${tm.cleared}`);
+    gesture.__pump(20);
+    ok("L 回弹动画冻结在中间值",
+      near(parseFloat((p.comps[".map-canvas"].styles.transform || "")
+        .match(/translate3d\((-?[\d.]+)px/)[1]), midV, 1e-9));
+    // 从冻结值继续拖：向左拖回界内直接叠加（不跳回目标/不跳回起点）
+    gesture.touchmove(ev([t(1510, 300)], null, 1800), p.ins);
+    const after = parseFloat((p.comps[".map-canvas"].styles.transform || "")
+      .match(/translate3d\((-?[\d.]+)px/)[1]);
+    ok("L 从冻结值继续拖动", near(after, midV - 50, 1e-6), `${midV}→${after}`);
   }
 }
 
