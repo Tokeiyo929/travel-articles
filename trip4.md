@@ -115,6 +115,10 @@ excerpt: 夜行巴士抵达时商店还没开灯；傍晚的涩谷十字路口�
 
 ![独角兽高达立像，DESTRUCTIVE MODE 红绿光](images/tokyo/IMG_9094.webp)
 
+深夜从京急蒲田换线去羽田，站前的通道里撞见一位街头艺人，抱着木吉他对着麦克风自弹自唱——琴带上印着 JUREN，脚边一只投币打赏盒和一台小音箱，身后墙上是圣诞海报和一串彩灯。没有人围观，他也不在意，唱完一段接着下一段。他唱的这首歌我听过，而且很喜欢：东京的最后一晚，它自己找上了门。
+
+<figure><video controls preload="metadata" poster="images/tokyo/IMG_9109.jpg" src="images/tokyo/IMG_9109.mp4" playsinline></video><figcaption>京急蒲田站前的路上弹唱（当日实拍视频）</figcaption></figure>
+
 后半夜终于登机。跑道灯连成一条线，机身加速、离地，相模湾上空的城市灯海在舷窗外铺开，然后是云层。
 
 <figure><video controls preload="metadata" poster="images/tokyo/IMG_9141.jpg" src="images/tokyo/IMG_9141.mp4" playsinline></video><figcaption>起飞滑行，跑道灯连成一条线（当日实拍视频）</figcaption></figure>
