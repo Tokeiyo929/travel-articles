@@ -1,0 +1,46 @@
+name: rebuild-site
+
+# tripN.md 或生成脚本变更时，自动重建站页壳与首页配置并回推。
+# 兜底层：正常流程是改完 md 后本地跑 `python create_trip.py tripN.md` 一起提交；
+# 忘了跑（或摘要/frontmatter 漏同步）时由这里补上。
+on:
+  push:
+    branches: [main]
+    paths:
+      - "trip*.md"
+      - "create_trip.py"
+      - ".github/workflows/rebuild-site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rebuild-site
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: 重建全部站页与首页配置
+        run: python create_trip.py --rebuild
+
+      - name: 有差异则提交回推
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "$(git status --porcelain -- 'trip*.html' trips-config.json)" ]; then
+            git add trip*.html trips-config.json
+            git commit -m "站页自动同步：tripN.md 变更后 create_trip.py --rebuild"
+            git push
+          else
+            echo "无差异，无需回推"
+          fi
