@@ -21,6 +21,7 @@ excerpt: 摘要（留空则自动截取正文首段）
 import json
 import os
 import re
+import subprocess
 import sys
 from html import escape
 
@@ -157,6 +158,21 @@ def build_trip(md_path, site_config):
     config["trips"].sort(key=lambda t: t.get("id", 0))
     save_json(TRIPS_CONFIG, config)
     print(f"[OK] {html_path} 已生成, {TRIPS_CONFIG} 已更新: {title}")
+    notify_aigf()
+
+
+def notify_aigf():
+    """手帖生成/更新后，把行程与游记事实推给 AI 女友 bridge（幂等，失败不影响主流程）。"""
+    try:
+        r = subprocess.run(
+            ["node", r"D:\GitHub\ai-girlfriend\bridge\watchers\push-travel.mjs"],
+            timeout=60, capture_output=True)
+        if r.returncode != 0:
+            print(f"[aigf] 推送失败(可忽略,下次幂等补上): {r.stderr.decode('utf-8', 'ignore')[:200]}")
+        else:
+            print("[aigf] " + r.stdout.decode("utf-8", "ignore").strip())
+    except Exception:
+        pass
 
 
 def list_trips():
