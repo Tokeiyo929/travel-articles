@@ -19,6 +19,12 @@
   R7 图片/视频文件存在；图注不带感叹号
   R8 小节均质度：≥3 个小节都只有 ≤2 个正文段 → 报"流水账结构"
   R9 人在场：含"我/我们/动作动词"的正文段占比 < 50% 报警
+  R10 单节媒体配额：任一小节图+视频 > 6 报错（阈值以 trip1 校准——用户验收过的
+      金标准单节最多 6；2026-12-04 trip5 第六轮反馈起生效：超配的节就是幻灯片节奏）
+  R11 全文媒体预算：图+视频总数 > 预算报错；预算读 front-matter `image_budget:`，
+      缺省 24（trip1-3 为 17-19，trip4=27 与 trip5 v5=36 均为未策展的"全收"档案）
+  R12 节奏指纹报告：段长 min/均值/max 与每节「段数×媒体数」分布随摘要打印（报告项，
+      不判错——重写轮的前后对比靠人工看它是否真的变了）
 """
 import re
 import sys
@@ -185,11 +191,27 @@ def lint(path):
         if ratio < 0.5:
             fail(msgs, "WARN", 0, f"人在场占比 {ratio:.0%}（{act}/{len(all_prose)}）——静物段太多，加回'我做了什么'")
 
+    # R10 per-section media quota + R11 total budget (count <img> blocks and <video>, not posters)
+    def media_count(chunk):
+        return (len(re.findall(r"!\[[^\]]*\]\(", chunk))
+                + len(re.findall(r"<video\b", chunk)))
+    sec_media = [(t, media_count(chunk)) for t, chunk, _ in sections]
+    for t, n in sec_media:
+        if n > 6:
+            fail(msgs, "ERROR", 0, f"小节「{t}」含 {n} 个图/视频——单节配额 6（trip1 校准），超配即幻灯片节奏，做选图策展")
+    total_media = sum(n for _, n in sec_media)
+    budget = int(fm.get("image_budget", 24))
+    if total_media > budget:
+        fail(msgs, "ERROR", 0, f"全文图+视频 {total_media} 超预算 {budget}——图集是叙事素材不是存档，每图回答'它推进了什么'，答不上就撤")
+
     return msgs, {
         "sections": [t for t, _, _ in sections],
         "prose": len(all_prose),
         "punch": len(punches) + len(dash_tails),
         "presence": f"{act/len(all_prose):.0%}" if all_prose else "n/a",
+        # R12 rhythm fingerprint (report-only)
+        "per_section": " · ".join(f"{t}={n}" for t, n in sec_media if n or True),
+        "para_lengths": [len(p) for p, _, _ in all_prose],
     }
 
 
@@ -202,7 +224,9 @@ def main():
     bad = 0
     for path in args:
         msgs, info = lint(path)
+        ls = info.get("para_lengths") or [0]
         print(f"\n== {path} ==  小节 {len(info['sections'])} · 正文段 {info['prose']} · 点题句 {info['punch']} · 人在场 {info['presence']}")
+        print(f"   节奏指纹: 段长 min {min(ls)} / 均值 {sum(ls)//len(ls)} / max {max(ls)} ｜每节媒体 {info.get('per_section', '')}")
         if not msgs:
             print("   PASS")
         for level, line, msg in sorted(msgs, key=lambda x: (x[1], x[0])):
