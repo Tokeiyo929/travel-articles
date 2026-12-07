@@ -92,11 +92,26 @@
       "spots": [
         "星耀樟宜",
         "鱼尾狮公园",
-        "新山",
         "滨海湾花园",
         "樟宜机场"
       ],
       "link": "trip6.html"
+    },
+    {
+      "id": 7,
+      "title": "新山一日：不许停留的走廊与说下就下的雨",
+      "excerpt": "过关的路是一条挂着 No Loitering 牌子的长廊，广场上只有一只鸽子；满街的旗串和红灯笼还没看够，雨就整面墙砸了下来。雨停得也快，Princess Cove 的积水把整栋楼原样还了一遍。",
+      "date": "2025-02-23",
+      "location": "马来西亚 · 新山",
+      "cover": "images/singapore/IMG_0955.webp",
+      "spots": [
+        "JB Sentral",
+        "小印度",
+        "陈旭年街",
+        "KOMTAR",
+        "公主城"
+      ],
+      "link": "trip7.html"
     }
   ]
 }
