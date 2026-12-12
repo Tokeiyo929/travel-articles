@@ -230,7 +230,7 @@ function landPaths(canvas, ctx) {
 // 或静默无操作时 moveTo+closePath 得零面积路径，fill 什么都不画，故探测必须证明
 // fill(path) 的 arcTo 几何真实可达（框内采样着色）与 stroke(path) 真实描线，探测
 // 拒绝或构建异常永退旧直绘；探测画点先于本帧 clearRect 落笔零污染
-const markerPathsMemo = new WeakMap(); // 绘制画布 → { cap, mk, key, markers, dots: Map(m→[ring,core]), boxes: Map(m→box), pulses: Map(m→Array(PULSE_STEPS)) }；cap=false=永久直绘；pulses=null=波纹建环失败永退直绘（dot/框重放不牵连）
+const markerPathsMemo = new WeakMap(); // 绘制画布 → { cap, mk, key, markers, dots: Map(m→[ring,core]), boxes: Map(m→box), pulses: Map(m→Array(PULSE_STEPS)), planKey, plan, ordered }；cap=false=永久直绘；pulses=null=波纹建环失败永退直绘（dot/框重放不牵连）；planKey/plan/ordered=避让计划缓存（drawMarkers 消费，键=视图键+selectedName）
 
 // 标记探针：a=rect 证 fill(path)（translate(5,5) 下采 (5,5)），b=roundRect 同款
 // arcTo 圆角框证 arcTo 真实几何——框 (30,30)-(42,38) r=3，identity 下 fill 后框内
@@ -282,7 +282,7 @@ function markerPaths(canvas, ctx, st, W, H, markers) {
   if (v === undefined) {
     const probe = probeMarkerCanvas(canvas, ctx);
     v = probe
-      ? { cap: true, mk: probe.mk, key: null, markers: null, dots: new Map(), boxes: new Map(), pulses: new Map() }
+      ? { cap: true, mk: probe.mk, key: null, markers: null, dots: new Map(), boxes: new Map(), pulses: new Map(), planKey: null, plan: null, ordered: null }
       : { cap: false };
     markerPathsMemo.set(canvas, v);
   }
@@ -316,6 +316,11 @@ function markerPaths(canvas, ctx, st, W, H, markers) {
     // 波纹环随视图换代作废（环 Path2D 烘焙屏幕坐标，坐标变了必须重懒建）；建环
     // 失败的 null 哨兵跨换代保留——波纹能力退役不因换代复活重试
     if (v.pulses !== null) v.pulses = new Map();
+    // 避让计划随换代作废（正确性由 planKey 键含视图三元组保证，这里清引用同 pulses
+    // 语义——旧计划 Map 不在 memo 内滞留到下一次计划计算）
+    v.planKey = null;
+    v.plan = null;
+    v.ordered = null;
     return v;
   } catch (e) {
     markerPathsMemo.set(canvas, { cap: false });
@@ -581,37 +586,57 @@ function drawPulse(ctx, sx, sy, p, rp) {
 function drawMarkers(ctx, st, markers, selectedName, W, H, pulse, mp) {
   const gap = HIT_R + LABEL_GAP;
   const boxH = NAME_FONT + LABEL_PAD_Y * 2;
-  // 占位一遍：优先级序贪心（labelPick 只对已放置者求交，先到先得）。plan 记录
-  // 每标记的框宽/定边/去留，绘制一遍照旧按「选中最后画压顶」的原序取用
-  const prio = markers
-    .map((m, i) => ({ m: m, i: i, k: (m.name === selectedName ? 2 : 0) + (m.trip ? 1 : 0) }))
-    .sort((a, b) => b.k - a.k || a.i - b.i); // ES2019 sort 稳定
-  const rects = [], rectAt = [], plan = new Map();
-  for (let p = 0; p < prio.length; p++) {
-    const m = prio[p].m;
-    const scr = planeToScreen(st, cityPlane(m)[0], cityPlane(m)[1]);
-    const sx = scr[0], sy = scr[1];
-    if (sx < -CULL_PAD || sx > W + CULL_PAD || sy < -CULL_PAD || sy > H + CULL_PAD) {
-      rectAt.push(-1); // 视口外不入避让池（未绘制，不该占空间）
-      continue;
+  // 避让计划缓存：计划一遍（优先级排序+占位+labelPick 定去留）与绘制序 ordered 都是
+  // (st,W,H,markers,selectedName) 的纯函数——波纹空闲帧（markerPaths 键命中）逐帧
+  // 重算纯属浪费，缓存挂 mp（markers 引用守卫在其键检查内已做），键=视图键+
+  // selectedName（优先级影响 keep 与绘制序，选中切换必须失效重算）。mp=null（零
+  // 标记/探测拒绝/构建失败）不缓存逐帧重算，行为逐位不变
+  const pk = mp
+    ? W + "|" + H + "|" + st.tx + "|" + st.ty + "|" + st.s + "|" + (selectedName || "")
+    : null;
+  let plan, ordered;
+  if (mp && mp.planKey === pk) {
+    plan = mp.plan;
+    ordered = mp.ordered;
+  } else {
+    // 占位一遍：优先级序贪心（labelPick 只对已放置者求交，先到先得）。plan 记录
+    // 每标记的框宽/定边/去留，绘制一遍照旧按「选中最后画压顶」的原序取用
+    const prio = markers
+      .map((m, i) => ({ m: m, i: i, k: (m.name === selectedName ? 2 : 0) + (m.trip ? 1 : 0) }))
+      .sort((a, b) => b.k - a.k || a.i - b.i); // ES2019 sort 稳定
+    const rects = [], rectAt = [];
+    plan = new Map();
+    for (let p = 0; p < prio.length; p++) {
+      const m = prio[p].m;
+      const scr = planeToScreen(st, cityPlane(m)[0], cityPlane(m)[1]);
+      const sx = scr[0], sy = scr[1];
+      if (sx < -CULL_PAD || sx > W + CULL_PAD || sy < -CULL_PAD || sy > H + CULL_PAD) {
+        rectAt.push(-1); // 视口外不入避让池（未绘制，不该占空间）
+        continue;
+      }
+      const met = labelMetrics(ctx, m);
+      const side = logic.labelFlip(sx, m.side, met.boxW, W, gap);
+      const lx = side === "left" ? sx - gap - met.boxW : sx + gap;
+      rectAt.push(rects.length);
+      rects.push([lx, sy - boxH / 2, lx + met.boxW, sy + boxH / 2]);
+      plan.set(m, { met: met, side: side, keep: true });
     }
-    const met = labelMetrics(ctx, m);
-    const side = logic.labelFlip(sx, m.side, met.boxW, W, gap);
-    const lx = side === "left" ? sx - gap - met.boxW : sx + gap;
-    rectAt.push(rects.length);
-    rects.push([lx, sy - boxH / 2, lx + met.boxW, sy + boxH / 2]);
-    plan.set(m, { met: met, side: side, keep: true });
-  }
-  const keep = logic.labelPick(rects);
-  for (let r = 0, p = 0; p < prio.length; p++) {
-    const ri = rectAt[p];
-    if (ri < 0) continue;
-    if (!keep[r++]) plan.get(prio[p].m).keep = false;
+    const keep = logic.labelPick(rects);
+    for (let r = 0, p = 0; p < prio.length; p++) {
+      const ri = rectAt[p];
+      if (ri < 0) continue;
+      if (!keep[r++]) plan.get(prio[p].m).keep = false;
+    }
+    ordered = selectedName
+      ? markers.slice().sort((a, b) => (a.name === selectedName) - (b.name === selectedName))
+      : markers;
+    if (mp) {
+      mp.planKey = pk;
+      mp.plan = plan;
+      mp.ordered = ordered;
+    }
   }
   // 绘制一遍：原序（选中标记排最后压顶），dot 恒画，被挤掉的标签本帧跳过
-  const ordered = selectedName
-    ? markers.slice().sort((a, b) => (a.name === selectedName) - (b.name === selectedName))
-    : markers;
   for (let i = 0; i < ordered.length; i++) {
     const m = ordered[i];
     const p = planeToScreen(st, cityPlane(m)[0], cityPlane(m)[1]);

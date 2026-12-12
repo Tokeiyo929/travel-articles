@@ -1835,6 +1835,165 @@ sec("11 标记层 dot 两圆+标签圆角框逐元素原位重放");
       && count(markerRegion(NF.calls), "arcTo") === 4 * vis(ST).length);
   }
 }
+// ---- 12 标签避让计划缓存（labelPick/labelFlip 每视图键一次，波纹空闲帧零重算）----
+sec("12 标签避让计划缓存");
+{
+  // 第 11 节同款替身/记录 ctx/投影工具（各节自持）
+  function mockPath() {
+    const ops = [];
+    return {
+      ops: ops,
+      moveTo(x, y) { ops.push(["moveTo", x, y]); },
+      lineTo(x, y) { ops.push(["lineTo", x, y]); },
+      quadraticCurveTo(qx, qy, ex, ey) { ops.push(["quadraticCurveTo", qx, qy, ex, ey]); },
+      closePath() { ops.push(["closePath"]); },
+      rect(x, y, w, h) { ops.push(["rect", x, y, w, h]); },
+      arc(x, y, r, a0, a1) { ops.push(["arc", x, y, r, a0, a1]); },
+      arcTo(x1, y1, x2, y2, r) { ops.push(["arcTo", x1, y1, x2, y2, r]); },
+      addPath(q) { ops.push(["addPath", q]); }
+    };
+  }
+  function recCtx(px) {
+    const calls = [];
+    let si = 0;
+    const ctx = new Proxy({}, {
+      get(_t, m) {
+        if (m === "getImageData") {
+          return (...a) => {
+            calls.push([m, ...a]);
+            const data = typeof px === "function" ? px(si++, a) : px;
+            return { data: data || [1, 2, 3, 255] };
+          };
+        }
+        if (m === "measureText") {
+          return (...a) => { calls.push([m, ...a]); return { width: 40 }; };
+        }
+        return (...a) => { calls.push([m, ...a]); };
+      },
+      set(_t, k, v) { calls.push([":" + String(k), v]); return true; }
+    });
+    return { ctx, calls };
+  }
+  const markerRegion = (calls) => calls.slice(calls.map((c) => c[0]).lastIndexOf("restore") + 1);
+  const hasOps = (c) => c.length === 2 && c[1] && c[1].ops;
+  const arcOnly = (c) => hasOps(c) && c[1].ops.length === 1 && c[1].ops[0][0] === "arc";
+  const boxOps = (c) => hasOps(c) && c[1].ops.some((o) => o[0] === "arcTo");
+  const dotFills = (calls) => markerRegion(calls).filter((c) => c[0] === "fill" && arcOnly(c));
+  const boxFills = (calls) => markerRegion(calls).filter((c) => c[0] === "fill" && boxOps(c));
+  const fillTexts = (calls) => markerRegion(calls).filter((c) => c[0] === "fillText");
+  const SEQ = [":fillStyle", ":strokeStyle", ":lineWidth", ":globalAlpha", ":font",
+    ":textAlign", ":textBaseline"];
+  const markerSeq = (calls) => markerRegion(calls)
+    .filter((c) => SEQ.indexOf(c[0]) >= 0 || c[0] === "fillText")
+    .map((c) => JSON.stringify(c));
+  // 第 11 节同款夹具/视图；重叠夹具 OMK——子（trip+国名，优先级高先占位）与丑同 y
+  // 相邻：dx=(51-50)/100×1000×1.334=13.34px，丑框 [sx+47.34,sx+105.34] 整体落子框
+  // [sx+34,sx+136] 内被挤掉（keep=false）——计划缓存必须把「去留」也逐位重放
+  const MK = [
+    { name: "甲", x: 50, y: 40 },
+    { name: "乙", x: 60, y: 30, country: "乙国" },
+    { name: "丙", x: 30, y: 55, trip: true, country: "丙国" },
+    { name: "丁", x: 99, y: 50 }
+  ];
+  const ST = { tx: -479.5, ty: 0, s: 1.334 };
+  const ST3 = { tx: -500, ty: -30, s: 1.334 };
+  const scr = (st, m) => [(m.x / 100) * 1000 * st.s + st.tx, (m.y / 100) * 500 * st.s + st.ty];
+  const vis = (st) => MK.filter((m) => {
+    const [sx, sy] = scr(st, m);
+    return sx >= -200 && sx <= 575 && sy >= -200 && sy <= 867;
+  });
+  const OMK = [
+    { name: "子", x: 50, y: 50, trip: true, country: "子国" },
+    { name: "丑", x: 51, y: 50 }
+  ];
+  // 文本量宽缓存预热（第 11 节同款）：标记层零 measureText 噪声
+  draw.drawFrame(recCtx().ctx, 375, 667, ST, MK);
+  // labelPick/labelFlip 计数插桩：map-draw 经 logic.* 动态属性查——替换 exports 对象
+  // 属性即插桩（require 同实例）；finally 恢复，插桩不外溢到其他节
+  const origPick = logic.labelPick, origFlip = logic.labelFlip;
+  let pickN = 0, flipN = 0;
+  try {
+    logic.labelPick = (rects) => { pickN++; return origPick(rects); };
+    logic.labelFlip = (sx, side, boxW, W, gap) => { flipN++; return origFlip(sx, side, boxW, W, gap); };
+    const cv = { createPath2D: () => mockPath() };
+    // 换代帧：框构建 V 次 labelFlip + 计划一遍 V 次 labelFlip + labelPick 1 次
+    const A = recCtx();
+    draw.drawFrame(A.ctx, 375, 667, ST, MK, { canvas: cv });
+    ok("换代帧计划一遍算齐（labelPick=1、labelFlip=2V：框构建与计划各 V 次）",
+      pickN === 1 && flipN === 2 * vis(ST).length);
+    // 键命中帧（波纹空闲帧同态）：计划零重算
+    const pA = pickN, fA = flipN;
+    const A2 = recCtx();
+    draw.drawFrame(A2.ctx, 375, 667, ST, MK, { canvas: cv });
+    ok("键命中帧计划零重算（labelPick/labelFlip 均 0）", pickN === pA && flipN === fA);
+    ok("计划重放帧投影逐位=换代帧，dot/框路径跨帧同源",
+      JSON.stringify(markerSeq(A2.calls)) === JSON.stringify(markerSeq(A.calls))
+      && dotFills(A2.calls).length === 2 * vis(ST).length
+      && dotFills(A2.calls)[0][1] === dotFills(A.calls)[0][1]
+      && boxFills(A2.calls).length === vis(ST).length
+      && boxFills(A2.calls)[0][1] === boxFills(A.calls)[0][1]);
+    // 视图变：换代重算（框+计划都重建）
+    const pB = pickN, fB = flipN;
+    const B = recCtx();
+    draw.drawFrame(B.ctx, 375, 667, ST3, MK, { canvas: cv });
+    ok("视图变换代重算（labelPick=1、labelFlip=2V）",
+      pickN === pB + 1 && flipN === fB + 2 * vis(ST3).length);
+    const B2 = recCtx();
+    draw.drawFrame(B2.ctx, 375, 667, ST3, MK, { canvas: cv });
+    ok("同视图再次命中（labelPick/labelFlip 均 0）",
+      pickN === pB + 1 && flipN === fB + 2 * vis(ST3).length);
+    // 选中切换：视图同（框不重建）仅计划重算——pk 含 selectedName，dot/框路径仍同引用
+    const pC = pickN, fC = flipN;
+    const C = recCtx();
+    draw.drawFrame(C.ctx, 375, 667, ST3, MK, { canvas: cv, selectedName: "乙" });
+    ok("选中切换仅计划重算（labelPick=1、labelFlip=V，dot/框路径仍同引用）",
+      pickN === pC + 1 && flipN === fC + vis(ST3).length
+      && dotFills(C.calls).length === 2 * vis(ST3).length
+      && dotFills(C.calls)[0][1] === dotFills(B.calls)[0][1]
+      && boxFills(C.calls).length === vis(ST3).length
+      && boxFills(C.calls)[0][1] === boxFills(B.calls)[0][1]);
+    const C2 = recCtx();
+    draw.drawFrame(C2.ctx, 375, 667, ST3, MK, { canvas: cv, selectedName: "乙" });
+    ok("同选中命中（0/0）且投影逐位=重算帧", pickN === pC + 1 && flipN === fC + vis(ST3).length
+      && JSON.stringify(markerSeq(C2.calls)) === JSON.stringify(markerSeq(C.calls)));
+    // markers 引用变（内容同、数组引用变）：memo 重建清计划 → 重算
+    const pD = pickN, fD = flipN;
+    const D = recCtx();
+    draw.drawFrame(D.ctx, 375, 667, ST3, MK.slice(), { canvas: cv });
+    ok("markers 引用变触发 memo 重建（计划随换代作废，labelPick=1）",
+      pickN === pD + 1 && flipN === fD + 2 * vis(ST3).length);
+    // 重叠夹具：keep=false 去留计划逐位重放（丑被挤 0 文本、子 2 文本，两帧一致）
+    const pE = pickN, fE = flipN;
+    const E = recCtx();
+    draw.drawFrame(E.ctx, 375, 667, ST, OMK, { canvas: cv });
+    const E2 = recCtx();
+    draw.drawFrame(E2.ctx, 375, 667, ST, OMK, { canvas: cv });
+    ok("重叠计划 keep=false 逐位重放（子 2 文本、丑被挤 0 文本，两帧一致）",
+      pickN === pE + 1 && flipN === fE + 4
+      && fillTexts(E.calls).length === 2 && fillTexts(E2.calls).length === 2
+      && fillTexts(E.calls).every((c) => String(c[1]).indexOf("丑") < 0)
+      && JSON.stringify(markerSeq(E2.calls)) === JSON.stringify(markerSeq(E.calls)));
+    // mp=null（无 canvas 帧）不缓存：逐帧重算，行为逐位不变
+    const pF = pickN, fF = flipN;
+    const F = recCtx();
+    draw.drawFrame(F.ctx, 375, 667, ST, MK);
+    const F2 = recCtx();
+    draw.drawFrame(F2.ctx, 375, 667, ST, MK);
+    ok("mp=null 逐帧重算不缓存（两帧各 labelPick=1/labelFlip=V）且投影=缓存帧逐位",
+      pickN === pF + 2 && flipN === fF + 2 * vis(ST).length
+      && JSON.stringify(markerSeq(F.calls)) === JSON.stringify(markerSeq(A.calls)));
+    // 零标记帧：labelPick([]) 照跑逐帧一次（不特判，与旧行为逐位同）
+    const pG = pickN;
+    const G = recCtx();
+    draw.drawFrame(G.ctx, 375, 667, ST, []);
+    draw.drawFrame(recCtx().ctx, 375, 667, ST, []);
+    ok("零标记帧 labelPick([]) 照跑逐帧一次（不特判，与旧行为逐位同）",
+      pickN === pG + 2 && fillTexts(G.calls).length === 0);
+  } finally {
+    logic.labelPick = origPick;
+    logic.labelFlip = origFlip;
+  }
+}
 // ---- 总计 -------------------------------------------------------------------
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail > 0 ? 1 : 0);
