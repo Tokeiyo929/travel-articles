@@ -465,6 +465,59 @@ sec("2 map-gesture 沙盒手势");
     ok("touchcancel 收界回 maxS", v.s === logic.SCALE_MAX, JSON.stringify(v));
     ok("touchcancel 不走动画", r.phases.length === 0, JSON.stringify(r.phases));
   }
+  // 捏合收界重锚（end-pinch）：捏合越过 maxS 橡皮筋显示后双指松手，收 scale 回界绕
+  // 捏合中心重锚（maplibre _clampCenterByZoom 同题）——捏合中心下的地图点全程锁定不漂。
+  // 场景不触边（mx=500/my=175 平面单位、锚定目标全在 bounds 内），锚定断言精确到 1e-9
+  {
+    const r = rig();
+    r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
+    // 双指起手：中心即视口中心，指距 100；一把撑到 350 → 显示 s 约 4.33 越过 maxS=4
+    r.g.touchstart(ev(T, [mkF(137.5, 333.5, 0), mkF(237.5, 333.5, 0)]));
+    r.g.touchmove(ev(T + 16, [mkF(12.5, 333.5, 0), mkF(362.5, 333.5, 0)]));
+    const rubber = r.g.view();
+    ok("end-pinch 橡皮筋显示超 maxS", rubber.s > logic.SCALE_MAX, JSON.stringify(rubber));
+    const planeC = (187.5 - rubber.tx) / rubber.s; // 捏合中心下被锁定的地图点
+    r.g.touchend(ev(T + 32, [], [mkF(12.5, 333.5, 0), mkF(362.5, 333.5, 0)]));
+    pump(1); // 收界动画首帧：锚定插值（tx/s 同因子线性插值恒保锁）当帧即成立
+    const v1 = r.g.view();
+    ok("end-pinch 动画首帧捏合中心不漂", near((187.5 - v1.tx) / v1.s, planeC, 1e-9), JSON.stringify(v1));
+    pump(30);
+    const v = r.g.view();
+    ok("end-pinch 收界回 maxS 走相位", v.s === logic.SCALE_MAX && r.phases.includes("end-pinch"), JSON.stringify(v));
+    ok("end-pinch 收界后捏合中心不漂", near((187.5 - v.tx) / v.s, planeC, 1e-9), JSON.stringify(v));
+    const b = logic.bounds(v.s, D);
+    ok("end-pinch 收界后视野合法",
+      v.tx >= b.x[0] && v.tx <= b.x[1] && v.ty >= b.y[0] && v.ty <= b.y[1], JSON.stringify(v));
+  }
+
+  // 同修 touchcancel：捏合橡皮筋中途取消，硬钳收界（无动画）且绕捏合中心重锚
+  {
+    const r = rig();
+    r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
+    r.g.touchstart(ev(T, [mkF(137.5, 333.5, 0), mkF(237.5, 333.5, 0)]));
+    r.g.touchmove(ev(T + 16, [mkF(12.5, 333.5, 0), mkF(362.5, 333.5, 0)]));
+    const rubber = r.g.view();
+    const planeC = (187.5 - rubber.tx) / rubber.s;
+    r.g.touchcancel(ev(T + 20, [], [mkF(12.5, 333.5, 0), mkF(362.5, 333.5, 0)]));
+    const v = r.g.view();
+    ok("cancel 捏合收界回 maxS 不走动画", v.s === logic.SCALE_MAX && r.phases.length === 0, JSON.stringify(v));
+    ok("cancel 捏合收界捏合中心不漂", near((187.5 - v.tx) / v.s, planeC, 1e-9), JSON.stringify(v));
+  }
+
+  // 界内收尾恒等：捏合未越界松手，end-pinch 目标=当前渲染值（rawX/rawY），逐位不变
+  {
+    const r = rig();
+    r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
+    r.g.touchstart(ev(T, [mkF(137.5, 333.5, 0), mkF(237.5, 333.5, 0)]));
+    r.g.touchmove(ev(T + 16, [mkF(87.5, 333.5, 0), mkF(287.5, 333.5, 0)])); // 指距 100→200，s=s0*2
+    const before = r.g.view();
+    ok("界内捏合放大一档", near(before.s, v0.s0 * 2, 1e-9) && before.s < logic.SCALE_MAX, JSON.stringify(before));
+    r.g.touchend(ev(T + 32, [], [mkF(87.5, 333.5, 0), mkF(287.5, 333.5, 0)]));
+    pump(30);
+    const v = r.g.view();
+    ok("界内松手逐位不变",
+      v.tx === before.tx && v.ty === before.ty && v.s === before.s && r.phases.length === 0, JSON.stringify(v));
+  }
 
   // 动画中断：dbl 收敛中途起手 → 帧取消冻结；随后 home 从冻结态收敛回初值
   {

@@ -276,10 +276,14 @@ function createGesture(opts) {
         startAnim(logic.clamp(z.tx, b.x[0], b.x[1]), logic.clamp(z.ty, b.y[0], b.y[1]), t2, "end-tap2");
         return;
       }
-      // 捏合收尾：scale 收回界内 + 位移回合法区（rubberClamp 的显示值松手即回）
-      st.s = logic.clamp(st.s, st.minS, st.maxS);
-      const b = logic.bounds(st.s, st.d);
-      startAnim(logic.clamp(st.rawX, b.x[0], b.x[1]), logic.clamp(st.rawY, b.y[0], b.y[1]), st.s, "end-pinch");
+      // 捏合收尾：scale 收回界内 + 位移回合法区（rubberClamp 的显示值松手即回）。
+      // 收界绕捏合中心重锚（maplibre _clampCenterByZoom 同题，收界不漂锚）：mx 是
+      // 整段捏合被锁在中心下的地图点，pinchAnchor 续锁即可；界内 ns===st.s 恒等逐位不变
+      const ns = logic.clamp(st.s, st.minS, st.maxS);
+      const z = ns === st.s ? { tx: st.rawX, ty: st.rawY }
+        : logic.pinchAnchor(st.mx, st.my, st.pcx, st.pcy, ns);
+      const b = logic.bounds(ns, st.d);
+      startAnim(logic.clamp(z.tx, b.x[0], b.x[1]), logic.clamp(z.ty, b.y[0], b.y[1]), ns, "end-pinch");
       return;
     }
     endSingle(e.changedTouches[0], ts);
@@ -336,15 +340,24 @@ function createGesture(opts) {
   // 触摸取消即收：无惯性无回弹动画，直接钳回合法区（旧 WXS 同款）
   function touchcancel() {
     clearTimer();
+    const wasPinch = st.pinch;
     st.pinch = false;
     st.dz = null;
     st.samples = [];
     if (st.d) {
-      // dz 松手同洞：取消时 rubberClamp 停在界外的 scale 直接硬钳收界（无动画，旧 WXS 即收同款）
-      st.s = logic.clamp(st.s, st.minS, st.maxS);
-      const b = logic.bounds(st.s, st.d);
-      st.tx = logic.clamp(st.rawX, b.x[0], b.x[1]);
-      st.ty = logic.clamp(st.rawY, b.y[0], b.y[1]);
+      // dz 松手同洞：取消时 rubberClamp 停在界外的 scale 直接硬钳收界（无动画，旧
+      // WXS 即收同款）。收界重锚防跳（end-pinch 同修）：捏合绕捏合中心（pinchAnchor
+      // 续锁），dz/单指绕视口中心（settle 同款）；界内恒等，逐位不变
+      const s0 = st.s;
+      const ns = logic.clamp(s0, st.minS, st.maxS);
+      let z;
+      if (ns === s0) z = { tx: st.rawX, ty: st.rawY };
+      else if (wasPinch) z = logic.pinchAnchor(st.mx, st.my, st.pcx, st.pcy, ns);
+      else z = logic.anchorZoom(st.tx, st.ty, ns / s0, st.d.areaW / 2, st.d.areaH / 2);
+      st.s = ns;
+      const b = logic.bounds(ns, st.d);
+      st.tx = logic.clamp(z.tx, b.x[0], b.x[1]);
+      st.ty = logic.clamp(z.ty, b.y[0], b.y[1]);
       render();
     }
   }
