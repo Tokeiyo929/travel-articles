@@ -4,6 +4,7 @@ const DB = require("../../data/articles.js");
 const logic = require("./map-logic.js");
 const draw = require("./map-draw.js");
 const { createGesture } = require("./map-gesture.js");
+const { createFrameLoop } = require("./map-frame.js");
 
 Page({
   data: {
@@ -48,15 +49,21 @@ Page({
         const ctx = node.getContext("2d");
         ctx.scale(this._dpr, this._dpr); // 之后全按逻辑像素绘制，drawFrame 无需感知 dpr
         this._ctx = ctx;
-        // 手势状态机：render 帧驱动重绘，onTap 做 tap slop 通过后的标记命中。
-        // canvas 节点自带 rAF（与屏幕刷新同频）则注入，缺省 setInterval 兜底
+        // 单帧驱动器（maplibre frame_manager）：手势帧回调与波纹节流重绘合流，
+        // 同屏帧最多一次全帧重绘——手势帧占用时波纹让位，见 map-frame.js 头注。
+        // canvas 节点自带 rAF（与屏幕刷新同频）才建，缺省退回 setInterval 兜底
         const opts = {
           render: () => this.renderMap(),
           onTap: (x, y) => this.onMapTap(x, y)
         };
         if (node.requestAnimationFrame) {
-          opts.requestFrame = (cb) => node.requestAnimationFrame(cb);
-          opts.cancelFrame = (id) => node.cancelAnimationFrame(id);
+          this._frameLoop = createFrameLoop(
+            (cb) => node.requestAnimationFrame(cb),
+            (id) => node.cancelAnimationFrame(id),
+            () => this.renderMap()
+          );
+          opts.requestFrame = (cb) => this._frameLoop.schedule(cb);
+          opts.cancelFrame = (id) => this._frameLoop.cancel(id);
         }
         this._gesture = createGesture(opts);
         // 初始视图：cover 铺满 + 对准足迹中心（公式全在 map-logic.js），注入即首帧重绘
@@ -81,32 +88,22 @@ Page({
     draw.drawFrame(this._ctx, this._areaW, this._areaH,
       { tx: v.tx, ty: v.ty, s: v.s }, this._visited, { time: Date.now() });
   },
-  // ---- dot 波纹循环（旧 .pulse DOM 动画的 canvas 还原）----
-  // 页面可见期间常驻重绘喂墙钟。rAF 起搏、约 24fps 节流重绘（2.4s 周期 57 步，
-  // 相位步进约 1.6% 无可见阶跃）——全帧重绘成本与手势 fling 同包络，节流把闲置
-  // 功耗压回旧 CSS 合成动画量级。onLoad 后 onShow 先于 onReady：canvas 未就绪
-  // 时 startPulse 空转，onReady 尾部再起；进 trip 页 onHide 即停不空转
+  // ---- 帧循环（dot 波纹节流重绘 + 手势/动画帧回调合流，map-frame.js 驱动）----
+  // 页面可见期间常驻 rAF 循环：空闲时波纹约 24fps 节流重绘（2.4s 周期 57 步，
+  // 相位步进约 1.6% 无可见阶跃）；手势/动画帧回调经由 schedule 进同一循环，
+  // 占用的帧波纹让位——同屏帧最多一次全帧重绘（旧实现两路各画一次翻倍）。
+  // onLoad 后 onShow 先于 onReady：canvas 未就绪时 startPulse 空转，onReady
+  // 尾部再起；进 trip 页 onHide 即停不空转（挂起帧队列保留，回显继续跑）。
+  // 极老基础库无 canvas rAF：退回旧 setInterval 波纹 + 手势缺省调度（不合流）
   startPulse() {
+    if (this._frameLoop) { this._frameLoop.start(); return; }
     if (this._pulseId != null || !this._canvasNode) return;
-    const node = this._canvasNode;
-    if (node.requestAnimationFrame) {
-      let last = 0;
-      const tick = (t) => {
-        if (t - last >= 41) { last = t; this.renderMap(); } // ~24fps 节流
-        this._pulseId = node.requestAnimationFrame(tick);
-      };
-      this._pulseId = node.requestAnimationFrame(tick);
-    } else {
-      this._pulseId = setInterval(() => this.renderMap(), 41); // 缺省兜底：约 24fps
-    }
+    this._pulseId = setInterval(() => this.renderMap(), 41); // 兜底：约 24fps
   },
   stopPulse() {
+    if (this._frameLoop) { this._frameLoop.stop(); return; }
     if (this._pulseId == null) return;
-    if (this._canvasNode && this._canvasNode.cancelAnimationFrame) {
-      this._canvasNode.cancelAnimationFrame(this._pulseId);
-    } else {
-      clearInterval(this._pulseId);
-    }
+    clearInterval(this._pulseId);
     this._pulseId = null;
   },
   onShow() { this.startPulse(); },

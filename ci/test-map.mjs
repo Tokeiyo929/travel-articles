@@ -9,6 +9,7 @@
 //   5 build.js 常量与 map-logic 真源一致性（MAP_W/MAP_H/LAT_TOP/LAT_BOTTOM）
 //   6 旧管线退役清扫（wxs/瓦片/SVG 资产/旧 ci 脚本零残留）
 //   7 页面接线静态断言（wxml catch 绑定/js require 与手势转发）
+//   8 单帧驱动器合流（map-frame 假 rAF 沙盒：波纹节流/帧回调合流让位/cancel/stop 续跑）
 // 手感调参只动 map-logic.js 顶部常数，门禁断的是行为不是常数（常数变化不需改门禁）
 import fs from "node:fs";
 import path from "node:path";
@@ -40,7 +41,7 @@ sec("0 加载与 wx 清扫");
   ok("四模块 require 成功（无顶层 wx 依赖）",
     !!logic && typeof createGesture === "function" && typeof draw.drawFrame === "function"
       && Array.isArray(GEO.world) && Array.isArray(GEO.routes));
-  for (const f of ["map-logic.js", "map-gesture.js", "map-draw.js"].map((n) => path.join(IDX, n))
+  for (const f of ["map-logic.js", "map-gesture.js", "map-draw.js", "map-frame.js"].map((n) => path.join(IDX, n))
       .concat([path.join(MP, "data", "map-geo.js")])) {
     ok(`${path.relative(MP, f)} 源码无 wx.* 调用`, !/\bwx\.[a-zA-Z_$]/.test(readSrc(f)));
   }
@@ -882,6 +883,121 @@ sec("7 页面接线");
     && /const opts = \{[\s\S]*?render:[\s\S]*?onTap:/.test(js));
   ok("js onReady 经 createSelectorQuery 取 canvas node",
     js.includes('createSelectorQuery()') && js.includes('node.getContext("2d")'));
+}
+
+// ---- 8 单帧驱动器合流（map-frame，maplibre frame_manager 同思想）-------------
+sec("8 单帧驱动器合流");
+{
+  const { createFrameLoop, PULSE_STEP } = require(path.join(IDX, "map-frame.js"));
+  ok("PULSE_STEP 波纹节流 41ms（~24fps）", PULSE_STEP === 41);
+
+  // 假 rAF：一帧队列 pump() 逐帧以递增时间戳派发；requests 计数供 start 幂等断言
+  function fakeRAF() {
+    let t = 0, seq = 0, requests = 0;
+    const q = [];
+    return {
+      request(cb) { requests++; const id = ++seq; q.push({ id: id, cb: cb }); return id; },
+      cancel(id) { const i = q.findIndex((x) => x.id === id); if (i >= 0) q.splice(i, 1); },
+      pump() { t += 16.7; const cur = q.splice(0); for (let i = 0; i < cur.length; i++) cur[i].cb(t); },
+      pending: () => q.length,
+      requests: () => requests
+    };
+  }
+
+  // 空闲波纹节流：last 只在真实渲染推进，41ms 边界外不重绘
+  {
+    const r = fakeRAF();
+    let renders = 0;
+    const loop = createFrameLoop(r.request, r.cancel, () => renders++);
+    loop.start();
+    r.pump(); // t≈16.7 < 41
+    r.pump(); // t≈33.4 < 41
+    ok("首两帧 t<PULSE_STEP 空闲不渲染", renders === 0);
+    r.pump(); // t≈50.1 ≥ 41 → 渲染，last=50.1
+    ok("41ms 边界到达才渲染", renders === 1);
+    r.pump(); r.pump(); // t≈66.8 / 83.5，距 last < 41
+    r.pump(); // t≈100.2 距 last 50.1 ≥ 41 → 渲染
+    ok("节流节奏 ~24fps（不逐帧重绘）", renders === 2);
+    loop.stop();
+  }
+
+  // 手势帧合流：帧回调占用的帧波纹让位且 last 不推进——手势一停下一帧即恢复
+  {
+    const r = fakeRAF();
+    let renders = 0;
+    const fired = [];
+    const loop = createFrameLoop(r.request, r.cancel, () => renders++);
+    loop.start();
+    loop.schedule(() => fired.push("a")); // 手势 invalidate 连登记三个帧回调
+    loop.schedule(() => fired.push("b"));
+    loop.schedule(() => fired.push("c"));
+    r.pump(); // 同帧积压下一帧一次清空
+    ok("同帧三回调依序各执行一次", fired.join("") === "abc");
+    loop.schedule(() => {}); r.pump(); // t≈33.4
+    loop.schedule(() => {}); r.pump(); // t≈50.1 ≥ 41 但有回调 → 让位
+    ok("回调占用的帧波纹让位", renders === 0);
+    r.pump(); // t≈66.8 无回调：last 仍 0 → 立即渲染
+    ok("手势停后下一帧即恢复波纹（不欠账）", renders === 1);
+    loop.stop();
+  }
+
+  // cancel：撤未执行的帧回调；已执行的 id 为 no-op 不抛
+  {
+    const r = fakeRAF();
+    const fired = [];
+    const loop = createFrameLoop(r.request, r.cancel, () => {});
+    loop.start();
+    const id1 = loop.schedule(() => fired.push("a"));
+    const id2 = loop.schedule(() => fired.push("b"));
+    loop.cancel(id1);
+    r.pump();
+    ok("cancel 撤帧回调不执行", fired.join("") === "b");
+    loop.cancel(id1); // 已执行
+    r.pump();
+    ok("已执行 id cancel 为 no-op", fired.join("") === "b");
+    loop.stop();
+  }
+
+  // stop 保留挂起帧队列：重新 start 后挂起帧继续跑（onHide→onShow 动画帧续跑，
+  // 墙钟进度自会快进）；stop 撤走的是循环 tick 本身
+  {
+    const r = fakeRAF();
+    let fired = 0;
+    const loop = createFrameLoop(r.request, r.cancel, () => {});
+    loop.start();
+    loop.schedule(() => fired++);
+    loop.stop();
+    ok("stop 撤走循环 tick（rAF 队列清空）", r.pending() === 0);
+    loop.start();
+    r.pump();
+    ok("重启后挂起帧续跑", fired === 1);
+    loop.stop();
+  }
+
+  // start 幂等：running 中重复 start 不叠 tick（防僵尸帧循环）
+  {
+    const r = fakeRAF();
+    const loop = createFrameLoop(r.request, r.cancel, () => {});
+    loop.start();
+    loop.start();
+    ok("重复 start 不叠 tick", r.requests() === 1);
+    loop.stop();
+  }
+
+  // 索引接线静态断言：rAF 存在才建 frameLoop 并把手势调度注入同一循环；
+  // startPulse/stopPulse 收敛到 frameLoop；renderMap 全帧唯一入口不破
+  {
+    const js = readSrc(path.join(IDX, "index.js"));
+    ok("js require 四模块含 map-frame", js.includes('require("./map-frame.js")'));
+    ok("js rAF 存在才建 frameLoop 并注入手势调度",
+      /if \(node\.requestAnimationFrame\) \{[\s\S]*?createFrameLoop\(/.test(js)
+      && /opts\.requestFrame = \(cb\) => this\._frameLoop\.schedule\(cb\)/.test(js)
+      && /opts\.cancelFrame = \(id\) => this\._frameLoop\.cancel\(id\)/.test(js));
+    ok("js 波纹循环 startPulse/stopPulse 走 frameLoop",
+      /startPulse\(\) \{[\s\S]*?_frameLoop\.start\(\)/.test(js)
+      && /stopPulse\(\) \{[\s\S]*?_frameLoop\.stop\(\)/.test(js));
+    ok("js renderMap 仍为全帧唯一入口", /draw\.drawFrame\(this\._ctx/.test(js));
+  }
 }
 
 // ---- 总计 -------------------------------------------------------------------
