@@ -1153,26 +1153,34 @@ sec("8 单帧驱动器合流");
 // ---- 9 陆地路径 Path2D 缓存（Leaflet Canvas renderer 路径重放同思想）---------
 sec("9 陆地路径 Path2D 缓存");
 {
-  // 记录式 Path2D 替身：moveTo/lineTo/closePath/rect/addPath 同序记录进 ops
+  // 记录式 Path2D 替身：moveTo/lineTo/quadraticCurveTo/closePath/rect/addPath
+  // 同序记录进 ops（quad 供航线满段路径构建）
   function mockPath() {
     const ops = [];
     return {
       ops: ops,
       moveTo(x, y) { ops.push(["moveTo", x, y]); },
       lineTo(x, y) { ops.push(["lineTo", x, y]); },
+      quadraticCurveTo(qx, qy, ex, ey) { ops.push(["quadraticCurveTo", qx, qy, ex, ey]); },
       closePath() { ops.push(["closePath"]); },
       rect(x, y, w, h) { ops.push(["rect", x, y, w, h]); },
       addPath(q) { ops.push(["addPath", q]); }
     };
   }
   // 与第 3 节 mockCtx 同式的录制 ctx，另加 getImageData 探针返回（px=采样像素，
-  // 缺省暗像素=探测通过；传白像素=探测拒绝）
+  // 缺省暗像素=探测通过；传白像素=探测拒绝；传函数=按采样序号出像素，供逐采样
+  // 拒绝场景——前两次暗、第三次白即「stroke 变换采样不过」）
   function recCtx(px) {
     const calls = [];
+    let si = 0;
     const ctx = new Proxy({}, {
       get(_t, m) {
         if (m === "getImageData") {
-          return (...a) => { calls.push([m, ...a]); return { data: px || [1, 2, 3, 255] }; };
+          return (...a) => {
+            calls.push([m, ...a]);
+            const data = typeof px === "function" ? px(si++, a) : px;
+            return { data: data || [1, 2, 3, 255] };
+          };
         }
         return (...a) => { calls.push([m, ...a]); };
       },
@@ -1230,9 +1238,9 @@ sec("9 陆地路径 Path2D 缓存");
     const cv = { createPath2D: () => mockPath() };
     const { ctx, calls } = recCtx();
     draw.drawFrame(ctx, 375, 667, ST, [], { canvas: cv });
-    ok("探测画点先于本帧清屏且恰两次采样",
+    ok("探测画点先于本帧清屏且恰三次采样",
       first(calls, "getImageData") >= 0 && first(calls, "getImageData") < first(calls, "clearRect")
-      && count(calls, "getImageData") === 2);
+      && count(calls, "getImageData") === 3);
     ok("陆地区域零 lineTo/moveTo/closePath 直绘（重放替代）",
       landRegion(calls).length === 0);
     ok("帧级合并路径 fill/stroke 在用（恰一个陆地域 merged）",
@@ -1260,11 +1268,11 @@ sec("9 陆地路径 Path2D 缓存");
     const lastGid = calls.map((c) => c[0]).lastIndexOf("getImageData");
     const after = calls.slice(lastGid + 1);
     ok("像素不暗探测拒绝后退旧直绘（采样后 fill 全无参）",
-      count(calls, "getImageData") === 2 && count(calls, "lineTo") > 0
+      count(calls, "getImageData") === 3 && count(calls, "lineTo") > 0
       && after.filter((c) => c[0] === "fill").every((c) => c.length === 1)
       && after.every((c) => !(c[0] === "stroke" && c.length === 2)));
     draw.drawFrame(ctx, 375, 667, ST, [], { canvas: cv });
-    ok("拒绝记忆不再重探", count(calls, "getImageData") === 2);
+    ok("拒绝记忆不再重探", count(calls, "getImageData") === 3);
   }
 
   // 无 createPath2D 且无全局 Path2D → 零探测零画点直退旧路（临时屏蔽全局 Path2D，
@@ -1293,7 +1301,7 @@ sec("9 陆地路径 Path2D 缓存");
     const p1 = ms[0];
     const p2 = ms[1];
     ok("第二帧不重探且只新建帧级合并路径",
-      count(calls, "getImageData") === 2 && made - n1 === 1);
+      count(calls, "getImageData") === 3 && made - n1 === 1);
     const refs1 = new Set(p1.ops.filter((o) => o[0] === "addPath").map((o) => o[1]));
     const refs2 = new Set(p2.ops.filter((o) => o[0] === "addPath").map((o) => o[1]));
     ok("每国 Path2D 跨帧同源（构建一次重放复用）",
@@ -1310,7 +1318,7 @@ sec("9 陆地路径 Path2D 缓存");
     const cache = { canvas: cvCache, ctx: cacheR.ctx, key: null };
     draw.drawFrame(mainR.ctx, 375, 667, ST, [], { canvas: cvMain, staticCache: cache });
     ok("首帧键未命中：探测在缓存位图先于清屏、主画布零陆地",
-      count(cacheR.calls, "getImageData") === 2
+      count(cacheR.calls, "getImageData") === 3
       && first(cacheR.calls, "getImageData") < first(cacheR.calls, "clearRect")
       && count(mainR.calls, "getImageData") === 0
       && count(mainR.calls, "lineTo") === 0
@@ -1318,11 +1326,11 @@ sec("9 陆地路径 Path2D 缓存");
     draw.drawFrame(mainR.ctx, 375, 667, ST, [], { canvas: cvMain, staticCache: cache });
     ok("键命中纯 blit：缓存不重绘、主画布再 blit、不重探",
       count(cacheR.calls, "clearRect") === 1 && count(mainR.calls, "drawImage") === 2
-      && count(cacheR.calls, "getImageData") === 2 && count(mainR.calls, "getImageData") === 0);
+      && count(cacheR.calls, "getImageData") === 3 && count(mainR.calls, "getImageData") === 0);
     draw.drawFrame(mainR.ctx, 375, 667, ST2, [], { canvas: cvMain, staticCache: cache });
     ok("键变重绘走重放不重探",
       count(cacheR.calls, "clearRect") === 2
-      && count(cacheR.calls, "getImageData") === 2
+      && count(cacheR.calls, "getImageData") === 3
       && landMergeds(cacheR.calls).length === 2);
   }
 
@@ -1331,6 +1339,172 @@ sec("9 陆地路径 Path2D 缓存");
     const js = readSrc(path.join(IDX, "index.js"));
     ok("js renderMap 传宿主画布（陆地 Path2D 探测/构建的 canvas）",
       /canvas: this\._canvasNode/.test(js));
+  }
+}
+
+// ---- 10 航线满段 Path2D 重放 ------------------------------------------------
+sec("10 航线满段 Path2D 重放");
+{
+  function mockPath() {
+    const ops = [];
+    return {
+      ops: ops,
+      moveTo(x, y) { ops.push(["moveTo", x, y]); },
+      lineTo(x, y) { ops.push(["lineTo", x, y]); },
+      quadraticCurveTo(qx, qy, ex, ey) { ops.push(["quadraticCurveTo", qx, qy, ex, ey]); },
+      closePath() { ops.push(["closePath"]); },
+      rect(x, y, w, h) { ops.push(["rect", x, y, w, h]); },
+      addPath(q) { ops.push(["addPath", q]); }
+    };
+  }
+  function recCtx(px) {
+    const calls = [];
+    let si = 0;
+    const ctx = new Proxy({}, {
+      get(_t, m) {
+        if (m === "getImageData") {
+          return (...a) => {
+            calls.push([m, ...a]);
+            const data = typeof px === "function" ? px(si++, a) : px;
+            return { data: data || [1, 2, 3, 255] };
+          };
+        }
+        return (...a) => { calls.push([m, ...a]); };
+      },
+      set(_t, k, v) { calls.push([":" + String(k), v]); return true; }
+    });
+    return { ctx, calls };
+  }
+  const count = (calls, name) => calls.filter((c) => c[0] === name).length;
+  const geo = draw.geo();
+  // 航线区域：首个 [7,5] setLineDash（drawRoutes 入口，经纬网是 [3,4]）到其后第一个
+  // restore（drawRoutes 自己的收尾；端点圆只有 setLineDash 无 save，区域内无第二个）
+  function routeRegion(calls) {
+    const from = calls.findIndex((c) => c[0] === "setLineDash" && c[1] && c[1][0] === 7);
+    let to = calls.length;
+    for (let i = from + 1; i < calls.length; i++) {
+      if (calls[i][0] === "restore") { to = i; break; }
+    }
+    return calls.slice(from + 1, to);
+  }
+  // 满段重放 stroke：带路径对象参数的 stroke（端点 stroke 无参、陆地 merged 在区外）
+  const routeStrokes = (calls) => routeRegion(calls)
+    .filter((c) => c[0] === "stroke" && c.length === 2 && c[1] && c[1].ops);
+  // 旧直绘逐段路径序：区域里每个 quad 及其紧前的 moveTo（每满段恰一对相邻；
+  // 生长段无相邻对不受影响——本节基线帧全满段）
+  const legacyPairs = (calls) => {
+    const reg = routeRegion(calls);
+    const out = [];
+    for (let i = 1; i < reg.length; i++) {
+      if (reg[i][0] === "quadraticCurveTo" && reg[i - 1][0] === "moveTo") {
+        out.push([reg[i - 1], reg[i]]);
+      }
+    }
+    return out;
+  };
+  // 样式/端点序投影：区域里 ":strokeStyle"/":fillStyle" 赋值与 arc 调用的序列
+  //（重放只改段的路径 op，不动样式与端点插位）
+  const styleSeq = (calls) => routeRegion(calls)
+    .filter((c) => c[0] === ":strokeStyle" || c[0] === ":fillStyle" || c[0] === "arc")
+    .map((c) => (c[0].charAt(0) === ":" ? [c[0], c[1]] : [c[0]]));
+
+  const ST = { tx: -479.5, ty: 0, s: 1.334 };  // 网格/航线全显
+  const ST3 = { tx: -500, ty: -30, s: 1.334 }; // 与 ST 大叠（跨帧同源断言用）
+
+  // 旧直绘基线（无 canvas 帧）：每可见段恰一对相邻 moveTo+quad
+  const baseR = recCtx();
+  draw.drawFrame(baseR.ctx, 375, 667, ST, []);
+  const pairs = legacyPairs(baseR.calls);
+  ok("直绘基线：每可见段恰一对相邻 moveTo+quad",
+    pairs.length > 0 && pairs.every((p) => p[0][0] === "moveTo" && p[1][0] === "quadraticCurveTo"));
+  const V = pairs.length; // 初始视图可见段数
+
+  // 探测成功 → 满段重放：区域零 quad 直绘、stroke(路径对象) 数=可见段数、
+  // 重放几何与旧直绘逐位同源（/10 坐标同序）、样式与端点序不变
+  {
+    const cv = { createPath2D: () => mockPath() };
+    const { ctx, calls } = recCtx();
+    draw.drawFrame(ctx, 375, 667, ST, [], { canvas: cv });
+    const rs = routeStrokes(calls);
+    ok("满段零 quad 直绘（stroke(路径对象) 替代）",
+      count(routeRegion(calls), "quadraticCurveTo") === 0 && rs.length === V);
+    ok("重放段几何=旧直绘逐位（moveTo+quadraticCurveTo /10 坐标同序）",
+      JSON.stringify(rs.map((s) => s[1].ops)) === JSON.stringify(pairs));
+    ok("样式/端点序不变（strokeStyle/fillStyle/arc 序列同源）",
+      JSON.stringify(styleSeq(calls)) === JSON.stringify(styleSeq(baseR.calls)));
+  }
+
+  // memo 航线路径只建一次（探测 4 + 世界环数 + 航线段数），第二帧零重探零重建、
+  // 航线路径对象跨帧同源（merged 每帧重建但 rp 只建一次）
+  {
+    let made = 0;
+    const cv = { createPath2D: () => { made++; return mockPath(); } };
+    const { ctx, calls } = recCtx();
+    draw.drawFrame(ctx, 375, 667, ST, [], { canvas: cv });
+    const n1 = made;
+    ok("memo 航线路径构建一次（探测4 + 世界 + 航线 + 帧级merged）",
+      made === 4 + geo.world.length + geo.routes.length + 1);
+    const len1 = calls.length;
+    const rs1 = routeStrokes(calls).map((s) => s[1]);
+    draw.drawFrame(ctx, 375, 667, ST3, [], { canvas: cv });
+    const rs2 = routeStrokes(calls.slice(len1)).map((s) => s[1]);
+    ok("第二帧零重探零重建（航线路径跨帧同源）",
+      made - n1 === 1 && rs2.length > 0 && rs2.some((p) => rs1.indexOf(p) >= 0));
+  }
+
+  // 生长帧分流：一个可见段 p=0.5 仍直绘（qPartial 部分几何逐位）、其余满段走重放、
+  // 生长段端点圆只画起点（arc 2V-1）
+  {
+    // 可见性复算（与 routeBBoxes 同式）：取首个可见段做半程
+    const vp = [(-ST.tx) / ST.s, (-ST.ty) / ST.s, (375 - ST.tx) / ST.s, (667 - ST.ty) / ST.s];
+    const vis = geo.routes.map((r) => {
+      const b = [Math.min(r[0], r[2], r[4]) / 10 - 6, Math.min(r[1], r[3], r[5]) / 10 - 6,
+        Math.max(r[0], r[2], r[4]) / 10 + 6, Math.max(r[1], r[3], r[5]) / 10 + 6];
+      return logic.bboxOverlap(b, vp);
+    });
+    const gi = vis.indexOf(true);
+    const prog = geo.routes.map(() => 1);
+    prog[gi] = 0.5;
+    // qPartial 期望值（与 map-draw 同式逐位算出）
+    const r = geo.routes[gi];
+    const x1 = r[0] / 10, y1 = r[1] / 10, cx = r[2] / 10, cy = r[3] / 10;
+    const x2 = r[4] / 10, y2 = r[5] / 10;
+    const t = 0.5, u = 1 - t;
+    const qx = x1 + (cx - x1) * t, qy = y1 + (cy - y1) * t;
+    const ex = u * u * x1 + 2 * u * t * cx + t * t * x2;
+    const ey = u * u * y1 + 2 * u * t * cy + t * t * y2;
+    const cv = { createPath2D: () => mockPath() };
+    const { ctx, calls } = recCtx();
+    draw.drawFrame(ctx, 375, 667, ST, [], { canvas: cv, progress: prog });
+    const qs = routeRegion(calls).filter((c) => c[0] === "quadraticCurveTo");
+    ok("生长帧：仅生长段直绘 quad，其余满段走重放",
+      qs.length === 1 && routeStrokes(calls).length === V - 1);
+    ok("生长段 qPartial 几何逐位（de Casteljau 截断坐标同式）",
+      JSON.stringify(qs[0].slice(1)) === JSON.stringify([qx, qy, ex, ey]));
+    ok("生长段只画起点端点（区域 arc 2V-1）",
+      count(routeRegion(calls), "arc") === 2 * V - 1);
+  }
+
+  // 探测拒绝（第三采样=stroke 变换采样不暗）→ 陆地与航线重放一并永退旧直绘
+  {
+    const cv = { createPath2D: () => mockPath() };
+    const { ctx, calls } = recCtx((i) => (i === 2 ? [255, 255, 255, 255] : [1, 2, 3, 255]));
+    draw.drawFrame(ctx, 375, 667, ST, [], { canvas: cv });
+    ok("stroke 变换采样拒绝退旧直绘（恰三次采样、区域 quad=可见段数）",
+      count(calls, "getImageData") === 3
+      && count(routeRegion(calls), "quadraticCurveTo") === V);
+  }
+
+  // 无工厂（无 createPath2D 且无全局 Path2D）→ 零探测直退旧直绘
+  {
+    const saved = globalThis.Path2D;
+    globalThis.Path2D = undefined;
+    const { ctx, calls } = recCtx();
+    draw.drawFrame(ctx, 375, 667, ST, [], { canvas: {} });
+    if (saved === undefined) delete globalThis.Path2D; else globalThis.Path2D = saved;
+    ok("无工厂零探测直退旧直绘（区域 quad=可见段数）",
+      count(calls, "getImageData") === 0
+      && count(routeRegion(calls), "quadraticCurveTo") === V);
   }
 }
 // ---- 总计 -------------------------------------------------------------------
