@@ -297,10 +297,15 @@ function createGesture(opts) {
     if (!logic.flingStart(v) || !startFling(v)) settle();
   }
 
-  // 松手回弹：橡皮筋显示值回合法区（raw 是回滚基准）
+  // 松手回弹：橡皮筋显示值回合法区（raw 是回滚基准）。TapDragZoom 松手的唯一出口
+  // 也是这里——rubberClamp 停在界外的 scale 一并收界（end-pinch 同款），绕视口中心
+  // 锚定缩回；界内时 ns===st.s，行为逐位不变
   function settle() {
-    const b = logic.bounds(st.s, st.d);
-    startAnim(logic.clamp(st.rawX, b.x[0], b.x[1]), logic.clamp(st.rawY, b.y[0], b.y[1]), st.s, "settle");
+    const ns = logic.clamp(st.s, st.minS, st.maxS);
+    const z = ns === st.s ? { tx: st.tx, ty: st.ty }
+      : logic.anchorZoom(st.tx, st.ty, ns / st.s, st.d.areaW / 2, st.d.areaH / 2);
+    const b = logic.bounds(ns, st.d);
+    startAnim(logic.clamp(z.tx, b.x[0], b.x[1]), logic.clamp(z.ty, b.y[0], b.y[1]), ns, "settle");
   }
 
   // 回初始视野（页面「回到足迹」按钮）：收敛动画帧驱动回 configure 注入的初值，
@@ -317,6 +322,8 @@ function createGesture(opts) {
     st.dz = null;
     st.samples = [];
     if (st.d) {
+      // dz 松手同洞：取消时 rubberClamp 停在界外的 scale 直接硬钳收界（无动画，旧 WXS 即收同款）
+      st.s = logic.clamp(st.s, st.minS, st.maxS);
       const b = logic.bounds(st.s, st.d);
       st.tx = logic.clamp(st.rawX, b.x[0], b.x[1]);
       st.ty = logic.clamp(st.rawY, b.y[0], b.y[1]);

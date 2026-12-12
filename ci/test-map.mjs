@@ -431,6 +431,41 @@ sec("2 map-gesture 沙盒手势");
       JSON.stringify(r.g.view()));
   }
 
+  // dz 松手收界：橡皮筋停在 maxS 界外（拖出 2.5 档），松手 settle 一并收回 SCALE_MAX
+  //——TapDragZoom 松手唯一出口是 settle，旧实现只钳 tx/ty 漏收 scale，卡界外坏锁
+  {
+    const r = rig();
+    r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
+    r.g.touchstart(ev(T, [mkF(187.5, 333.5, 0)]));
+    r.g.touchend(ev(T, [mkF(187.5, 333.5, 0)], [mkF(187.5, 333.5, 0)]));
+    r.g.touchstart(ev(T + 100, [mkF(187.5, 333.5, 0)])); // 窗内同点位 → dz 待命
+    r.g.touchmove(ev(T + 120, [mkF(187.5, 653.5, 0)])); // dy=320 → k=2^2.5 → 显示 s 超上限
+    const rubber = r.g.view();
+    ok("dz 橡皮筋显示超 maxS", rubber.s > logic.SCALE_MAX, JSON.stringify(rubber));
+    r.g.touchend(ev(T + 120, [mkF(187.5, 653.5, 0)], [mkF(187.5, 653.5, 0)]));
+    pump(20); // 无测速样本 → settle 收界
+    const v = r.g.view();
+    ok("dz 松手收界回 maxS", v.s === logic.SCALE_MAX, JSON.stringify(v));
+    ok("dz 松手收界走 settle 相位", r.phases.includes("settle"));
+    const b = logic.bounds(v.s, D);
+    ok("dz 松手收界后视野合法",
+      v.tx >= b.x[0] && v.tx <= b.x[1] && v.ty >= b.y[0] && v.ty <= b.y[1], JSON.stringify(v));
+  }
+
+  // 同洞 touchcancel：dz 橡皮筋中途取消也硬钳收界（无动画，即收语义）
+  {
+    const r = rig();
+    r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
+    r.g.touchstart(ev(T, [mkF(187.5, 333.5, 0)]));
+    r.g.touchend(ev(T, [mkF(187.5, 333.5, 0)], [mkF(187.5, 333.5, 0)]));
+    r.g.touchstart(ev(T + 100, [mkF(187.5, 333.5, 0)]));
+    r.g.touchmove(ev(T + 120, [mkF(187.5, 653.5, 0)]));
+    r.g.touchcancel(ev(T + 130, [mkF(187.5, 653.5, 0)], [mkF(187.5, 653.5, 0)]));
+    const v = r.g.view();
+    ok("touchcancel 收界回 maxS", v.s === logic.SCALE_MAX, JSON.stringify(v));
+    ok("touchcancel 不走动画", r.phases.length === 0, JSON.stringify(r.phases));
+  }
+
   // 动画中断：dbl 收敛中途起手 → 帧取消冻结；随后 home 从冻结态收敛回初值
   {
     const r = rig();
