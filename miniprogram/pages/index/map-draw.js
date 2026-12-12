@@ -211,6 +211,109 @@ function landPaths(canvas, ctx) {
   return v;
 }
 
+// 标记层逐元素路径 Path2D（landPaths 同思想落到标记层，逐元素原位重放不跨标记提
+// 层——pulse→dot→label 的每标记序与标记间序全保留，位级等价不受 z 序影响）：dot
+// 两圆（外环纸色半径 DOT_R+DOT_RING、内芯半径 DOT_R）与标签圆角框（roundRect 同款
+// moveTo+4×arcTo+closePath）都是屏幕坐标几何——只随 (st,W,H) 经 planeToScreen 变，
+// 不随 selectedName 变（定边 labelFlip 输入只有 sx/side/boxW/W/gap，选中只改描边色
+// 与绘制序），故按视图三元组+markers 数组引用建一次，键命中帧（空闲波纹循环）零
+// 坐标重放。gain：每帧 2V 个 arc 桥调组 + V×5 个 arcTo 桥调组降为 2V+V 组零坐标
+// fill；波纹相位环照旧直绘（几何随相位逐帧变不可缓存），文本 fillText 本就零路径
+// 桥调照旧直绘
+// arcTo 兼容不可赌（roundRect 同款原则）：基础库对 Path2D.arcTo 实现面未知——缺失
+// 或静默无操作时 moveTo+closePath 得零面积路径，fill 什么都不画，故探测必须证明
+// fill(path) 的 arcTo 几何真实可达（框内采样着色）与 stroke(path) 真实描线，探测
+// 拒绝或构建异常永退旧直绘；探测画点先于本帧 clearRect 落笔零污染
+const markerPathsMemo = new WeakMap(); // 绘制画布 → { cap, mk, key, markers, dots: Map(m→[ring,core]), boxes: Map(m→box) }；cap=false=永久直绘
+
+// 标记探针：a=rect 证 fill(path)（translate(5,5) 下采 (5,5)），b=roundRect 同款
+// arcTo 圆角框证 arcTo 真实几何——框 (30,30)-(42,38) r=3，identity 下 fill 后框内
+// (36,34) 须暗（arcTo 静默无操作则零面积不着色），stroke lw=2 后采 (36,29)：填充
+// 上界 y=30 之外、描边带 y∈[29,31] 之内，stroke 不能靠 fill 侥幸过采样。三采样点
+// 互不重叠互不借色
+function probeMarkerCanvas(canvas, ctx) {
+  try {
+    const mk = typeof canvas.createPath2D === "function"
+      ? function () { return canvas.createPath2D(); }
+      : (typeof Path2D !== "undefined" ? function () { return new Path2D(); } : null);
+    if (!mk) return null;
+    const a = mk(), b = mk();
+    if (!a || !b || typeof a.rect !== "function" || typeof a.arcTo !== "function") return null;
+    a.rect(0, 0, 1, 1);
+    b.moveTo(30, 30);
+    b.arcTo(42, 30, 42, 38, 3);
+    b.arcTo(42, 38, 30, 38, 3);
+    b.arcTo(30, 38, 30, 30, 3);
+    b.arcTo(30, 30, 42, 30, 3);
+    b.closePath();
+    ctx.save();
+    ctx.fillStyle = "#010203";
+    ctx.translate(5, 5);
+    ctx.fill(a);
+    ctx.restore();
+    ctx.fillStyle = "#010203";
+    ctx.fill(b);
+    ctx.strokeStyle = "#010203";
+    ctx.lineWidth = 2;
+    ctx.stroke(b);
+    const d1 = ctx.getImageData(5, 5, 1, 1).data;
+    const d2 = ctx.getImageData(36, 34, 1, 1).data;
+    const d3 = ctx.getImageData(36, 29, 1, 1).data;
+    const hit = function (d) { return d[0] <= 8 && d[1] <= 8 && d[2] <= 8; };
+    if (!hit(d1) || !hit(d2) || !hit(d3)) return null;
+    return { mk: mk };
+  } catch (e) {
+    return null;
+  }
+}
+
+// 标记路径集：懒探测（零标记帧不需要该能力不花探测成本），按视图三元组+markers
+// 引用记忆。可见标记逐个建 dot 两圆+标签框，坐标与绘制一遍的 planeToScreen/cull/
+// labelFlip 逐位同式复算；被避让挤掉的标记框也建（keep 只决定画不画，框几何稳定
+// 才可跨帧缓存）。构建中途抛错同退 cap=false 永久直绘（landPaths 建环失败同语义）
+function markerPaths(canvas, ctx, st, W, H, markers) {
+  let v = markerPathsMemo.get(canvas);
+  if (v === undefined) {
+    const probe = probeMarkerCanvas(canvas, ctx);
+    v = probe
+      ? { cap: true, mk: probe.mk, key: null, markers: null, dots: new Map(), boxes: new Map() }
+      : { cap: false };
+    markerPathsMemo.set(canvas, v);
+  }
+  if (!v.cap) return null;
+  const key = W + "|" + H + "|" + st.tx + "|" + st.ty + "|" + st.s;
+  if (v.key === key && v.markers === markers) return v;
+  try {
+    const gap = HIT_R + LABEL_GAP;
+    const boxH = NAME_FONT + LABEL_PAD_Y * 2;
+    const dots = new Map(), boxes = new Map();
+    for (let i = 0; i < markers.length; i++) {
+      const m = markers[i];
+      const p = planeToScreen(st, cityPlane(m)[0], cityPlane(m)[1]);
+      const sx = p[0], sy = p[1];
+      if (sx < -CULL_PAD || sx > W + CULL_PAD || sy < -CULL_PAD || sy > H + CULL_PAD) continue;
+      const ring = v.mk(), core = v.mk();
+      ring.arc(sx, sy, DOT_R + DOT_RING, 0, Math.PI * 2);
+      core.arc(sx, sy, DOT_R, 0, Math.PI * 2);
+      dots.set(m, [ring, core]);
+      const met = labelMetrics(ctx, m);
+      const side = logic.labelFlip(sx, m.side, met.boxW, W, gap);
+      const bx = side === "left" ? sx - gap - met.boxW : sx + gap;
+      const b = v.mk();
+      roundRect(b, bx, sy - boxH / 2, met.boxW, boxH, LABEL_RADIUS);
+      boxes.set(m, b);
+    }
+    v.key = key;
+    v.markers = markers;
+    v.dots = dots;
+    v.boxes = boxes;
+    return v;
+  } catch (e) {
+    markerPathsMemo.set(canvas, { cap: false });
+    return null;
+  }
+}
+
 // 国家面：bbox 视锥裁剪后仍单次 fill+stroke。路径重放分支：视口相交国 addPath 进
 // 帧级合并路径（空视口同样 fill/stroke 空路径，调用序列与旧等价）；无路径集走旧
 // beginPath 合并直绘（逐位不变）
@@ -433,7 +536,7 @@ function drawPulse(ctx, sx, sy, p) {
   ctx.globalAlpha = 1;
 }
 
-function drawMarkers(ctx, st, markers, selectedName, W, H, pulse) {
+function drawMarkers(ctx, st, markers, selectedName, W, H, pulse, mp) {
   const gap = HIT_R + LABEL_GAP;
   const boxH = NAME_FONT + LABEL_PAD_Y * 2;
   // 占位一遍：优先级序贪心（labelPick 只对已放置者求交，先到先得）。plan 记录
@@ -478,34 +581,59 @@ function drawMarkers(ctx, st, markers, selectedName, W, H, pulse) {
       const raw = (pulse % PULSE_MS) / PULSE_MS;
       drawPulse(ctx, sx, sy, 1 - (1 - raw) * (1 - raw));
     }
-    // dot：外环纸色 2px（旧 box-shadow spread）+ 内 5px 品牌红
-    ctx.beginPath();
-    ctx.arc(sx, sy, DOT_R + DOT_RING, 0, Math.PI * 2);
-    ctx.fillStyle = ROUTE_ENDPOINT_FILL;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(sx, sy, DOT_R, 0, Math.PI * 2);
-    ctx.fillStyle = "#a4452c";
-    ctx.fill();
+    // dot：外环纸色 2px（旧 box-shadow spread）+ 内 5px 品牌红。路径重放分支：两圆
+    // 各自独立 fill(路径)（不可并成单路径——外环先画内芯盖其上的叠压序即旧直绘序），
+    // 样式集序同源（fillStyle 先于 fill）；无路径集走旧 beginPath+arc
+    if (mp && mp.dots.get(m)) {
+      const dp = mp.dots.get(m);
+      ctx.fillStyle = ROUTE_ENDPOINT_FILL;
+      ctx.fill(dp[0]);
+      ctx.fillStyle = "#a4452c";
+      ctx.fill(dp[1]);
+    } else {
+      ctx.beginPath();
+      ctx.arc(sx, sy, DOT_R + DOT_RING, 0, Math.PI * 2);
+      ctx.fillStyle = ROUTE_ENDPOINT_FILL;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx, sy, DOT_R, 0, Math.PI * 2);
+      ctx.fillStyle = "#a4452c";
+      ctx.fill();
+    }
     const pl = plan.get(m);
-    if (pl && pl.keep) drawLabel(ctx, m, sx, sy, m.name === selectedName, pl.met, pl.side);
+    if (pl && pl.keep) {
+      drawLabel(ctx, m, sx, sy, m.name === selectedName, pl.met, pl.side,
+        mp ? mp.boxes.get(m) : null);
+    }
   }
 }
 
-function drawLabel(ctx, m, sx, sy, selected, met, side) {
+function drawLabel(ctx, m, sx, sy, selected, met, side, bp) {
   const boxW = met.boxW, nameW = met.nameW, countryW = met.countryW;
   const boxH = NAME_FONT + LABEL_PAD_Y * 2;
   // dot 热区半径 22px + 12px 间隙（旧 2.429em 定位同值）
   const bx = side === "left" ? sx - HIT_R - LABEL_GAP - boxW : sx + HIT_R + LABEL_GAP;
   const by = sy - boxH / 2;
-  ctx.beginPath();
-  roundRect(ctx, bx, by, boxW, boxH, LABEL_RADIUS);
-  ctx.fillStyle = "rgba(255, 253, 248, 0.94)";
-  ctx.fill();
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = m.trip ? "#a4452c" : "#e2d9c8";
-  if (selected) ctx.strokeStyle = "#a4452c";
-  ctx.stroke();
+  // 圆角框路径重放（bp=markerPaths 预建的同位 roundRect Path2D）：样式集序同源
+  // （fillStyle 先于 fill、lineWidth/strokeStyle 先于 stroke、选中覆写插位不变）；
+  // 无路径集走旧 beginPath+roundRect 直绘。文本不受影响照旧直绘
+  if (bp) {
+    ctx.fillStyle = "rgba(255, 253, 248, 0.94)";
+    ctx.fill(bp);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = m.trip ? "#a4452c" : "#e2d9c8";
+    if (selected) ctx.strokeStyle = "#a4452c";
+    ctx.stroke(bp);
+  } else {
+    ctx.beginPath();
+    roundRect(ctx, bx, by, boxW, boxH, LABEL_RADIUS);
+    ctx.fillStyle = "rgba(255, 253, 248, 0.94)";
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = m.trip ? "#a4452c" : "#e2d9c8";
+    if (selected) ctx.strokeStyle = "#a4452c";
+    ctx.stroke();
+  }
   ctx.fillStyle = "#2c2620";
   ctx.font = "700 " + NAME_FONT + "px sans-serif";
   ctx.textBaseline = "middle";
@@ -570,8 +698,10 @@ function drawStatic(ctx, W, H, st, o, ps) {
 // （index.js 传主 canvas 节点），键未命中/直绘帧走路径重放（每帧万级 lineTo 桥调
 // 降为 ~200 次零坐标 addPath、21 条满段航线降为 21 次零坐标 stroke、经纬网 17 线
 // 与 2V 个端点圆降为零坐标 stroke/fill/stroke 重放），探测失败退旧直绘；探测
-// 画点在本帧任何绘制之前落笔，随后被本帧 clearRect 覆盖零污染。缓存命中帧不重绘
-// 不探测（首帧必键未命中，探测点必被清）
+// 画点在本帧任何绘制之前落笔，随后被本帧 clearRect 覆盖零污染。缓存命中帧静态层
+// 不重绘不重探（首帧必键未命中，探测点必被清）。标记层 dot 两圆+标签框逐元素
+// 原位重放（markerPaths）：宿主=主画布、懒探测（有标记才探），键命中帧零坐标
+// fill 重放，波纹环与文本照旧直绘
 function drawFrame(ctx, W, H, st, markers, opts) {
   const o = opts || {};
   const c = o.staticCache;
@@ -580,6 +710,12 @@ function drawFrame(ctx, W, H, st, markers, opts) {
   // 探测（一次性，WeakMap 按画布记忆）即画在对应 ctx 上
   const ps = o.canvas
     ? landPaths(useCache ? c.canvas : o.canvas, useCache ? c.ctx : ctx)
+    : null;
+  // 标记层路径集：宿主=主画布（标记永远画在主画布，缓存模式也是 blit 后叠标记），
+  // 探测画点先于本帧 clearRect 落笔零污染（缓存帧 blit 同覆盖）；懒探测——零标记
+  // 帧不需要该能力不花探测成本。键未命中重建（构建零落笔）只在探测点之后
+  const mp = o.canvas && markers.length
+    ? markerPaths(o.canvas, ctx, st, W, H, markers)
     : null;
   if (useCache) {
     // 键=尺寸+视图三元组；selectedName/time 只影响标记层不入键
@@ -594,7 +730,7 @@ function drawFrame(ctx, W, H, st, markers, opts) {
     drawStatic(ctx, W, H, st, o, ps);
   }
   drawMarkers(ctx, st, markers, o.selectedName || null, W, H,
-    o.time != null ? o.time : null); // time 墙钟（null=纯静态帧不画波纹环）
+    o.time != null ? o.time : null, mp); // time 墙钟（null=纯静态帧不画波纹环）
 }
 
 module.exports = {

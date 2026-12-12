@@ -1566,6 +1566,244 @@ sec("10 航线满段+端点圆+经纬网 Path2D 重放");
       && JSON.stringify(pathOps(gratRegion(calls))) === JSON.stringify(gratLegacy));
   }
 }
+
+// ---- 11 标记层 dot 两圆+标签圆角框逐元素原位重放 ------------------------------
+sec("11 标记层 dot 两圆+标签圆角框逐元素原位重放");
+{
+  // 记录式 Path2D 替身：第 9/10 节同款 + arcTo（标签框 roundRect 四弧构建用）
+  function mockPath() {
+    const ops = [];
+    return {
+      ops: ops,
+      moveTo(x, y) { ops.push(["moveTo", x, y]); },
+      lineTo(x, y) { ops.push(["lineTo", x, y]); },
+      quadraticCurveTo(qx, qy, ex, ey) { ops.push(["quadraticCurveTo", qx, qy, ex, ey]); },
+      closePath() { ops.push(["closePath"]); },
+      rect(x, y, w, h) { ops.push(["rect", x, y, w, h]); },
+      arc(x, y, r, a0, a1) { ops.push(["arc", x, y, r, a0, a1]); },
+      arcTo(x1, y1, x2, y2, r) { ops.push(["arcTo", x1, y1, x2, y2, r]); },
+      addPath(q) { ops.push(["addPath", q]); }
+    };
+  }
+  // 第 9 节 recCtx 同款 + measureText 确定化返 {width:40}（labelMetrics 量宽确定化：
+  // nameW=40、countryW=44/0、boxW=102/58，样式+文本投影断言才可比）+ getImageData
+  // 按采样序号出像素（标记探针三采样接在静态探针三采样之后，si=4=标记探针第二采样）
+  function recCtx(px) {
+    const calls = [];
+    let si = 0;
+    const ctx = new Proxy({}, {
+      get(_t, m) {
+        if (m === "getImageData") {
+          return (...a) => {
+            calls.push([m, ...a]);
+            const data = typeof px === "function" ? px(si++, a) : px;
+            return { data: data || [1, 2, 3, 255] };
+          };
+        }
+        if (m === "measureText") {
+          return (...a) => { calls.push([m, ...a]); return { width: 40 }; };
+        }
+        return (...a) => { calls.push([m, ...a]); };
+      },
+      set(_t, k, v) { calls.push([":" + String(k), v]); return true; }
+    });
+    return { ctx, calls };
+  }
+  const count = (calls, name) => calls.filter((c) => c[0] === name).length;
+  const first = (calls, name) => calls.findIndex((c) => c[0] === name);
+  // 标记层区域：drawStatic 收尾 restore（全帧最后一个 restore）之后——探测画点在
+  // clearRect 之前不入列，静态层在 save/restore 内不入列
+  const markerRegion = (calls) => calls.slice(calls.map((c) => c[0]).lastIndexOf("restore") + 1);
+  const hasOps = (c) => c.length === 2 && c[1] && c[1].ops;
+  const arcOnly = (c) => hasOps(c) && c[1].ops.length === 1 && c[1].ops[0][0] === "arc";
+  const boxOps = (c) => hasOps(c) && c[1].ops.some((o) => o[0] === "arcTo");
+  const dotFills = (calls) => markerRegion(calls).filter((c) => c[0] === "fill" && arcOnly(c));
+  const boxFills = (calls) => markerRegion(calls).filter((c) => c[0] === "fill" && boxOps(c));
+  const boxStrokes = (calls) => markerRegion(calls).filter((c) => c[0] === "stroke" && boxOps(c));
+  // 裸索引守卫（回滚态无路径对象时优雅抓红不崩门禁）
+  const head = (arr) => (arr.length > 0 ? arr[0][1] : undefined);
+  const lastOf = (arr) => (arr.length > 0 ? arr[arr.length - 1][1] : undefined);
+  // 样式+文本投影：标记层样式赋值与文本绘制序列（直绘 op 与重放 op 都不入列——
+  // 两分支应同源的正是样式集序与 fillText 参数）
+  const SEQ = [":fillStyle", ":strokeStyle", ":lineWidth", ":globalAlpha", ":font",
+    ":textAlign", ":textBaseline"];
+  const markerSeq = (calls) => markerRegion(calls)
+    .filter((c) => SEQ.indexOf(c[0]) >= 0 || c[0] === "fillText")
+    .map((c) => JSON.stringify(c));
+
+  // 甲右置无国名（boxW=58）、乙右缘翻左（boxW=102 验 labelFlip 换边）、丙 trip 左下
+  // 右置、丁视锥外被裁（CULL_PAD=200）——四标记覆盖翻边/避让保活/裁剪三态
+  const MK = [
+    { name: "甲", x: 50, y: 40 },
+    { name: "乙", x: 60, y: 30, country: "乙国" },
+    { name: "丙", x: 30, y: 55, trip: true, country: "丙国" },
+    { name: "丁", x: 99, y: 50 }
+  ];
+  const ST = { tx: -479.5, ty: 0, s: 1.334 };
+  const ST3 = { tx: -500, ty: -30, s: 1.334 };
+  const scr = (st, m) => [(m.x / 100) * 1000 * st.s + st.tx, (m.y / 100) * 500 * st.s + st.ty];
+  // 视锥同式复算（CULL_PAD=200）：出视口标记整跳过，不建路径不入避让池
+  const vis = (st) => MK.filter((m) => {
+    const [sx, sy] = scr(st, m);
+    return sx >= -200 && sx <= 575 && sy >= -200 && sy <= 867;
+  });
+  // 期望几何同式复算：dot 两圆（ring 7=DOT_R+DOT_RING、core 5、全域角）按绘制序
+  const dotExpect = (ms, st) => {
+    const out = [];
+    for (const m of ms) {
+      const [sx, sy] = scr(st, m);
+      out.push([["arc", sx, sy, 7, 0, Math.PI * 2]], [["arc", sx, sy, 5, 0, Math.PI * 2]]);
+    }
+    return out;
+  };
+  // 标签框同式复算：met（measureText 恒 40）→ logic.labelFlip 定边 → roundRect 四弧
+  //（moveTo(x+r,y)+四 arcTo+closePath，与 map-draw roundRect 逐位同式）
+  const metOf = (m) => {
+    const countryW = m.country ? 44 : 0;
+    return { nameW: 40, countryW: countryW, boxW: 40 + countryW + 18 };
+  };
+  const boxExpect = (ms, st) => {
+    const gap = 34, boxH = 22, r = 2;
+    const out = [];
+    for (const m of ms) {
+      const [sx, sy] = scr(st, m);
+      const met = metOf(m);
+      const side = logic.labelFlip(sx, m.side, met.boxW, 375, gap);
+      const bx = side === "left" ? sx - gap - met.boxW : sx + gap;
+      const x = bx, y = sy - boxH / 2, w = met.boxW, h = boxH;
+      out.push([
+        ["moveTo", x + r, y],
+        ["arcTo", x + w, y, x + w, y + h, r],
+        ["arcTo", x + w, y + h, x, y + h, r],
+        ["arcTo", x, y + h, x, y, r],
+        ["arcTo", x, y, x + w, y, r],
+        ["closePath"]
+      ]);
+    }
+    return out;
+  };
+  // 文本量宽缓存预热：后续帧 labelWCache 全命中，标记层无 measureText/:font 噪声，
+  // 基线与重放的样式+文本投影才同态可比
+  draw.drawFrame(recCtx().ctx, 375, 667, ST, MK);
+  // 旧直绘基线（无 canvas 帧 → mp=null 走旧 beginPath+arc/roundRect 直绘）
+  const base0 = recCtx();
+  draw.drawFrame(base0.ctx, 375, 667, ST, MK);
+  const baseSel = recCtx();
+  draw.drawFrame(baseSel.ctx, 375, 667, ST, MK, { selectedName: "甲" });
+
+  // 探测与首帧重放：markerPaths 懒探测三采样接静态三采样之后（合计 6 采样）
+  let made = 0;
+  const cv = { createPath2D: () => { made++; return mockPath(); } };
+  const A = recCtx();
+  draw.drawFrame(A.ctx, 375, 667, ST, MK, { canvas: cv });
+  ok("标记探测先于本帧清屏且两探针合计恰六采样（静态3+标记3）",
+    first(A.calls, "getImageData") >= 0
+    && first(A.calls, "getImageData") < first(A.calls, "clearRect")
+    && count(A.calls, "getImageData") === 6);
+  ok("dot 零 arc/beginPath 直绘、框零 moveTo/arcTo 直绘（fill/stroke(路径) 替代）",
+    count(markerRegion(A.calls), "arc") === 0
+    && count(markerRegion(A.calls), "beginPath") === 0
+    && count(markerRegion(A.calls), "arcTo") === 0
+    && count(markerRegion(A.calls), "moveTo") === 0
+    && dotFills(A.calls).length === 2 * vis(ST).length
+    && boxFills(A.calls).length === vis(ST).length
+    && boxStrokes(A.calls).length === vis(ST).length);
+  ok("dot 两圆几何=旧直绘逐位（/10 坐标+半径 7/5+全域角，标记原序、视锥外丁被裁）",
+    JSON.stringify(dotFills(A.calls).map((c) => c[1].ops)) === JSON.stringify(dotExpect(vis(ST), ST)));
+  ok("标签框几何=旧直绘逐位（moveTo+四 arcTo+closePath 圆角同式、乙翻左边）且框 fill/stroke 同源",
+    JSON.stringify(boxFills(A.calls).map((c) => c[1].ops)) === JSON.stringify(boxExpect(vis(ST), ST))
+    && boxFills(A.calls).every((c, i) => c[1] === boxStrokes(A.calls)[i][1]));
+  ok("样式集序+文本=旧直绘逐位（fillStyle 先于 fill、trip 描边色、避让 keep 同）",
+    JSON.stringify(markerSeq(A.calls)) === JSON.stringify(markerSeq(base0.calls)));
+
+  // 选中帧：甲压顶最后画（dot+框末位），选中覆写插位不变
+  const S = recCtx();
+  draw.drawFrame(S.ctx, 375, 667, ST, MK, { canvas: cv, selectedName: "甲" });
+  const selOrder = MK.slice().sort((a, b) => (a.name === "甲") - (b.name === "甲"))
+    .filter((m) => vis(ST).indexOf(m) >= 0);
+  ok("选中帧重放序=旧直绘逐位（甲压顶最后、描边覆写插位不变、dot 次序随排序）",
+    JSON.stringify(markerSeq(S.calls)) === JSON.stringify(markerSeq(baseSel.calls))
+    && JSON.stringify(dotFills(S.calls).map((c) => c[1].ops)) === JSON.stringify(dotExpect(selOrder, ST))
+    && lastOf(boxFills(S.calls)) !== undefined
+    && lastOf(boxFills(S.calls)) === lastOf(boxStrokes(S.calls)));
+  // memo 命中/失效：键+引用同 → 只帧级 merged 重建（delta 1）；markers 引用变或视图
+  // 键变 → merged + 3V（dot 2V + 框 V）重建（delta 10）；波纹帧（time 变）不重建
+  {
+    const D = recCtx();
+    const m0 = made;
+    draw.drawFrame(D.ctx, 375, 667, ST, MK, { canvas: cv, time: 12345 });
+    const m1 = made;
+    const mk2 = MK.slice();
+    const A2 = recCtx();
+    draw.drawFrame(A2.ctx, 375, 667, ST, mk2, { canvas: cv });
+    const m2 = made;
+    const A3 = recCtx();
+    draw.drawFrame(A3.ctx, 375, 667, ST, mk2, { canvas: cv });
+    const m3 = made;
+    const C = recCtx();
+    draw.drawFrame(C.ctx, 375, 667, ST3, MK, { canvas: cv });
+    const m4 = made;
+    ok("memo：键+引用同零标记重建（波纹帧 delta=1 仅 merged）、引用变/视图变重建 3V+merged（delta=10）",
+      m1 - m0 === 1 && m2 - m1 === 10 && m3 - m2 === 1 && m4 - m3 === 10
+      && count(D.calls, "getImageData") === 0 && count(A2.calls, "getImageData") === 0
+      && count(A3.calls, "getImageData") === 0 && count(C.calls, "getImageData") === 0);
+    ok("键命中帧 dot/框路径跨帧同源（D 与 A 同引用；A2 重建后 A3 同引用）",
+      head(dotFills(D.calls)) !== undefined && head(boxFills(D.calls)) !== undefined
+      && head(dotFills(D.calls)) === head(dotFills(A.calls))
+      && head(boxFills(D.calls)) === head(boxFills(A.calls))
+      && head(dotFills(A3.calls)) === head(dotFills(A2.calls))
+      && head(boxFills(A3.calls)) === head(boxFills(A2.calls))
+      && head(dotFills(A2.calls)) !== head(dotFills(A.calls)));
+    // 波纹环照旧直绘（beginPath+arc 每可见标记一环），dot/框重放不受影响
+    ok("波纹环照旧直绘（arc=V、beginPath=V），dot 两圆与框重放不受影响",
+      count(markerRegion(D.calls), "arc") === vis(ST).length
+      && count(markerRegion(D.calls), "beginPath") === vis(ST).length
+      && dotFills(D.calls).length === 2 * vis(ST).length
+      && boxFills(D.calls).length === vis(ST).length);
+  }
+
+  // 零标记帧懒探测：markerPaths 不调用（标记探针零成本），仅静态探针三采样
+  {
+    const LZ = recCtx();
+    draw.drawFrame(LZ.ctx, 375, 667, ST, [], { canvas: { createPath2D: () => mockPath() } });
+    ok("零标记帧懒探测（仅静态层三采样，标记探针零成本）",
+      count(LZ.calls, "getImageData") === 3);
+  }
+
+  // arcTo 采样拒绝（标记探针第二采样白）→ 永退旧直绘，WeakMap 记忆不重探
+  {
+    const cvR = { createPath2D: () => mockPath() };
+    const RJ = recCtx((i) => (i === 4 ? [255, 255, 255, 255] : [1, 2, 3, 255]));
+    draw.drawFrame(RJ.ctx, 375, 667, ST, MK, { canvas: cvR });
+    const RJ2 = recCtx();
+    draw.drawFrame(RJ2.ctx, 375, 667, ST, MK, { canvas: cvR });
+    ok("arcTo 采样拒绝退旧直绘（dot arc=2V、框 moveTo/arcTo 直绘，次帧零采样不重探）",
+      count(RJ.calls, "getImageData") === 6 && count(RJ2.calls, "getImageData") === 0
+      && count(markerRegion(RJ.calls), "arc") === 2 * vis(ST).length
+      && count(markerRegion(RJ.calls), "moveTo") === vis(ST).length
+      && count(markerRegion(RJ.calls), "arcTo") === 4 * vis(ST).length
+      && count(markerRegion(RJ2.calls), "arc") === 2 * vis(ST).length
+      && count(markerRegion(RJ2.calls), "arcTo") === 4 * vis(ST).length);
+  }
+
+  // 无 arcTo 能力的工厂（探测先于落笔短路）与无工厂（无全局 Path2D）两退路
+  {
+    const NA = recCtx();
+    const cvN = { createPath2D: () => { const p = mockPath(); delete p.arcTo; return p; } };
+    draw.drawFrame(NA.ctx, 375, 667, ST, MK, { canvas: cvN });
+    const saved = globalThis.Path2D;
+    globalThis.Path2D = undefined;
+    const NF = recCtx();
+    draw.drawFrame(NF.ctx, 375, 667, ST, MK, { canvas: {} });
+    if (saved === undefined) delete globalThis.Path2D; else globalThis.Path2D = saved;
+    ok("无 arcTo 能力/无工厂两退路：标记探针短路（静态探针 3 采样）/零探测（0 采样），均退旧直绘（arc=2V、arcTo=4V）",
+      count(NA.calls, "getImageData") === 3 && count(NF.calls, "getImageData") === 0
+      && count(markerRegion(NA.calls), "arc") === 2 * vis(ST).length
+      && count(markerRegion(NA.calls), "arcTo") === 4 * vis(ST).length
+      && count(markerRegion(NF.calls), "arc") === 2 * vis(ST).length
+      && count(markerRegion(NF.calls), "arcTo") === 4 * vis(ST).length);
+  }
+}
 // ---- 总计 -------------------------------------------------------------------
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail > 0 ? 1 : 0);
