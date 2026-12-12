@@ -2768,7 +2768,6 @@ module.exports = {
       "trip": 1
     }
   ],
-  "routesSvg": "/assets/routes.svg",
   "modeLabel": {
     "flight": "航班",
     "train": "车次"

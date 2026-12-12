@@ -1,22 +1,24 @@
 // 地图页布局回归（依赖微信开发者工具 automator，无工具时 SKIP 不红）：
-//  1) marker 视觉 44px 热区（em 反缩放净效果恒定，46c6cd2）
-//  2) dot 布局中心 = 标记锚点（margin 居中数学）
-//  3) label 与 dot 间隙 ≈7px 视觉（34px 锚点距 − 22px 半宽 − 5px dot 半径）
-//  4) home-btn 高 ≥43（44px 触控热区，99984bd）+ inner 不超出外层（flex 居中）
-//  5) 首屏淡入挂点齐（3648ec1：map-canvas/home-btn/stats）
-//  6) wx:for 渲染完整性：.marker 数量 = visited.length
-//  7) LOD opacity 分带：初始/dz 拖缩走 DOM 读回，双击还原走探针目标值
-//  8) L2 瓦片挂载/淡入/prune 链路（d879b42 接入 + Leaflet fadeAnimation 对齐）
-//  9) trip 页实测：navigateTo 落地 + head 渲染 + p/h1 文字级断言（text 化后可读）+ 块数量
-// 坐标语义：automator Element 无 boundingClientRect；offset()=页面布局坐标
-// （含 margin、不含 transform），size()=布局宽高。em 体系布局值=视觉/s0，
-// 无 transform 元素布局=视觉。锚点断言用布局坐标 x%·mapW（可与 dot 中心精确相等）。
+// Canvas 2D 矢量地图架构（逻辑层手势状态机 + 每帧 ctx 重绘）下 DOM 断言收窄为
+// 骨架/浮层/回中钮——标记/航线视觉全进 canvas，布局级断言退役（视觉参数与手势
+// 数学的纯函数覆盖在 ci/test-map.mjs 沙盒）。automator 环境新红利：手势机在逻辑层，
+// 合成 touch/evaluate 注入事件可真驱动手势状态机（旧 WXS 渲染层不可达）。
+//  1) 页面骨架：.page 容器 + #map canvas 全屏铺底
+//  2) canvas 物理分辨率 = 逻辑尺寸 × DPR（onReady node.width 赋值链路）
+//  3) 初始视图 = logic.initialView 公式（evaluate 读 this._gesture.view() 真状态）
+//  4) 浮层挂点：brand/stats 文案 + home-btn 热区（44px HIG）+ inner 不超外层
+//  5) 手势注入真链路：拖拽平移/双击缩放/回中收敛，断言读手势机真视图
+//  6) trip 页实测：navigateTo 落地 + head 渲染 + p/h1 文字级断言 + 块数量（原样保留）
+// 坐标语义：automator Element 无 boundingClientRect；offset()=页面布局坐标，
+// size()=布局宽高。页面实例属性（_areaW/_gesture）经 mp.evaluate 在 AppService
+// 上下文直读；合成事件显式带 timeStamp（手势机按事件时间戳判双击/测速）。
 // 用法：先起 IDE 自动化（cli.bat auto --project ... --auto-port 9421），
 //       再 node ci/check-layout.mjs   （端口可 WXAUTO_PORT 覆盖）
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
+import { createRequire } from "node:module";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.WXAUTO_PORT || "9421";
@@ -64,10 +66,9 @@ if (!page) {
   await mp.disconnect();
   process.exit(1);
 }
-// reLaunch 重置页面状态：WXS 手势引擎 st（模块态）与 logic data 跨 automator 连接存活，
-// 上一次跑残留的放大态会污染初始断言（实证：残留态下初始 opacity 读 0/1、marker 布局
-// 12.7=放大态字号）。reLaunch 实测干净重载（页面重载、st/探针全复位；旧笔记「reLaunch
-// 抛 Uncaught」已过时）。trip 页也不必特殊处理——直接 reLaunch 回首页
+// reLaunch 重置页面状态：页面实例上的手势视图态（_gesture）与 data 跨 automator 连接
+// 存活，上一次跑残留的放大/平移态会污染初始断言。reLaunch 实测干净重载（页面重载、
+// 状态全复位）。trip 页也不必特殊处理——直接 reLaunch 回首页
 try {
   await mp.reLaunch("/pages/index/index");
   await sleep(2500);
@@ -76,9 +77,9 @@ try {
 } catch (e) { console.log(`  reLaunch skip: ${e.message.slice(0, 60)}`); }
 console.log(`page: ${page.path}`);
 
-const d = await page.data();
-const s0 = d.initS;
+// 逻辑真源与数据正本：公式断言直接对 map-logic 纯函数，visited/trips 取 articles.js
 const logic = (await import("file://" + path.join(ROOT, "..", "miniprogram", "pages", "index", "map-logic.js").split("\\").join("/"))).default;
+const DB = createRequire(import.meta.url)("../miniprogram/data/articles.js");
 let pass = 0, fail = 0;
 function ok(name, cond, detail) {
   if (cond) { pass++; console.log(`  ✓ ${name}  ${detail || ""}`); }
@@ -96,39 +97,67 @@ async function rect(el) {
     h: s.height !== undefined ? s.height : o.height
   };
 }
-// em 体系布局值=44/s0(<30)，无缩放元素=44(≥30)；30 为两候选值的中界
-function norm(v) { return v > 30 ? v : v * s0; }
+// 1) 页面骨架：.page 容器 + #map canvas 全屏铺底（100vw/100vh 布局=视口）
+const pageEl = await page.$(".page");
+const cvEl = await page.$("#map");
+ok("页面骨架 .page + #map canvas", !!pageEl && !!cvEl);
 
-// 1) marker 视觉 44px
-const mk = await page.$(".marker");
-const mr = await rect(mk);
-ok("marker 视觉 44", Math.abs(norm(mr.w) - 44) <= 2.5 && Math.abs(norm(mr.h) - 44) <= 2.5,
-  `${mr.w.toFixed(1)}→${norm(mr.w).toFixed(1)} × ${mr.h.toFixed(1)}→${norm(mr.h).toFixed(1)}`);
+// 视口/手势状态在页面实例属性（零 setData 架构）：mp.evaluate 在 AppService 上下文
+// 跑 getCurrentPages() 直读 this._areaW/_gesture——reLaunch 后 onReady 的 exec 异步
+// 未齐时轮询重试，拿不到=FAIL（桥在线但页面初始化没跑完）
+let W = null;
+for (let i = 0; i < 10 && !W; i++) {
+  W = await mp.evaluate(() => {
+    const pg = getCurrentPages().find((p) => p.route === "pages/index/index");
+    if (!pg || !pg._ctx || !pg._gesture) return null;
+    const v = pg._gesture.view();
+    return { areaW: pg._areaW, areaH: pg._areaH, dpr: pg._dpr, s0: v.s, tx0: v.tx, ty0: v.ty };
+  });
+  if (!W) await sleep(500);
+}
+ok("onReady 链路就绪（ctx+gesture+视图）", !!W);
+if (W && cvEl) {
+  const cr = await rect(cvEl);
+  ok("canvas 全屏铺底",
+    Math.abs(cr.w - W.areaW) <= 2 && Math.abs(cr.h - W.areaH) <= 2 && Math.abs(cr.x) <= 1 && Math.abs(cr.y) <= 1,
+    `${cr.w.toFixed(0)}×${cr.h.toFixed(0)} vs ${W.areaW}×${W.areaH}`);
 
-// 2) dot 布局中心 = 布局锚点（视觉锚点 = 布局×s0+t，同源换算）
-const v0 = d.visited[0];
-const bx = (v0.x / 100) * d.mapW, by = (v0.y / 100) * d.mapH;
-const dr = await rect(await page.$(".dot"));
-const dx = dr.x + dr.w / 2, dy = dr.y + dr.h / 2;
-ok("dot 中心=锚点", Math.abs(dx - bx) <= 3 && Math.abs(dy - by) <= 3,
-  `(${dx.toFixed(1)},${dy.toFixed(1)}) vs (${bx.toFixed(1)},${by.toFixed(1)})`);
+  // 2) canvas 物理分辨率 = 逻辑尺寸 × DPR（onReady 手动 node.width 赋值链路，
+  //    矢量锐度的根基）：ctx.canvas.width 即物理位图宽（ctx.scale 只改坐标系不改
+  //    位图），evaluate 同步直读零异步——CSS 尺寸=全屏铺底已由第 1 项钉死
+  const np = await mp.evaluate(() => {
+    const pg = getCurrentPages().find((p) => p.route === "pages/index/index");
+    if (!pg || !pg._ctx || !pg._ctx.canvas) return null;
+    return { bw: pg._ctx.canvas.width, bh: pg._ctx.canvas.height };
+  });
+  ok("canvas 位图=逻辑尺寸×DPR",
+    !!np && Math.abs(np.bw - Math.round(W.areaW * W.dpr)) <= 1 && Math.abs(np.bh - Math.round(W.areaH * W.dpr)) <= 1,
+    np ? `${np.bw}×${np.bh} vs round(${W.areaW}×${W.dpr})` : "ctx 就绪探测无回");
 
-// 3) label-dot 间隙 ≈7px 视觉（side 分支换边）
-const lr = await rect(await page.$(".label"));
-const leftSide = v0.side === "left";
-const gap = leftSide ? dr.x - (lr.x + lr.w) : lr.x - (dr.x + dr.w);
-ok("label 间隙 7", Math.abs(gap * s0 - 7) <= 2.5,
-  `side=${v0.side} ${gap.toFixed(1)}→${(gap * s0).toFixed(1)} (期望 7)`);
+  // 3) 初始视图 = initialView 公式（configure 注入与手势机内部状态同源）
+  const want0 = logic.initialView(DB.visited, logic.MAP_W, logic.MAP_H, W.areaW, W.areaH);
+  ok("初始视图=initialView 公式",
+    Math.abs(W.s0 - want0.s0) <= 0.01 && Math.abs(W.tx0 - want0.tx) <= 1 && Math.abs(W.ty0 - want0.ty) <= 1,
+    `s=${W.s0.toFixed(3)}/${want0.s0.toFixed(3)} tx=${W.tx0.toFixed(1)} ty=${W.ty0.toFixed(1)}`);
+}
 
-// 4) home-btn 热区 + inner 不超出（flex 居中不变式）
+// 4a) home-btn 热区 + inner 不超出（flex 居中不变式）
 const hbEl = await page.$(".home-btn");
-const hr = await rect(hbEl);
-const ir = await rect(await page.$(".home-btn-inner"));
-ok("home-btn ≥43", hr.h >= 43, `${hr.h.toFixed(1)} × ${hr.w.toFixed(1)}`);
-ok("inner 在热区内", ir.h <= hr.h + 0.5 && ir.h >= 24, `inner ${ir.h.toFixed(1)} ≤ outer ${hr.h.toFixed(1)}`);
+if (hbEl) {
+  const hr = await rect(hbEl);
+  const ir = await rect(await page.$(".home-btn-inner"));
+  ok("home-btn ≥43", hr.h >= 43, `${hr.h.toFixed(1)} × ${hr.w.toFixed(1)}`);
+  ok("inner 在热区内", ir.h <= hr.h + 0.5 && ir.h >= 24, `inner ${ir.h.toFixed(1)} ≤ outer ${hr.h.toFixed(1)}`);
+} else {
+  ok("home-btn ≥43", false, "挂点丢失（桥半死或 wxml 缺 .home-btn）");
+  ok("inner 在热区内", false, "");
+}
 
-// 5) 首屏淡入挂点齐
-for (const sel of [".map-canvas", ".home-btn", ".stats"]) {
+// 4b) 浮层挂点齐：brand（无淡入）+ 首屏淡入（home-btn/stats；canvas 全屏铺底后
+//    .map-canvas 挂点随位图方案退役）
+const brandEl = await page.$(".brand");
+ok("brand 挂点", !!brandEl, brandEl ? "" : "wxml 挂点丢失");
+for (const sel of [".home-btn", ".stats"]) {
   const el = await page.$(`${sel}.fade-in`);
   ok(`fade-in ${sel}`, !!el, el ? "" : "wxml 挂点丢失");
 }
@@ -142,139 +171,109 @@ for (const sel of [".map-canvas", ".home-btn", ".stats"]) {
   ok("stats 数字渲染", statsTxt === expect, `"${statsTxt}"`);
 }
 
-// 6) wx:for 渲染完整性
-const markers = await page.$$(".marker");
-ok("marker 数=visited", markers.length === d.visited.length, `${markers.length} vs ${d.visited.length}`);
-
-// 7) LOD opacity 分带实测（mapGesture.wxs apply 每帧 setStyle 写入值 vs logic 公式）：
-//    初始态=「wxml init 值」与「style() 桥读回」双源一致（reLaunch 保证新鲜态）；
-//    dz 拖缩态=真走 WXS apply（v16 TapDragZoom：第二击按下挂待命、move 即生效无阈值，
-//    dy=120px→s=s0×2^(120/128)≈3.45 落 routes/detail 两带平坦区 0/1 恒值，对钳制/回弹
-//    两种实现均不敏感——断言稳；松手 moved>=8 吞双击、dz 路径零惯性）。
-//    双击还原走探针断言：automator 环境下 WXS setInterval 定时器驱动的动画帧不落 DOM
-//    （round-24/25 实证——end-dbl 探针上报正确目标 s0 但 st.s/opacity 纹丝不动；触摸
-//    事件驱动的 setStyle 正常落地。动画渲染只能真机验收，数学已在 test-map 沙盒覆盖）。
-//    判定链与目标计算可测：page.setData({debug:true}) 开探针，断言 end-dbl 上报值。
-//    automator tap() 进不了 WXS 渲染层（tap 合成只发生在逻辑层，home-btn/marker 实测全哑），
-//    home-btn 真实链路留真机。
-async function opa(sel) {
-  const el = await page.$(sel);
-  return parseFloat(await el.style("opacity"));
+// 5) 手势注入真链路（Canvas 架构新红利：手势状态机在逻辑层，automator 合成事件可真驱动。
+//    旧 WXS 渲染层时代合成 touch 进不了手势，动画帧不落 DOM——两者都随 WXS 退役）：
+//    事件统一经 mp.evaluate 调页面实例 onMapTouchXxx（wxml 绑定→页面方法→手势机的
+//    wxml→逻辑层一跳已由 test-map 第 7 节静态钉住），注入对象显式带 timeStamp——
+//    手势机按事件时间戳判双击窗口（DOUBLE_TAP_MS=300）/尾采样测速（FLING.winMs=50），
+//    automator 合成事件不带 timeStamp 时 NaN 速度会被 flingStart 吞掉，显式注入消除歧义。
+//    断言读 this._gesture.view() 真视图（零 setData 架构下这是唯一真源），
+//    期望值用 map-logic 纯函数同式复算
+const px = W ? W.areaW / 2 : 200, py = W ? W.areaH * 0.9 : 600; // 屏幕下方远离标记热区
+async function gv() {
+  return mp.evaluate(() => {
+    const pg = getCurrentPages().find((p) => p.route === "pages/index/index");
+    return pg && pg._gesture ? pg._gesture.view() : null;
+  });
 }
-const px = d.areaW / 2, py = d.areaH * 0.9; // 屏幕下方远离标记热区
-const tt = (id, x, y) => ({ identifier: id, pageX: x, pageY: y, clientX: x, clientY: y });
-const pgeo = await page.$(".page");
-// 探针开关：生产 data.debug=false 零桥调用；回归 setData 临时打开（wxml data-debug 动态绑定），
-// 下次 touchstart 缓存进 st.debug——探针在 startAnim 入口同步上报目标意图值
-try { await page.setData({ debug: true }); } catch (e) {}
-async function dzZoom() {
-  await pgeo.touchstart({ touches: [tt(1, px, py)], changedTouches: [tt(1, px, py)] });
-  await pgeo.touchend({ touches: [], changedTouches: [tt(1, px, py)] });
-  await pgeo.touchstart({ touches: [tt(2, px, py)], changedTouches: [tt(2, px, py)] });
-  for (let i = 1; i <= 12; i++) {
-    await pgeo.touchmove({ touches: [tt(2, px, py + i * 10)], changedTouches: [tt(2, px, py + i * 10)] });
+// evaluate 闭包不序列化——事件对象在 AppService 内现场构造，参数全部走字面量
+async function inj(kind, ts, id, x, y) {
+  await mp.evaluate((k, t, i, ax, ay) => {
+    const pg = getCurrentPages().find((p) => p.route === "pages/index/index");
+    if (!pg || !pg._gesture) return;
+    const ev = (ids, xs, ys) => ({ touches: ids.map((v, n) => ({ identifier: v, pageX: xs[n], pageY: ys[n] })), changedTouches: [{ identifier: i, pageX: ax, pageY: ay }], timeStamp: t });
+    if (k === "start") pg.onMapTouchStart(ev([i], [ax], [ay]));
+    else if (k === "move") pg.onMapTouchMove(ev([i], [ax], [ay]));
+    else pg.onMapTouchEnd({ touches: [], changedTouches: [{ identifier: i, pageX: ax, pageY: ay }], timeStamp: t });
+  }, kind, ts, id, x, y);
+}
+// 5a) 单指拖拽平移：下→10 步 move→末点静置两采样（相隔 80ms > FLING.winMs=50，
+//     h0/h1 同点同轴 → velocityFrom 归零 → 抬手不触发惯性滑）→抬。
+//     期望值 = clamp(初值+Σd, bounds)——rubberClamp 界内段恒等；竖屏 cover 下 ty 界
+//     常为 [0,0]（地图高恰好铺满），越界轴靠释放回弹收敛，clamp 复算天然覆盖两种情况
+try {
+  const v0g = await gv();
+  const sxs = px - 90, sys = py, exs = px + 60, eys = py - 110; // Δ=(+150,−110)
+  let tsg = 1000;
+  await inj("start", tsg, 1, sxs, sys);
+  for (let i = 1; i <= 10; i++) {
+    tsg += 16;
+    await inj("move", tsg, 1, sxs + (exs - sxs) * i / 10, sys + (eys - sys) * i / 10);
   }
-  await pgeo.touchend({ touches: [], changedTouches: [tt(2, px, py + 120)] });
-  await sleep(600); // 300ms 收敛动画 + 余量
-}
-const dzS = s0 * Math.pow(2, 120 / 128);
-try {
-  const r0 = await opa(".routes-img"), d0 = await opa(".detail-clip");
-  ok("LOD 初始 opacity=公式", Math.abs(r0 - logic.routesOpacity(s0)) <= 0.02 && Math.abs(d0 - logic.detailOpacity(s0)) <= 0.02,
-    `s=${s0.toFixed(2)} routes ${r0.toFixed(3)} detail ${d0.toFixed(3)}`);
+  tsg += 80; // 静置采样 1：与上一动点相隔 80ms，速度窗断链
+  await inj("move", tsg, 1, exs, eys);
+  tsg += 80; // 静置采样 2：h0/h1 落在这两条，dt>winMs → 速度 0
+  await inj("move", tsg, 1, exs, eys);
+  await inj("end", tsg + 120, 1, exs, eys);
+  await sleep(500); // ANIM 收敛余量
+  const v1g = await gv();
+  const bg = logic.bounds(v0g.s, { mapW: logic.MAP_W, mapH: logic.MAP_H, areaW: W.areaW, areaH: W.areaH });
+  const wx = logic.clamp(v0g.tx + (exs - sxs), bg.x[0], bg.x[1]);
+  const wy = logic.clamp(v0g.ty + (eys - sys), bg.y[0], bg.y[1]);
+  ok("手势:拖拽平移 tx/ty",
+    v1g && v0g && Math.abs((v1g.s - v0g.s)) <= 0.001 &&
+    Math.abs(v1g.tx - wx) <= 2 && Math.abs(v1g.ty - wy) <= 2,
+    `Δt(${(v1g.tx - v0g.tx).toFixed(1)},${(v1g.ty - v0g.ty).toFixed(1)}) vs 期望(${(wx - v0g.tx).toFixed(1)},${(wy - v0g.ty).toFixed(1)})`);
 } catch (e) {
-  ok("LOD 初始 opacity=公式", false, `style() 桥读取失败: ${e.message.slice(0, 60)}`);
+  ok("手势:拖拽平移 tx/ty", false, `失败: ${e.message.slice(0, 60)}`);
 }
-await dzZoom();
+// 5b) 双击缩放：同点两击 <300ms/40px → dblTapTarget 分支真走（tap slop 通过后
+//     lastTap 窗口判双击），锚定放大到 min(s0×2, maxS)——期望值 anchorZoom 同式复算
 try {
-  const r1 = await opa(".routes-img"), d1 = await opa(".detail-clip");
-  ok("LOD dz 拖缩后 opacity=公式", Math.abs(r1 - logic.routesOpacity(dzS)) <= 0.02 && Math.abs(d1 - logic.detailOpacity(dzS)) <= 0.02,
-    `s->${dzS.toFixed(3)} routes ${r1.toFixed(3)} detail ${d1.toFixed(3)}`);
+  const vb = await gv();
+  const t0 = 5000;
+  await inj("start", t0, 1, px, py);
+  await inj("end", t0 + 60, 1, px, py);
+  await inj("start", t0 + 180, 2, px, py);
+  await inj("end", t0 + 240, 2, px, py);
+  await sleep(700); // ANIM 300ms 收敛 + 余量
+  const va = await gv();
+  const ns = logic.dblTapTarget(vb.s, vb.s, logic.SCALE_MAX);
+  const z = logic.anchorZoom(vb.tx, vb.ty, ns / vb.s, px, py);
+  const b = logic.bounds(ns, { mapW: logic.MAP_W, mapH: logic.MAP_H, areaW: W.areaW, areaH: W.areaH });
+  ok("手势:双击缩放锚定",
+    va && Math.abs(va.s - ns) <= 0.01 &&
+    Math.abs(va.tx - logic.clamp(z.tx, b.x[0], b.x[1])) <= 2 && Math.abs(va.ty - logic.clamp(z.ty, b.y[0], b.y[1])) <= 2,
+    `s ${vb.s.toFixed(3)}→${va ? va.s.toFixed(3) : "?"} (期望 ${ns.toFixed(3)})`);
 } catch (e) {
-  ok("LOD dz 拖缩后 opacity=公式", false, `读取失败: ${e.message.slice(0, 60)}`);
+  ok("手势:双击缩放锚定", false, `失败: ${e.message.slice(0, 60)}`);
 }
-// 双击还原=裸触双击+探针断言（dz 后 s≈3.45>s0×1.6 → dblTapTarget 回 s0 分支；round-24/25
-// 两次实证 end-dbl 目标 s=1.8034=s0、ro/dO 为公式值）。断言读探针上报的目标意图值而非 DOM：
-// 动画 setInterval 帧此环境不落地（见块头），DOM 层 opacity 恒 0/1 测不了
+// 5c) 回中收敛：onHomeTap 真链路（Element.tap 合成只发生在逻辑层，home-btn 实测
+//     可走 tap——旧 WXS 时代哑的结论随架构退役；callMethod 兜底同一页面方法），
+//     ANIM 后视图回 configure 注入的初值
 try {
-  await pgeo.touchstart({ touches: [tt(1, px, py)], changedTouches: [tt(1, px, py)] });
-  await pgeo.touchend({ touches: [], changedTouches: [tt(1, px, py)] });
-  await pgeo.touchstart({ touches: [tt(2, px, py)], changedTouches: [tt(2, px, py)] });
-  await pgeo.touchend({ touches: [], changedTouches: [tt(2, px, py)] });
-  await sleep(400); // 探针在 startAnim 入口同步写，无需等动画收敛
-  const p = (await page.data()).wxsProbe || {};
-  const rT = logic.routesOpacity(p.s || 0), dT = logic.detailOpacity(p.s || 0);
-  ok("LOD 双击还原目标=公式（探针）",
-    p.phase === "end-dbl" && Math.abs((p.s || 0) - s0) <= 0.01 &&
-    Math.abs((p.ro || 0) - rT) <= 0.02 && Math.abs((p.dO || 0) - dT) <= 0.02,
-    `phase=${p.phase} s=${(p.s || 0).toFixed(4)} (s0=${s0.toFixed(4)}) ro=${p.ro} dO=${p.dO}`);
-} catch (e) {
-  ok("LOD 双击还原目标=公式（探针）", false, `失败: ${e.message.slice(0, 60)}`);
-}
-
-// 8) L2 瓦片挂载/淡入/prune 链路：初始零挂载 → onMapSettle（视口对准足迹区中心，
-//    s=3.5 落 L2 带）挂载 → bindload 置 tileOn → .tile-in class（Leaflet
-//    fadeAnimation 同构）→ 出区清空（prune 语义核心）。onMapSettle 走 page.callMethod
-//    （index 页桥未实证过；trip 页 round-28b 整体失效先例——失效/无效果则退化
-//    setData 等价路径：onMapSettle 的 setData 目标=tiles+裁剪后 tileOn，bindload
-//    链路本身不受桥影响）。去重/裁剪纯函数语义已在 test-map 覆盖，此处钉 DOM 链路
-try {
-  await mp.reLaunch("/pages/index/index");
-  await sleep(2500);
-  const wpage = await mp.currentPage();
-  if (wpage) page = wpage;
-  const wd = await page.data();
-  const tiles0 = await page.$$(".tile-img");
-  ok("瓦片初始零挂载", wd.tiles.length === 0 && tiles0.length === 0,
-    `${wd.tiles.length} data / ${tiles0.length} DOM`);
-  // 视口中心对准足迹区中心（viewBox 700+90=79% x / 170+60=46% y）：逆推 tx/ty
-  const fs = 3.5;
-  const fx = 0.79 * wd.mapW, fy = 0.46 * wd.mapH;
-  const settle = { tx: wd.areaW / 2 - fx * fs, ty: wd.areaH / 2 - fy * fs, s: fs };
-  const want = logic.regionTiles(settle.tx, settle.ty, settle.s, wd.areaW, wd.areaH, wd.mapW, wd.mapH);
-  let viaCallMethod = false;
-  try {
-    await page.callMethod("onMapSettle", settle);
-    await sleep(300);
-    viaCallMethod = (await page.data()).tiles.length === want.length && want.length > 0;
-  } catch (e) { /* 桥失效 → 等价路径 */ }
-  if (!viaCallMethod) {
-    await page.setData({ tiles: want, tileOn: {} });
-    await sleep(300);
+  if (W) {
+    let homeEl = await page.$(".home-btn");
+    if (homeEl) await homeEl.tap();
+    else await page.callMethod("onHomeTap");
+    let vh = null;
+    for (let i = 0; i < 8; i++) {
+      await sleep(250);
+      vh = await gv();
+      if (vh && Math.abs(vh.tx - W.tx0) <= 1 && Math.abs(vh.ty - W.ty0) <= 1 && Math.abs(vh.s - W.s0) <= 0.005) break;
+    }
+    ok("手势:回中收敛到初值",
+      !!vh && Math.abs(vh.tx - W.tx0) <= 1 && Math.abs(vh.ty - W.ty0) <= 1 && Math.abs(vh.s - W.s0) <= 0.005,
+      vh ? `(${vh.tx.toFixed(1)},${vh.ty.toFixed(1)},${vh.s.toFixed(3)}) vs (${W.tx0.toFixed(1)},${W.ty0.toFixed(1)},${W.s0.toFixed(3)})` : "无视图");
   }
-  const tiles1 = await page.$$(".tile-img");
-  ok(`瓦片挂载（${viaCallMethod ? "callMethod" : "setData 等价"}）`,
-    tiles1.length === want.length && want.length > 0, `${tiles1.length}/${want.length}`);
-  // bindload 链路：image 解码完成后 onTileLoad 置 tileOn → class tile-in 淡入
-  await sleep(1200);
-  const wd1 = await page.data();
-  const loadedCnt = want.filter((t) => wd1.tileOn[t.k]).length;
-  const inCls = await page.$$(".tile-img.tile-in");
-  ok("瓦片 bindload 置位 tileOn", loadedCnt === want.length, `${loadedCnt}/${want.length}`);
-  ok("瓦片 .tile-in 淡入 class", inCls.length === want.length, `${inCls.length}/${want.length}`);
-  // 出区（tx 拉到地图右缘外=视口内地图坐标全负）→ regionTiles 返 [] → 节点删净
-  const away = { tx: wd.mapW, ty: 0, s: fs };
-  const want2 = logic.regionTiles(away.tx, away.ty, away.s, wd.areaW, wd.areaH, wd.mapW, wd.mapH);
-  if (viaCallMethod) {
-    await page.callMethod("onMapSettle", away);
-  } else {
-    await page.setData({ tiles: want2, tileOn: {} });
-  }
-  await sleep(300);
-  const tiles2 = await page.$$(".tile-img");
-  ok("瓦片出区清空（prune）", want2.length === 0 && tiles2.length === 0,
-    `want ${want2.length} / DOM ${tiles2.length}`);
 } catch (e) {
-  ok("瓦片淡入链路", false, `失败: ${e.message.slice(0, 60)}`);
+  ok("手势:回中收敛到初值", false, `失败: ${e.message.slice(0, 60)}`);
 }
-
-// 9) trip 页渲染实测（navigateTo 实走页面栈）：trip.js String(id) 查 articles 落地、
+// 6) trip 页渲染实测（navigateTo 实走页面栈）：trip.js String(id) 查 articles 落地、
 //    head 区字段渲染、块数量与文字闭合。p 块已 text 组件直插（rich-text 退役）：
 //    round-27 时代 text() 读不进 rich-text 内部（24 段恒 0），text 化后正文可读，
 //    数量+首段全文双断言；h1 同配方。trip 块放最后，收尾 reLaunch 复位
 try {
-  const { createRequire } = await import("node:module");
-  const DB = createRequire(import.meta.url)("../miniprogram/data/articles.js");
   await mp.navigateTo("/pages/trip/trip?id=" + DB.trips[0].id);
   await sleep(1500);
   const tp = await mp.currentPage();

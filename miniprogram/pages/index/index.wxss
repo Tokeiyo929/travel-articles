@@ -1,4 +1,6 @@
-/* 地图即首页 v3：WXS 视图层手势（拖动/双指缩放/惯性），纸色风格保留 */
+/* 地图即首页 v4：Canvas 2D 矢量地图（逻辑层手势状态机 + 每帧 ctx 重绘），纸色风格保留。
+   旧 WXS 视图层 transform 驱动与位图 LOD 瓦片（L0/L1/L2 + oversize 解码）随
+   Canvas 方案一并退役——矢量直出深放大不糊，触摸统一收口到 .page 容器 */
 
 .page {
   position: relative;
@@ -8,155 +10,13 @@
   background: #f8f4ec;
 }
 
-/* 地图画布：transform 由 mapGesture.wxs 直接驱动（视图层，无 setData 延迟） */
-.map-canvas {
-  position: absolute;
-  left: 0;
-  top: 0;
-  will-change: transform;
-  transform-origin: 0 0;
-  background: #fffdf8;
-}
-.map-img {
-  display: block;
-  pointer-events: none; /* 触摸统一收口到容器（开源共识） */
-}
-/* LOD 图层 oversize 技巧：元素 CSS 放大 N 倍再 scale 回来——物理解码面随之放大，
-   对冲 image 组件按元素 CSS 尺寸解码位图的退化路径（真机待验收）。
-   全部层 position:absolute 铺满画布，几何与原单图方案逐像素等价 */
-.map-img {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 300%;
-  height: 300%;
-  transform: scale(0.33333);
-  -webkit-transform: scale(0.33333);
-  transform-origin: 0 0;
-}
-/* 航线层 oversize 4×（解码面≈4×mapW，与源 3840×1920 配对盖住 DPR3×s≈2.3 需求；
-   深放大带本来就在淡出，线稿软化可接受——全宽高密度会撞 4096 纹理上限） */
-.routes-img {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 400%;
-  height: 400%;
-  transform: scale(0.25);
-  -webkit-transform: scale(0.25);
-  transform-origin: 0 0;
-  will-change: opacity;
-}
-/* 细节层：足迹区域裁剪（viewBox 700 170 180 120 的 12 倍密度源 2160×1440），
-   父级裁剪定位，子图 12 倍 oversize + scale(1/12) 回位；放大带才淡入。
-   解码面=CSS×oversize 与源分辨率是两道独立瓶颈，都按 12 配对 s_max=4×DPR=3 需求
-   （2026-11-26 验算：旧 4× oversize 解码面仅 674px，s=4 DPR3 需求 2022px——只换源无效） */
-.detail-clip {
-  position: absolute;
-  left: 70%;
-  top: 34%;
-  width: 18%;
-  height: 24%;
-  overflow: hidden;
-  will-change: opacity;
-}
-/* 瓦片（GridLayer 同构）：元素 1/3 区域（33.3333%×50% of clip），oversize 12×
-   与整图同解码密度（0.06·mapW×12=674px≈s4·DPR3 需求 674px，成对配置铁律）——
-   400%=33.3333%×12、600%=50%×12，scale(1/12) 回位。每片 720×720 源，
-   出区卸载后零解码常驻 */
-.tile-img {
-  position: absolute;
-  width: 400%;
-  height: 600%;
-  transform: scale(0.0833333);
-  -webkit-transform: scale(0.0833333);
-  transform-origin: 0 0;
-  /* 淡入（Leaflet fadeAnimation 同构）：挂载 opacity 0，位图 bindload 后
-     .tile-in 过渡到 1（250ms，Leaflet 默认值）——避免加载完瞬间硬切跳出 */
-  opacity: 0;
-}
-.tile-img.tile-in {
-  opacity: 1;
-  transition: opacity 0.25s;
-}
-/* markers 独立层：无自身 transform（位置由画布 scale 天然吸附到地图点），
-   尺寸反缩放走 em 体系——WXS 每帧写 font-size=14/s，标记屏幕尺寸/热区恒定。
-   （旧方案层 scale(1/s) 绕原点缩放会把标记位置除以 s，缩放后标记飞离地图点，已废） */
-.markers-layer {
+/* 地图画布：全屏铺底，内容逐帧 ctx 绘制（触摸由 .page catch 统一收口） */
+.map {
   position: absolute;
   left: 0;
   top: 0;
   width: 100%;
   height: 100%;
-}
-
-/* 标记：锚点在地图画布内的百分比处（与 svg 同一投影），随拖动缩放联动。
-   全部尺寸用 em（1em = 14/s px），屏幕像素 = em值 × 14，与缩放无关。
-   热区 1.714em(24px) 以锚点为中心：盒子 margin 负偏移半宽，子元素坐标相应换算 */
-.marker {
-  position: absolute;
-  /* 44px 触控热区（iOS HIG/Material/WCAG 2.5.5 共识最小值）：视觉 dot 仅 10px，
-     单手点按命中率低。热区上限由标记间距约束——最紧机型 375×667 下河内-金边
-     屏幕间距 = 6.62%×mapH×s0 ≈ 44px，与热区直径临界相切不重叠，无点按歧义 */
-  width: 3.143em;
-  height: 3.143em;
-  margin: -1.571em 0 0 -1.571em;
-}
-.dot {
-  position: absolute;
-  /* 盒中心 22px - dot 半径 5px = 17px = 1.214em：dot/pulse 中心恒在锚点 */
-  left: 1.214em;
-  top: 1.214em;
-  width: 0.714em;
-  height: 0.714em;
-  border-radius: 50%;
-  background: #a4452c;
-  box-shadow: 0 0 0 2px #f8f4ec;
-}
-.pulse {
-  position: absolute;
-  left: 1.214em;
-  top: 1.214em;
-  width: 0.714em;
-  height: 0.714em;
-  border-radius: 50%;
-  border: 0.107em solid #a4452c;
-  animation: pulse 2.4s ease-out infinite;
-}
-@keyframes pulse {
-  0% { transform: scale(1); opacity: 0.9; }
-  100% { transform: scale(3.6); opacity: 0; }
-}
-.label {
-  position: absolute;
-  /* 22px 半宽 + 12px 原间隙 = 34px = 2.429em：扩热区后 dot 与文字关系不变 */
-  left: 2.429em;
-  top: -0.286em;
-  background: rgba(255, 253, 248, 0.94);
-  border: 0.071em solid #e2d9c8;
-  border-radius: 0.143em;
-  padding: 0.214em 0.643em;
-  white-space: nowrap;
-}
-/* 有手帖的城市：品牌红边提示可点 */
-.label-link {
-  border-color: #a4452c;
-  box-shadow: 0 2px 8px rgba(164, 69, 44, 0.14);
-}
-.label-left {
-  left: auto;
-  right: 2.429em;
-  text-align: right;
-}
-.label-name {
-  font-size: 1em;
-  font-weight: 700;
-  color: #2c2620;
-}
-.label-country {
-  font-size: 0.786em;
-  color: #6b6257;
-  margin-left: 0.286em;
 }
 
 /* 浮层：品牌条（上）与统计条（下），不拦截地图拖动 */
@@ -165,7 +25,7 @@
   left: 0;
   right: 0;
   top: 0;
-  /* 沉浸式全屏：避开状态栏与胶囊按钮 */
+  /* 沉浸式全屏：避开状态栏与胶囊按钮（inline padding-top 精确避让，css 兜底） */
   padding: calc(12px + env(safe-area-inset-top)) 16px 10px;
   background: linear-gradient(to bottom, rgba(248, 244, 236, 0.96), rgba(248, 244, 236, 0.75) 70%, rgba(248, 244, 236, 0));
   font-size: 13px;

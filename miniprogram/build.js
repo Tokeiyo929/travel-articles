@@ -139,60 +139,6 @@ function loadGeoData() {
   };
 }
 
-// 环经线（±180）跳变处断开，避免俄罗斯东端横穿整张图
-function ringToPath(ring) {
-  const segs = [];
-  let cur = [];
-  for (let i = 0; i < ring.length; i += 1) {
-    const [lng, lat] = ring[i];
-    if (cur.length && Math.abs(lng - ring[i - 1][0]) > 180) {
-      segs.push(cur);
-      cur = [];
-    }
-    cur.push([projX(lng).toFixed(1), projY(lat).toFixed(1)]);
-  }
-  if (cur.length) segs.push(cur);
-  return segs
-    .filter((s) => s.length > 2)
-    .map((s) => `M${s.map((p) => p.join(" ")).join("L")}Z`)
-    .join("");
-}
-
-function geoToSvgPath(geometry) {
-  const polys = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
-  return polys.map((poly) => poly.map(ringToPath).join("")).join("");
-}
-
-async function ensureMapSvg(force) {
-  const outFile = path.join(__dirname, "assets", "world-map.svg");
-  if (fs.existsSync(outFile) && !force) {
-    console.log("[SKIP] assets/world-map.svg 已存在（--force-map 重新生成）");
-    return;
-  }
-  const geo = loadGeoData();
-  const paths = [];
-  for (const f of geo.features) {
-    if (f.id === "ATA" || (f.properties && f.properties.name === "Antarctica")) continue; // 南极不画
-    const d = geoToSvgPath(f.geometry);
-    if (d) paths.push(`<path d="${d}"/>`);
-  }
-  // 经纬网：经线每 30°，纬线每 30°
-  const grid = [];
-  for (let lng = -150; lng <= 180; lng += 30) {
-    grid.push(`<line x1="${projX(lng)}" y1="0" x2="${projX(lng)}" y2="${MAP_H}"/>`);
-  }
-  for (let lat = 60; lat >= LAT_BOTTOM; lat -= 30) {
-    grid.push(`<line x1="0" y1="${projY(lat)}" x2="${MAP_W}" y2="${projY(lat)}"/>`);
-  }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${MAP_W} ${MAP_H}">`
-    + `<g fill="none" stroke="#e2d9c8" stroke-width="0.8" stroke-dasharray="3 4" opacity="0.8">${grid.join("")}</g>`
-    + `<g fill="#e9e0cc" stroke="#b9a888" stroke-width="0.7" stroke-linejoin="round">${paths.join("")}</g>`
-    + `</svg>`;
-  fs.mkdirSync(path.dirname(outFile), { recursive: true });
-  fs.writeFileSync(outFile, svg);
-  console.log(`[OK] assets/world-map.svg（${(fs.statSync(outFile).size / 1024).toFixed(0)}KB，${paths.length} 个国家面）`);
-}
-
 function buildVisited() {
   const raw = JSON.parse(fs.readFileSync(path.join(ROOT, "visited-cities.json"), "utf8"));
   const cities = raw.cities.map((c) => {
@@ -216,24 +162,6 @@ function buildVisited() {
 const MODE_COLOR = { flight: "#a4452c", train: "#5b6470" };
 const MODE_LABEL = { flight: "航班", train: "车次" };
 
-// 等距圆柱下两点间带一点弧度的虚线（Q 曲线，恒向北弓）
-function journeyPath(from, to) {
-  const x1 = projX(from.lng);
-  const y1 = projY(from.lat);
-  const x2 = projX(to.lng);
-  const y2 = projY(to.lat);
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const dist = Math.hypot(dx, dy);
-  if (dist < 1) return { line: "", from: [x1, y1], to: [x2, y2] };
-  let nx = -dy / dist;
-  let ny = dx / dist;
-  if (ny > 0) { nx = -nx; ny = -ny; } // 弓向北
-  const bow = dist * 0.12;
-  const line = `M${x1.toFixed(1)} ${y1.toFixed(1)}Q${(x1 + dx / 2 + nx * bow).toFixed(1)} ${(y1 + dy / 2 + ny * bow).toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
-  return { line, from: [x1, y1], to: [x2, y2] };
-}
-
 function buildJourneys() {
   const raw = JSON.parse(fs.readFileSync(path.join(ROOT, "journeys.json"), "utf8"));
   const journeys = (raw.journeys || []).map((j) => ({
@@ -245,27 +173,77 @@ function buildJourneys() {
     trip: j.trip || null
   }));
   journeys.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-
-  // 路线叠层 SVG，坐标与 world-map.svg 同一投影
-  const parts = [];
-  for (const j of journeys) {
-    const color = MODE_COLOR[j.mode];
-    const { line, from, to } = journeyPath(j.from, j.to);
-    if (!line) continue;
-    parts.push(`<path d="${line}" fill="none" stroke="${color}" stroke-width="2.5" stroke-dasharray="7 5"/>`);
-    for (const [x, y] of [from, to]) {
-      parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="#f8f4ec" stroke="${color}" stroke-width="2"/>`);
-    }
-  }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${MAP_W} ${MAP_H}">${parts.join("")}</svg>`;
-  // 连线层落成包内文件：小程序 image 对 URL-encoded SVG data URI 渲染不稳，底图同款本地路径最稳
-  let routesSvg = "";
-  if (journeys.length) {
-    fs.writeFileSync(path.join(__dirname, "assets", "routes.svg"), svg);
-    routesSvg = "/assets/routes.svg";
-  }
   console.log(`[OK] journeys: ${journeys.length} 段（${journeys.filter((j) => j.mode === "flight").length} 飞 / ${journeys.filter((j) => j.mode === "train").length} 车）`);
-  return { journeys, routesSvg, modeLabel: MODE_LABEL };
+  return { journeys, modeLabel: MODE_LABEL };
+}
+
+// ---------- Canvas 矢量地图数据 ----------
+
+// 量化整数坐标：viewBox 1000×500 投影值 ×10（0.1 单位精度），绘制时 /10。
+// Canvas 2D 逐帧重绘要的是数字数组而非 SVG path 文本；0.1 单位 ≈ s=4 DPR3 时
+// 半个物理像素，110m 源数据本身精度在屏幕上不可辨，量化无视觉损失
+const q10 = (v) => Math.round(v * 10);
+
+// 与 journeyPath 同公式：预投影的航线 Q 控制点（弓向北），运行时 quadraticCurveTo 直进
+function qCurve(from, to) {
+  const x1 = projX(from.lng);
+  const y1 = projY(from.lat);
+  const x2 = projX(to.lng);
+  const y2 = projY(to.lat);
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1) return null;
+  let nx = -dy / dist;
+  let ny = dx / dist;
+  if (ny > 0) { nx = -nx; ny = -ny; } // 弓向北
+  const bow = dist * 0.12;
+  return [x1, y1, x1 + dx / 2 + nx * bow, y1 + dy / 2 + ny * bow, x2, y2];
+}
+
+// 地理数据 → data/map-geo.js：国家多边形（量化扁平坐标）+ 航线段。
+// 环经线（±180）跳变处断开与 ringToPath 同规则；南极不画同先例。
+// 自定义紧凑序列化（writeData 的 pretty JSON 会把每个数字拆一行，体积×20）
+function buildMapGeo() {
+  const geo = loadGeoData();
+  const ringToFlat = (ring) => {
+    const segs = [];
+    let cur = [];
+    for (let i = 0; i < ring.length; i += 1) {
+      const [lng, lat] = ring[i];
+      if (cur.length && Math.abs(lng - ring[i - 1][0]) > 180) {
+        segs.push(cur);
+        cur = [];
+      }
+      cur.push(q10(projX(lng)), q10(projY(lat)));
+    }
+    if (cur.length) segs.push(cur);
+    return segs.filter((s) => s.length >= 6); // <3 点的碎段不画（SVG 版同滤）
+  };
+  const world = [];
+  for (const f of geo.features) {
+    if (f.id === "ATA" || (f.properties && f.properties.name === "Antarctica")) continue;
+    const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
+    const rings = polys.flat().map(ringToFlat).filter((r) => r.length);
+    if (rings.length) world.push([f.properties ? f.properties.name : f.id, rings]);
+  }
+  const routes = [];
+  const raw = JSON.parse(fs.readFileSync(path.join(ROOT, "journeys.json"), "utf8"));
+  for (const j of raw.journeys || []) {
+    const c = qCurve(j.from, j.to);
+    if (c) routes.push([...c.map(q10), j.mode === "train" ? 1 : 0]);
+  }
+  console.log(`[OK] map-geo: ${world.length} 个国家面，${routes.length} 段航线`);
+  return { world, routes };
+}
+
+// 紧凑写出：数字数组一行、国家一环一行，条目级 JSON.stringify——体积与可读性折中
+function writeMapGeo(value) {
+  const file = path.join(OUT_DIR, "map-geo.js");
+  const ser = (arr) => JSON.stringify(arr);
+  const body = `// 由 build.js 生成，勿手改\n// 量化整数坐标（viewBox×10，绘制时 /10）；world: [国名, [环...] ]，环=[x,y,x,y,...]；routes: [x1,y1,cx,cy,x2,y2,mode]\nmodule.exports = {\n  world: [\n${value.world.map((c) => `    [${JSON.stringify(c[0])},${c[1].map(ser).join(",")}]`).join(",\n")}\n  ],\n  routes: [\n${value.routes.map(ser).join(",\n")}\n  ]\n};\n`;
+  fs.writeFileSync(file, body);
+  console.log(`[OK] data/map-geo.js（${(fs.statSync(file).size / 1024).toFixed(0)}KB）`);
 }
 
 function main() {
@@ -289,16 +267,8 @@ function main() {
     visited: buildVisited(),
     ...buildJourneys()
   });
+  // Canvas 地图引擎的矢量数据（国家面+航线），与 articles.js 同源同批生成
+  writeMapGeo(buildMapGeo());
 }
 
-const wantMap = process.argv.includes("--map") || process.argv.includes("--force-map");
-if (wantMap) {
-  ensureMapSvg(process.argv.includes("--force-map"))
-    .then(main)
-    .catch((e) => {
-      console.error(e);
-      process.exit(1);
-    });
-} else {
-  main();
-}
+main();

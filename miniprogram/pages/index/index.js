@@ -1,120 +1,104 @@
 const DB = require("../../data/articles.js");
-// 逻辑与渲染分离的唯一真源：bounds/淡化分带/初始视图/标记字号全在 map-logic.js
-// （手势 wxs require 的是本文件逐字节复制出的 map-logic.wxs，ci/test-map.mjs 断言一致）
+// 逻辑与渲染分离的唯一真源：平面坐标/bounds/淡化分带/初始视图/手感常数全在 map-logic.js
+//（map-gesture 状态机与 map-draw 绘制同源引用，ci/test-map.mjs 门禁覆盖三者）
 const logic = require("./map-logic.js");
+const draw = require("./map-draw.js");
+const { createGesture } = require("./map-gesture.js");
 
 Page({
   data: {
-    visited: [],
     cityCount: 0,
     countryCount: 0,
-    mapW: 0,
-    mapH: 0,
-    areaW: 0,
-    areaH: 0,
-    // 初始视图（onLoad 算好即渲染，不依赖首次触摸）：
-    // cover 缩放铺满全屏 + 对准足迹区中心
-    initTf: "",
-    initMarkersFont: "",
-    // LOD 初始不透明度（s0≈1.8 概览带：航线全显、细节层隐藏）
-    initRoutesOpacity: "1",
-    initDetailOpacity: "0",
-    // L2 细节层瓦片挂载清单（regionTiles 产物，onMapSettle 手势落位后更新；
-    // k=i:j 稳定 key 复用 DOM=keepBuffer 等价）。初始空=细节层 s<2.25 不挂
-    tiles: [],
-    // 瓦片淡入（Leaflet GridLayer fadeAnimation 同构）：新挂载 opacity 0，bindload
-    // 置位后过渡到 1；onMapSettle 裁剪 tileOn 到新清单键集=未变瓦片不重播不闪
-    tileOn: {},
-    initTx: 0,
-    initTy: 0,
-    initS: 1,
-    brandPadTop: 12,
-    // WXS 探针开关（v14 设计）：默认关=生产零 onWxsTouch 桥调用；联调/回归用
-    // page.setData({debug:true}) 临时打开，下次 touchstart 缓存进 st.debug 生效
-    debug: false
+    brandPadTop: 12
   },
   onLoad() {
     const visited = DB.visited || [];
     // 窗口信息一次取齐（getSystemInfoSync 已废弃，官方迁移指南推荐 getWindowInfo）；
     // 极老基础库保底走 getSystemInfoSync
-    let areaW, areaH, statusBarHeight;
+    let win;
     try {
-      const win = wx.getWindowInfo();
-      areaW = win.windowWidth;
-      areaH = win.windowHeight;
-      statusBarHeight = win.statusBarHeight;
+      win = wx.getWindowInfo();
     } catch (e) {
-      const sys = wx.getSystemInfoSync();
-      areaW = sys.windowWidth;
-      areaH = sys.windowHeight;
-      statusBarHeight = sys.statusBarHeight;
+      win = wx.getSystemInfoSync();
     }
-    // 放大版地图：宽 = 屏宽 2.4 倍（等距圆柱 2:1）
-    const mapW = Math.round(areaW * 2.4);
-    const mapH = Math.round(mapW / 2);
-
-    // 初始视图：cover 铺满 + 对准足迹中心（公式全在 map-logic.js）
-    const v0 = logic.initialView(visited, mapW, mapH, areaW, areaH);
-    const s0 = v0.s0;
-    const tx0 = v0.tx;
-    const ty0 = v0.ty;
-
-    // 顶部标题避让状态栏（env(safe-area-inset-top) 部分环境为 0）
-    const brandPadTop = (statusBarHeight || 20) + 6;
-
+    // 视口参数挂 this（canvas 侧每帧读取，setData 只留浮层文案要用的）
+    this._areaW = win.windowWidth;
+    this._areaH = win.windowHeight;
+    this._dpr = win.pixelRatio || 2;
+    this._visited = visited;
     this.setData({
-      visited,
       cityCount: visited.length,
       countryCount: new Set(visited.map((c) => c.country).filter(Boolean)).size,
-      mapW,
-      mapH,
-      areaW,
-      areaH,
-      initS: s0,
-      initTx: tx0,
-      initTy: ty0,
-      initTf: `translate3d(${tx0}px,${ty0}px,0) scale(${s0})`,
-      // 标记字号同出 logic（标记内尺寸全用 em，屏幕尺寸恒定）
-      initMarkersFont: logic.markerFont(s0),
-      brandPadTop
+      // 顶部标题避让状态栏（env(safe-area-inset-top) 部分环境为 0）
+      brandPadTop: (win.statusBarHeight || 20) + 6
     });
   },
-  // WXS 探针：回传手势引擎内部状态（真机/联调取证用，无需开发者工具）
-  onWxsTouch(e) {
-    this.setData({ wxsProbe: e || "?" });
+  onReady() {
+    wx.createSelectorQuery()
+      .select("#map")
+      .fields({ node: true, size: true })
+      .exec((res) => {
+        if (!res || !res[0] || !res[0].node) return;
+        const node = res[0].node;
+        // 物理分辨率 = 逻辑尺寸 × DPR：canvas 2d 缺省按 CSS 尺寸 1:1 建位图，
+        // 矢量锐度全靠这一步放大（等价 web 的 canvas.width = cssW * devicePixelRatio）
+        node.width = Math.round(res[0].width * this._dpr);
+        node.height = Math.round(res[0].height * this._dpr);
+        const ctx = node.getContext("2d");
+        ctx.scale(this._dpr, this._dpr); // 之后全按逻辑像素绘制，drawFrame 无需感知 dpr
+        this._ctx = ctx;
+        // 手势状态机：render 帧驱动重绘，onTap 做 tap slop 通过后的标记命中。
+        // canvas 节点自带 rAF（与屏幕刷新同频）则注入，缺省 setInterval 兜底
+        const opts = {
+          render: () => this.renderMap(),
+          onTap: (x, y) => this.onMapTap(x, y)
+        };
+        if (node.requestAnimationFrame) {
+          opts.requestFrame = (cb) => node.requestAnimationFrame(cb);
+          opts.cancelFrame = (id) => node.cancelAnimationFrame(id);
+        }
+        this._gesture = createGesture(opts);
+        // 初始视图：cover 铺满 + 对准足迹中心（公式全在 map-logic.js），注入即首帧重绘
+        const v0 = logic.initialView(this._visited, logic.MAP_W, logic.MAP_H, this._areaW, this._areaH);
+        this._gesture.configure({
+          mapW: logic.MAP_W,
+          mapH: logic.MAP_H,
+          areaW: this._areaW,
+          areaH: this._areaH,
+          initTx: v0.tx,
+          initTy: v0.ty,
+          initS: v0.s0
+        });
+      });
   },
-  // 瓦片挂载清单更新（WXS 三挂点每 settle 路径上报：startAnim 目标值/fling 实际
-  // 终值/touchcancel 落位，Leaflet GridLayer setView 语义——END 后算一次，不进
-  // 每帧路径）。tilesEqual 去重：清单不变跳过 setData，已挂 image 不重载不闪。
-  // tileOn 裁剪到新清单键集：清单中已有键保 true 不重播（keepBuffer 平滑），
-  // 出区清空键=回程重新挂载重播淡入
-  onMapSettle(e) {
-    if (!e || !this.data.mapW) return;
-    const tiles = logic.regionTiles(e.tx, e.ty, e.s, this.data.areaW, this.data.areaH, this.data.mapW, this.data.mapH);
-    if (logic.tilesEqual(tiles, this.data.tiles)) return;
-    const on = {};
-    for (let i = 0; i < tiles.length; i++) {
-      if (this.data.tileOn[tiles[i].k]) on[tiles[i].k] = true;
-    }
-    this.setData({ tiles, tileOn: on });
+  // 全帧重绘唯一入口：手势/动画帧回调里跑，静态帧零回调
+  renderMap() {
+    if (!this._ctx || !this._gesture) return;
+    const v = this._gesture.view();
+    draw.drawFrame(this._ctx, this._areaW, this._areaH, { tx: v.tx, ty: v.ty, s: v.s }, this._visited);
   },
-  // 瓦片位图解码完成：opacity 0→1 过渡（bindload 每片一次，END 后低频路径）；
-  // 整体对象替换而非 setData 路径键——k 含冒号，路径写法有歧义风险
-  onTileLoad(e) {
-    const k = e && e.currentTarget && e.currentTarget.dataset.k;
-    if (!k) return;
-    const on = Object.assign({}, this.data.tileOn);
-    on[k] = true;
-    this.setData({ tileOn: on });
+  // ---- 触摸事件转发（wxml 绑页面方法 → 手势状态机；WXS 层绑定随瓦片方案退场）----
+  onMapTouchStart(e) { if (this._gesture) this._gesture.touchstart(e); },
+  onMapTouchMove(e) { if (this._gesture) this._gesture.touchmove(e); },
+  onMapTouchEnd(e) { if (this._gesture) this._gesture.touchend(e); },
+  onMapTouchCancel(e) { if (this._gesture) this._gesture.touchcancel(e); },
+  // 回到初始视野（手势状态机收敛动画帧驱动回 configure 注入的初值）
+  onHomeTap() { if (this._gesture) this._gesture.home(); },
+  // 点按命中（手势层裁决 tap slop 后回传屏幕坐标）：拖动/捏合起手不算点按。
+  // 命中标记→有手帖进游记，没有则提示；空白处无动作（同旧行为）
+  onMapTap(x, y) {
+    if (!this._gesture || !this._visited) return;
+    const v = this._gesture.view();
+    const m = draw.hitMarker({ tx: v.tx, ty: v.ty, s: v.s }, x, y, this._visited);
+    if (m) this.openCity(m);
   },
-  // 点城市标记（WXS 手势层裁决 tap slop 后回传 payload：拖动/捏合起手落在标记上不算点按）：
-  // 有手帖进游记，没有则提示。500ms 节流：双击缩放与标记点按并存，防 navigateTo 双跳
-  openCity(payload) {
+  // 进手帖。500ms 节流：双击缩放与标记点按并存，双击第一击也点按，防 navigateTo 双跳
+  openCity(m) {
     const now = Date.now();
     if (this._lastOpen && now - this._lastOpen < 500) return;
     this._lastOpen = now;
-    const trip = payload && payload.trip;
-    const name = (payload && payload.name) || "此城";
+    const trip = m.trip;
+    const name = m.name || "此城";
     if (trip) {
       wx.navigateTo({ url: `/pages/trip/trip?id=${trip}` });
     } else {

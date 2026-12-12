@@ -1,11 +1,7 @@
 // 地图纯逻辑模块（逻辑与渲染分离的唯一真源）
-// - 页面逻辑层 index.js 直接 require 本文件
-// - mapGesture.wxs require 的是 ci/sync-map-logic.mjs 把本文件原样复制出的
-//   map-logic.wxs（WXS 只能 require .wxs，不能 require .js）
-// - ci/test-map.mjs 做纯函数单测 + WXS 沙盒手势模拟，全程不依赖微信开发者工具
-// 铁律：本文件必须保持 WXS 兼容的 ES5 子集（只用 var/function/Math 数学，
-//       禁模板串/箭头/let/const/解构/简写对象属性），改完必须跑：
-//       node ci/sync-map-logic.mjs && node ci/test-map.mjs
+// - 页面逻辑层 index.js / map-gesture.js（Canvas 手势状态机）/ map-draw.js（Canvas
+//   绘制）直接 require 本文件
+// - ci/test-map.mjs 做纯函数单测 + JS 沙盒手势模拟，全程不依赖微信开发者工具
 // 手感调参只动 FADES（缩放分带）/ FLING（惯性）/ ANIM（收敛动画）/ TAP2（双指轻点）/
 // RUBBER_C（橡皮筋刚度）常数
 // （口径：maplibre zoom 分带惯例，Leaflet Map.Drag 闭式惯性滑行（DragHandler._onDragEnd
@@ -16,13 +12,16 @@
 //  双击按住拖动缩放 TapDragZoomHandler（dy/128 增量→zoom，向下拖=放大，只消费 y 不平移））
 
 var FADES = {
-  routesOut: [2.3, 2.8], // 航线+经纬网层（概览元素）：s 2.3→2.8 线性淡出
-  detailIn: [2.5, 3.0]   // 细节区域层（放大锐化）：s 2.5→3.0 线性淡入，与上带 2.5-2.8 交叉淡化
+  routesOut: [2.3, 2.8] // 航线+经纬网（概览元素）：s 2.3→2.8 线性淡出（矢量渲染下陆地无限锐利，无细节层分带）
 };
+// 地图平面坐标系（唯一真源）：viewBox 1000×500 的等距圆柱平面。build.js 投影/量化、
+// map-draw 绘制、手势 bounds 全用这一组——改地图尺寸只动这里（与 index 无关的
+// build.js 侧常量漂移由 ci 门禁兜底）
+var MAP_W = 1000;
+var MAP_H = 500;
 var SCALE_MIN = 1;
 var SCALE_MAX = 4;
 var RUBBER_C = 0.55; // WebKit iOS 橡皮筋刚度系数（UIScrollView 同款）
-var MARKER_EM = 14;  // 标记 em 基准：font-size = 14/s px，标记屏幕尺寸恒定
 var DOUBLE_SLOP = 40; // 双击两击最大间距 px（Flutter GestureDetector doubleTapSlop 惯例，平方比较）
 var TAP_MOVE = 8;     // tap slop：单指触摸累计位移门槛 px——双击判定与标记点按共用（拖动后不算 tap）
 // 双指轻点缩小（maplibre TapZoomOut 同款：两指同点、短暂停留、同时抬起 → 缩小 1 级）
@@ -38,20 +37,6 @@ var TAP2 = {
 var TAPDRAG = {
   pxPerZoom: 128
 };
-// 瓦片金字塔（预研基座，尚未接入运行时渲染）：三层整图 LOD（L0/L1/L2）的深放大
-// 极限与内存占用都卡在「全图一张位图」——真优化是按视口切片按需挂载（78ba201 注）。
-// 瓦片边长=地图平面单位（L0 3600×1800 / 600 → 6×3 网格；生成脚本按层源分辨率等比
-// 切片）。TILE_PAD 张预取缓冲（Leaflet GridLayer keepBuffer 惯例）
-var TILE = 600;
-var TILE_PAD = 1;
-// L2 细节层瓦片网格（真实接入参数，动态坐标系）：区域占画布比例与 wxss .detail-clip
-// 百分比同源（left 70% top 34% w 18% h 24%），cols/rows=切片网格（map-detail.png
-// 2160×1440 按 3×2 等切，每片源 720×720）。收益口径（2026-11-26 调研 Leaflet
-// GridLayer 后实算）：足迹区在 s=4 视口下横向仅 ~97.5 单位 < 区域宽——区域内必全挂
-// 6 片，瓦片化无分辨率收益；真收益=prune 语义的按需卸载：足迹区外深放大时整张
-// 2160×1440 常驻解码（~12.4MB RGBA）被卸成 0 片。keepBuffer「延迟卸载防闪烁」由
-// wx:key 稳定 + setData DOM 复用等价提供（key 保留的 image 不重载不闪）
-var L2TILE = { fx: 0.7, fy: 0.34, fw: 0.18, fh: 0.24, cols: 3, rows: 2 };
 // 松手惯性（Leaflet Map.Drag 闭式模型）：松手用尾采样速度一次规划总位移+时长，
 // 帧驱动 ease-out 滑行到位（PosAnimation 同款曲线）；撞界即停无回弹
 var FLING = {
@@ -78,8 +63,6 @@ function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 function band(s, a, b) { var f = (s - a) / (b - a); return f < 0 ? 0 : (f > 1 ? 1 : f); }
 
 function routesOpacity(s) { return 1 - band(s, FADES.routesOut[0], FADES.routesOut[1]); }
-
-function detailOpacity(s) { return band(s, FADES.detailIn[0], FADES.detailIn[1]); }
 
 // 当前 scale 下的合法位移范围；内容短于视口时固定居中
 // 居中语义：ty = (areaH - mapH*s)/2 = -maxY/2（内容下移居中，非上移）
@@ -190,11 +173,6 @@ function tapDragFactor(dy) {
   return Math.pow(2, dy / TAPDRAG.pxPerZoom);
 }
 
-// 标记 em 反缩放字号（千分位取整防每帧抖动）
-function markerFont(s) {
-  return Math.round(MARKER_EM * 1000 / s) / 1000 + 'px';
-}
-
 // 初始视图：cover 缩放铺满 + 对准足迹中心（无足迹退回欧亚大陆腹地）
 function initialView(visited, mapW, mapH, areaW, areaH) {
   var fx = 0.5, fy = 0.35;
@@ -212,88 +190,17 @@ function initialView(visited, mapW, mapH, areaW, areaH) {
   return { s0: s0, tx: tx, ty: ty };
 }
 
-// 瓦片网格规格：行列数（尾差 0.001 容忍浮点整除）
-function tileGrid(mapW, mapH, tile) {
-  return { cols: Math.ceil((mapW - 0.001) / tile), rows: Math.ceil((mapH - 0.001) / tile) };
-}
-
-// 当前视口覆盖的瓦片行列（Leaflet GridLayer 同款数学，预研基座——手势 END 后逻辑层
-// 调用一次 setData 更新挂载清单，不进 WXS 每帧路径）：视口在地图坐标的
-// [x0,x1]×[y0,y1]（画布变换逆推 screenX = p*s + tx → p = (x - tx)/s），瓦片 i 覆盖
-// [i*tile,(i+1)*tile)，行列号 floor 区间 ±pad 预取，钳到网格界内；视口完全出图返 []
-function visibleTiles(tx, ty, s, areaW, areaH, mapW, mapH, tile, pad) {
-  var g = tileGrid(mapW, mapH, tile);
-  var x0 = -tx / s, x1 = (areaW - tx) / s;
-  var y0 = -ty / s, y1 = (areaH - ty) / s;
-  var i0 = Math.floor(x0 / tile) - pad, i1 = Math.floor((x1 - 0.001) / tile) + pad;
-  var j0 = Math.floor(y0 / tile) - pad, j1 = Math.floor((y1 - 0.001) / tile) + pad;
-  i0 = Math.max(0, i0); j0 = Math.max(0, j0);
-  i1 = Math.min(g.cols - 1, i1); j1 = Math.min(g.rows - 1, j1);
-  var tiles = [], i, j;
-  for (j = j0; j <= j1; j++) {
-    for (i = i0; i <= i1; i++) tiles.push({ i: i, j: j });
-  }
-  return tiles;
-}
-
-// L2 细节层区域瓦片清单（真实接入版）：视口地图矩形 [x0,x1]×[y0,y1]（画布变换
-// 逆推，同 visibleTiles）与 L2 区域矩形求交，空交返 []（足迹区外深放大=0 片挂载）；
-// 非空交在区域网格内 floor 行列 ±pad 预取、钳到 [0,cols-1]/[0,rows-1]（Leaflet
-// _pxBoundsToTileRange+keepBuffer 边界同构）。tile 尺寸按画布动态（fw·mapW/cols），
-// k=i:j 作 wx:key（稳定 key=setData DOM 复用=keepBuffer 等价，见 L2TILE 注）
-function regionTiles(tx, ty, s, areaW, areaH, mapW, mapH) {
-  // LOD 带联动：s 低于淡入带下沿（detailIn[0]-0.25 预挂缓冲）不挂——初始视野与
-  // 区域有窄条交叠，无此判定 s=1 也全挂 6 片（带外白挂 ~12.4MB 解码）
-  if (s < FADES.detailIn[0] - 0.25) return [];
-  var x0 = -tx / s, x1 = (areaW - tx) / s;
-  var y0 = -ty / s, y1 = (areaH - ty) / s;
-  var rx0 = L2TILE.fx * mapW, rx1 = (L2TILE.fx + L2TILE.fw) * mapW;
-  var ry0 = L2TILE.fy * mapH, ry1 = (L2TILE.fy + L2TILE.fh) * mapH;
-  if (x1 <= rx0 || x0 >= rx1 || y1 <= ry0 || y0 >= ry1) return [];
-  var tw = (L2TILE.fw * mapW) / L2TILE.cols;
-  var th = (L2TILE.fh * mapH) / L2TILE.rows;
-  var i0 = Math.floor((Math.max(x0, rx0) - rx0) / tw) - TILE_PAD;
-  var i1 = Math.floor((Math.min(x1, rx1) - rx0 - 0.001) / tw) + TILE_PAD;
-  var j0 = Math.floor((Math.max(y0, ry0) - ry0) / th) - TILE_PAD;
-  var j1 = Math.floor((Math.min(y1, ry1) - ry0 - 0.001) / th) + TILE_PAD;
-  i0 = Math.max(0, i0); j0 = Math.max(0, j0);
-  i1 = Math.min(L2TILE.cols - 1, i1); j1 = Math.min(L2TILE.rows - 1, j1);
-  var tiles = [], i, j;
-  for (j = j0; j <= j1; j++) {
-    for (i = i0; i <= i1; i++) tiles.push({ i: i, j: j, k: i + ':' + j });
-  }
-  return tiles;
-}
-
-// 瓦片清单去重（onMapSettle→setData 前判定）：k 键序列浅比较——清单不变就不 setData，
-// 已挂 image 不重载不闪（wx:key 稳定 + 跳过 setData = keepBuffer「延迟卸载防闪烁」等价）
-function tilesEqual(a, b) {
-  if (a === b) return true;
-  if (!a || !b || a.length !== b.length) return false;
-  var i;
-  for (i = 0; i < a.length; i++) {
-    if (a[i].k !== b[i].k) return false;
-  }
-  return true;
-}
-
 module.exports = {
   FADES: FADES,
+  MAP_W: MAP_W,
+  MAP_H: MAP_H,
   SCALE_MIN: SCALE_MIN,
   SCALE_MAX: SCALE_MAX,
   RUBBER_C: RUBBER_C,
-  MARKER_EM: MARKER_EM,
   DOUBLE_SLOP: DOUBLE_SLOP,
   TAP_MOVE: TAP_MOVE,
   TAP2: TAP2,
   TAPDRAG: TAPDRAG,
-  TILE: TILE,
-  TILE_PAD: TILE_PAD,
-  L2TILE: L2TILE,
-  tileGrid: tileGrid,
-  visibleTiles: visibleTiles,
-  regionTiles: regionTiles,
-  tilesEqual: tilesEqual,
   FLING: FLING,
   ANIM: ANIM,
   velocityFrom: velocityFrom,
@@ -304,7 +211,6 @@ module.exports = {
   clamp: clamp,
   band: band,
   routesOpacity: routesOpacity,
-  detailOpacity: detailOpacity,
   bounds: bounds,
   rubberOffset: rubberOffset,
   rubberClamp: rubberClamp,
@@ -312,6 +218,5 @@ module.exports = {
   pinchAnchor: pinchAnchor,
   dblTapTarget: dblTapTarget,
   tapDragFactor: tapDragFactor,
-  markerFont: markerFont,
   initialView: initialView
 };

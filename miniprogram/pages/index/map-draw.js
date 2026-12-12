@@ -1,0 +1,274 @@
+// Canvas 矢量地图绘制：点亮图的本质是画多边形，不是看地图。
+// 数据源 data/map-geo.js（构建期投影+量化：环扁平整数坐标 /10 = 平面单位，
+// viewBox 1000×500）；视图由 index.js 维护 st={tx,ty,s}，手势帧在逻辑层算完
+// 直接重绘，全程零 setData。视觉参数逐项对齐旧 SVG 图层（陆地/网格/航线/标记
+// 同色同宽同虚线），位图 LOD（L0/L1/L2 瓦片）随光栅化管线一并退役——矢量直出
+// 深放大不糊。标记层随引擎画进 canvas（屏幕恒定尺寸），点按命中测试在 index.js
+// 走屏幕坐标（帧路径零 setData）
+const GEO = require("../../data/map-geo.js");
+const logic = require("./map-logic.js");
+
+// 平面坐标系（map-logic 唯一真源）：visited 百分比、经纬网、量化环都折算到这组单位
+const MAP_W = logic.MAP_W;
+const MAP_H = logic.MAP_H;
+
+const PAPER = "#fffdf8";
+const LAND_FILL = "#e9e0cc";
+const LAND_STROKE = "#b9a888";
+const GRID_STROKE = "#e2d9c8";
+const ROUTE_COLOR = { 0: "#a4452c", 1: "#5b6470" }; // 0=flight 1=train
+const ROUTE_ENDPOINT_FILL = "#f8f4ec";
+// 标记屏幕恒定尺寸（对齐旧 CSS em 体系：1em=14px 屏幕值）
+const DOT_R = 5;
+const DOT_RING = 2;
+const HIT_R = 22; // 触控热区半径（旧 .marker 44px 热区同值，iOS HIG 下限）
+const NAME_FONT = 14;
+const COUNTRY_FONT = 11;
+const LABEL_PAD_X = 9;
+const LABEL_PAD_Y = 4;
+const LABEL_GAP = 12; // dot 边缘到 label 的间隙
+const LABEL_RADIUS = 2;
+
+// 几何解码（首帧一次）：量化整数即用，绘制时 /10；不预转换数组，避免 10k 点
+// 复制一份内存——除法在绘制热路径的代价远小于一次性数组拷贝
+// visited 百分比→平面单位：x×MAP_W/100（0-100→0-1000 宽）、y×MAP_H/100（build.js pctY 同投影）
+function geo() {
+  return GEO;
+}
+
+// visited 城市百分比 → 平面单位
+function cityPlane(m) {
+  return [(m.x / 100) * MAP_W, (m.y / 100) * MAP_H];
+}
+
+// 平面坐标 → 屏幕坐标（canvas 逻辑像素）：screen = plane * s + t
+function planeToScreen(st, x, y) {
+  return [(x * st.s + st.tx), (y * st.s + st.ty)];
+}
+
+// 屏幕坐标 → 平面单位
+function screenToPlane(st, x, y) {
+  return [(x - st.tx) / st.s, (y - st.ty) / st.s];
+}
+
+// 标记命中：屏幕坐标距 dot 中心 ≤ HIT_R（22px 热区同旧 .marker），返回标记或 null。
+// 倒序遍历让后画的（上层）标记优先命中
+function hitMarker(st, x, y, markers) {
+  for (let i = markers.length - 1; i >= 0; i--) {
+    const m = markers[i];
+    const p = planeToScreen(st, cityPlane(m)[0], cityPlane(m)[1]);
+    const dx = x - p[0];
+    const dy = y - p[1];
+    if (dx * dx + dy * dy <= HIT_R * HIT_R) return m;
+  }
+  return null;
+}
+
+// 国家面：一次 beginPath 全部环，单次 fill+stroke（176 国 10k 点，合并 path 比
+// 逐国 beginPath 少一个数量级的绘制状态切换）
+function drawLand(ctx) {
+  const world = geo().world;
+  ctx.beginPath();
+  for (let c = 0; c < world.length; c++) {
+    const rings = world[c][1];
+    for (let r = 0; r < rings.length; r++) {
+      const ring = rings[r];
+      ctx.moveTo(ring[0] / 10, ring[1] / 10);
+      for (let i = 2; i < ring.length; i += 2) {
+        ctx.lineTo(ring[i] / 10, ring[i + 1] / 10);
+      }
+      ctx.closePath();
+    }
+  }
+  ctx.fillStyle = LAND_FILL;
+  ctx.fill();
+  ctx.strokeStyle = LAND_STROKE;
+  ctx.lineWidth = 0.7; // 平面单位：与 SVG stroke-width 同基准，缩放同比变粗
+  ctx.lineJoin = "round";
+  ctx.stroke();
+}
+
+// 经纬网：经线每 30°（-150..180），纬线每 30°（60..-60），随航线层同带淡出
+function drawGraticule(ctx, alpha) {
+  if (alpha <= 0) return;
+  ctx.save();
+  ctx.strokeStyle = GRID_STROKE;
+  ctx.lineWidth = 0.8;
+  ctx.setLineDash([3, 4]);
+  ctx.globalAlpha = 0.8 * alpha;
+  ctx.beginPath();
+  for (let lng = -150; lng <= 180; lng += 30) {
+    const x = ((lng + 180) / 360) * MAP_W;
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, MAP_H);
+  }
+  for (let lat = 60; lat >= -60; lat -= 30) {
+    const y = ((83 - lat) / 143) * MAP_H;
+    ctx.moveTo(0, y);
+    ctx.lineTo(MAP_W, y);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+// 二次贝塞尔部分曲线：生长动画把 Q 曲线截到 t∈[0,1]——de Casteljau 截断仍是
+// 二次曲线，控制点 C' = P0 + t(C-P0)，终点 = B(t)
+function qPartial(x1, y1, cx, cy, x2, y2, t) {
+  const u = 1 - t;
+  return {
+    cx: x1 + (cx - x1) * t,
+    cy: y1 + (cy - y1) * t,
+    x2: u * u * x1 + 2 * u * t * cx + t * t * x2,
+    y2: u * u * y1 + 2 * u * t * cy + t * t * y2
+  };
+}
+
+// 航线层：虚线 Q 曲线 + 端点圆。progress 为每段生长进度数组（null=全部画完，
+// 概览静态帧走 null 免得数组开销）；<1 的段画部分曲线且端点圆只画起点
+function drawRoutes(ctx, alpha, progress) {
+  if (alpha <= 0) return;
+  const routes = geo().routes;
+  ctx.save();
+  ctx.setLineDash([7, 5]);
+  ctx.lineWidth = 2.5;
+  ctx.globalAlpha = alpha;
+  for (let i = 0; i < routes.length; i++) {
+    const r = routes[i];
+    const x1 = r[0] / 10, y1 = r[1] / 10, cx = r[2] / 10, cy = r[3] / 10;
+    const x2 = r[4] / 10, y2 = r[5] / 10;
+    const color = ROUTE_COLOR[r[6]];
+    const p = progress ? Math.max(0, Math.min(1, progress[i])) : 1;
+    if (p <= 0) continue;
+    let ex = x2, ey = y2, qx = cx, qy = cy;
+    if (p < 1) {
+      const part = qPartial(x1, y1, cx, cy, x2, y2, p);
+      qx = part.cx; qy = part.cy; ex = part.x2; ey = part.y2;
+    }
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(qx, qy, ex, ey);
+    ctx.stroke();
+    // 端点圆：r=4.5 纸底 + 色描边（对齐 SVG circle）；生长中的段只画起点圆
+    endpoint(ctx, x1, y1, color);
+    if (p >= 1) endpoint(ctx, x2, y2, color);
+  }
+  ctx.restore();
+}
+
+function endpoint(ctx, x, y, color) {
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+  ctx.fillStyle = ROUTE_ENDPOINT_FILL;
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.setLineDash([7, 5]); // 恢复航线虚线（后续段还要画）
+}
+
+// 标记层（屏幕恒定，restore 后以屏幕坐标画）：dot 5px + 纸色描边环 + 标签框。
+// linked（有手帖）标签走品牌红边，选中标记最后画压顶
+function drawMarkers(ctx, st, markers, selectedName) {
+  const ordered = selectedName
+    ? markers.slice().sort((a, b) => (a.name === selectedName) - (b.name === selectedName))
+    : markers;
+  for (let i = 0; i < ordered.length; i++) {
+    const m = ordered[i];
+    const p = planeToScreen(st, cityPlane(m)[0], cityPlane(m)[1]);
+    const sx = p[0], sy = p[1];
+    // dot：外环纸色 2px（旧 box-shadow spread）+ 内 5px 品牌红
+    ctx.beginPath();
+    ctx.arc(sx, sy, DOT_R + DOT_RING, 0, Math.PI * 2);
+    ctx.fillStyle = ROUTE_ENDPOINT_FILL;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(sx, sy, DOT_R, 0, Math.PI * 2);
+    ctx.fillStyle = "#a4452c";
+    ctx.fill();
+    // 标签框：右缘城市放左侧（buildVisited side 先例），余放右侧
+    drawLabel(ctx, m, sx, sy, m.name === selectedName);
+  }
+}
+
+function drawLabel(ctx, m, sx, sy, selected) {
+  ctx.font = "700 " + NAME_FONT + "px sans-serif";
+  const nameW = ctx.measureText(m.name).width;
+  let countryW = 0;
+  if (m.country) {
+    ctx.font = COUNTRY_FONT + "px sans-serif";
+    countryW = ctx.measureText(m.country).width + 4; // 0.286em≈4px 间距
+  }
+  const boxW = nameW + countryW + LABEL_PAD_X * 2;
+  const boxH = NAME_FONT + LABEL_PAD_Y * 2;
+  // dot 半热区 11px + 12px 间隙（旧 2.429em 定位同值）
+  const bx = m.side === "left" ? sx - HIT_R - LABEL_GAP - boxW : sx + HIT_R + LABEL_GAP;
+  const by = sy - boxH / 2;
+  ctx.beginPath();
+  roundRect(ctx, bx, by, boxW, boxH, LABEL_RADIUS);
+  ctx.fillStyle = "rgba(255, 253, 248, 0.94)";
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = m.trip ? "#a4452c" : "#e2d9c8";
+  if (selected) ctx.strokeStyle = "#a4452c";
+  ctx.stroke();
+  ctx.fillStyle = "#2c2620";
+  ctx.font = "700 " + NAME_FONT + "px sans-serif";
+  ctx.textBaseline = "middle";
+  if (m.side === "left") {
+    ctx.textAlign = "left";
+    ctx.fillText(m.name, bx + LABEL_PAD_X, sy + 0.5);
+    if (m.country) {
+      ctx.fillStyle = "#6b6257";
+      ctx.font = COUNTRY_FONT + "px sans-serif";
+      ctx.fillText(m.country, bx + LABEL_PAD_X + nameW + 4, sy + 0.5);
+    }
+  } else {
+    ctx.textAlign = "right";
+    ctx.fillText(m.name, bx + boxW - LABEL_PAD_X, sy + 0.5);
+    if (m.country) {
+      ctx.fillStyle = "#6b6257";
+      ctx.font = COUNTRY_FONT + "px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(m.country, bx + boxW - LABEL_PAD_X - countryW + 4, sy + 0.5);
+    }
+  }
+}
+
+// 兼容层：canvas 2d 标准有 ctx.roundRect，但基础库实现面不可赌，自绘四弧
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// 全帧重绘唯一入口：index.js 手势/动画帧调这一个。markers=visited（x/y 0-100
+// 百分比），progress=航线生长进度数组（null=静态全显），selectedName=城市卡选中
+function drawFrame(ctx, W, H, st, markers, opts) {
+  const o = opts || {};
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = PAPER;
+  ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.translate(st.tx, st.ty);
+  ctx.scale(st.s, st.s);
+  const ro = logic.routesOpacity(st.s); // 网格+航线概览带淡出（旧 L1 同款）
+  drawLand(ctx);
+  drawGraticule(ctx, ro);
+  drawRoutes(ctx, ro, o.progress || null);
+  ctx.restore();
+  drawMarkers(ctx, st, markers, o.selectedName || null);
+}
+
+module.exports = {
+  drawFrame,
+  planeToScreen,
+  screenToPlane,
+  hitMarker,
+  HIT_R,
+  geo
+};
