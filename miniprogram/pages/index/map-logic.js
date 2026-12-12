@@ -64,6 +64,12 @@ function band(s, a, b) { var f = (s - a) / (b - a); return f < 0 ? 0 : (f > 1 ? 
 
 function routesOpacity(s) { return 1 - band(s, FADES.routesOut[0], FADES.routesOut[1]); }
 
+// bbox 相交（Leaflet L.Bounds/maplibre aabb 剔除同式）：两矩形 [minX,minY,maxX,maxY]
+// 有公共区域即真，touch 即算（相邻国边线 0.7 平面单位不能裁没）——国家面视锥裁剪用
+function bboxOverlap(a, b) {
+  return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+}
+
 // 当前 scale 下的合法位移范围；内容短于视口时固定居中
 // 居中语义：ty = (areaH - mapH*s)/2 = -maxY/2（内容下移居中，非上移）
 function bounds(s, d) {
@@ -212,6 +218,7 @@ module.exports = {
   band: band,
   routesOpacity: routesOpacity,
   bounds: bounds,
+  bboxOverlap: bboxOverlap,
   rubberOffset: rubberOffset,
   rubberClamp: rubberClamp,
   anchorZoom: anchorZoom,

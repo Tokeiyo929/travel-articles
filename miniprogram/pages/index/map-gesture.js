@@ -51,32 +51,33 @@ function createGesture(opts) {
   }
 
   // 惯性滑行（Leaflet Map.Drag 闭式规划一次到位，帧驱动 ease-out）：
-  // 撞合法区边界即停（无回弹），真撞界时 tx/ty 与未钳 raw 分离
+  // 撞界轴锁定在界值、另一轴继续滑（maplibre camera 每帧独立 clamp 语义，无回弹）
+  // ——斜甩向边界时垂直分量不被吃掉；双轴都撞死或规划到位才停
   function startFling(v) {
     const plan = logic.flingPlan(v.vx, v.vy);
     if (!plan) return false;
     clearTimer();
     const x0 = st.tx, y0 = st.ty;
     const t0 = now();
+    let xs = null, ys = null; // 撞死轴的锁定界值（null=该轴仍在滑）
     phase("fling");
     loop(() => {
       const pr = (now() - t0) / plan.dur;
-      if (pr >= 1) {
-        st.tx = x0 + plan.dx; st.ty = y0 + plan.dy;
-        const b = logic.bounds(st.s, st.d);
-        st.tx = logic.clamp(st.tx, b.x[0], b.x[1]);
-        st.ty = logic.clamp(st.ty, b.y[0], b.y[1]);
-        render();
-        return false;
-      }
-      const rx = x0 + plan.dx * logic.flingEase(pr);
-      const ry = y0 + plan.dy * logic.flingEase(pr);
+      const e = logic.flingEase(pr >= 1 ? 1 : pr);
       const b = logic.bounds(st.s, st.d);
-      st.tx = logic.clamp(rx, b.x[0], b.x[1]);
-      st.ty = logic.clamp(ry, b.y[0], b.y[1]);
+      if (xs === null) {
+        const rx = x0 + plan.dx * e;
+        st.tx = logic.clamp(rx, b.x[0], b.x[1]);
+        if (st.tx !== rx) xs = st.tx; // 撞界：本帧落界值，之后 x 轴冻结
+      }
+      if (ys === null) {
+        const ry = y0 + plan.dy * e;
+        st.ty = logic.clamp(ry, b.y[0], b.y[1]);
+        if (st.ty !== ry) ys = st.ty;
+      }
       render();
-      if (st.tx !== rx || st.ty !== ry) return false; // 撞界即停
-      return true;
+      if (pr >= 1) return false;
+      return xs === null || ys === null; // 双轴撞死即停
     });
     return true;
   }

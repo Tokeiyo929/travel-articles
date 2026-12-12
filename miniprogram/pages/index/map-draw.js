@@ -64,12 +64,38 @@ function hitMarker(st, x, y, markers) {
   return null;
 }
 
-// 国家面：一次 beginPath 全部环，单次 fill+stroke（176 国 10k 点，合并 path 比
-// 逐国 beginPath 少一个数量级的绘制状态切换）
-function drawLand(ctx) {
+// 国家面 bbox 缓存（Leaflet 渲染管线核心思想：视口外不画）：首次绘制时对每国环集
+// 预计算 [minX,minY,maxX,maxY]（平面单位），外扩 1 容 stroke 边线与量化取整——
+// 深放大 s=4 时视口只覆盖平面 1/16，跳过绝大多数国家的 moveTo/lineTo
+let landBoxes = null;
+function landBBoxes() {
+  if (landBoxes) return landBoxes;
   const world = geo().world;
+  landBoxes = world.map((c) => {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let r = 0; r < c[1].length; r++) {
+      const ring = c[1][r];
+      for (let i = 0; i < ring.length; i += 2) {
+        const x = ring[i] / 10, y = ring[i + 1] / 10;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+    }
+    return [minX - 1, minY - 1, maxX + 1, maxY + 1];
+  });
+  return landBoxes;
+}
+
+// 国家面：bbox 视锥裁剪后仍一次 beginPath 合并相交国的环，单次 fill+stroke
+//（合并 path 比逐国 beginPath 少一个数量级的绘制状态切换；裁剪只做 continue 跳过）
+function drawLand(ctx, vp) {
+  const world = geo().world;
+  const boxes = landBBoxes();
   ctx.beginPath();
   for (let c = 0; c < world.length; c++) {
+    if (vp && !logic.bboxOverlap(boxes[c], vp)) continue;
     const rings = world[c][1];
     for (let r = 0; r < rings.length; r++) {
       const ring = rings[r];
@@ -257,7 +283,8 @@ function drawFrame(ctx, W, H, st, markers, opts) {
   ctx.translate(st.tx, st.ty);
   ctx.scale(st.s, st.s);
   const ro = logic.routesOpacity(st.s); // 网格+航线概览带淡出（旧 L1 同款）
-  drawLand(ctx);
+  // 视口平面范围（screenToPlane 取对角两点）：国家面 bbox 裁剪用
+  drawLand(ctx, [(-st.tx) / st.s, (-st.ty) / st.s, (W - st.tx) / st.s, (H - st.ty) / st.s]);
   drawGraticule(ctx, ro);
   drawRoutes(ctx, ro, o.progress || null);
   ctx.restore();

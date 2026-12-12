@@ -62,6 +62,10 @@ sec("1 map-logic 纯函数");
   ok("bounds s=2 双轴界", b2.x[0] === -(logic.MAP_W * 2 - 375) && b2.y[0] === -(logic.MAP_H * 2 - 667)
     && b2.x[1] === 0 && b2.y[1] === 0);
 
+  ok("bboxOverlap 相交/分离/邻接（touch 即算）", logic.bboxOverlap([0, 0, 10, 10], [5, 5, 20, 20])
+    && !logic.bboxOverlap([0, 0, 10, 10], [11, 11, 20, 20])
+    && logic.bboxOverlap([0, 0, 10, 10], [10, 0, 20, 5]));
+
   ok("rubberOffset 界内为 0、界外阻尼、收敛上限", logic.rubberOffset(0, 375) === 0
     && logic.rubberOffset(100, 375) > 0 && logic.rubberOffset(100, 375) < 100
     && logic.rubberOffset(100000, 375) < 375);
