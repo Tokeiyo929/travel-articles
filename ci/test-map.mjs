@@ -108,6 +108,16 @@ sec("1 map-logic 纯函数");
   ok("labelFlip dot 出视口不折腾", logic.labelFlip(-10, "right", 60, 375, 34) === "right"
     && logic.labelFlip(400, "left", 60, 375, 34) === "left");
   ok("labelFlip 无视口宽（W=null）不换", logic.labelFlip(340, "right", 60, null, 34) === "right");
+  ok("labelPick 无重叠全保留", JSON.stringify(logic.labelPick([[0, 0, 10, 10], [20, 20, 30, 30]]))
+    === "[true,true]");
+  ok("labelPick 相交先到先得（优先级序由调用方排好）",
+    (() => { const k = logic.labelPick([[0, 0, 10, 10], [5, 5, 15, 15]]); return k[0] === true && k[1] === false; })());
+  ok("labelPick 贪心只对已放置者求交（与已弃者相交不连锁弃）",
+    (() => {
+      const k = logic.labelPick([[0, 0, 10, 10], [5, 5, 15, 15], [11, 11, 20, 20]]);
+      return k[0] === true && k[1] === false && k[2] === true;
+    })());
+  ok("labelPick touch 即算（bboxOverlap 同口径）", logic.labelPick([[0, 0, 10, 10], [10, 0, 20, 5]])[1] === false);
   ok("flingStart 起滑门槛（任一轴 0.13 px/ms）",
     logic.flingStart({ vx: 0.2, vy: 0 }) && logic.flingStart({ vx: 0, vy: 0.13 })
     && !logic.flingStart({ vx: 0.1, vy: 0.05 }) && !logic.flingStart({ vx: 0, vy: 0 }));
@@ -599,7 +609,30 @@ sec("3 map-draw mock ctx");
     ok("重叠标记后画者优先", draw.hitMarker(st, hsp[0], hsp[1], [hit, b]) === b);
   }
 
-  // <<A4>>
+  // 标签避让接进 drawMarkers（maplibre collision boxer）：邻近城市标签框相交时
+  // 优先级高者占位（选中 > 手帖 > 普通），落败者 dot 照画、标签本帧弃画
+  {
+    const st = { tx: -479.5, ty: 0, s: 1.334 };
+    // 同 x 列两标记（sx 同为 187.5），y 差 13.34 < 框高 22 → 标签框全相交
+    const tky = { name: "东京", country: "", x: 50, y: 40, side: "right", trip: "trip1" };
+    const ykh = { name: "横滨", country: "", x: 50, y: 42, side: "right", trip: "" };
+    const { ctx, calls } = mockCtx();
+    draw.drawFrame(ctx, 375, 667, st, [tky, ykh]);
+    const spT = draw.planeToScreen(st, 500, 200), spY = draw.planeToScreen(st, 500, 210);
+    ok("标签避让：手帖标签占位、普通标签弃画",
+      calls.some((c) => c[0] === "fillText" && c[1] === "东京")
+      && !calls.some((c) => c[0] === "fillText" && c[1] === "横滨"));
+    ok("被挤掉的标记 dot 照画",
+      calls.some((c) => c[0] === "arc" && c[3] === 7 && near(c[1], spT[0], 1e-9) && near(c[2], spT[1], 1e-9))
+      && calls.some((c) => c[0] === "arc" && c[3] === 7 && near(c[1], spY[0], 1e-9) && near(c[2], spY[1], 1e-9)));
+    const { ctx: c2, calls: calls2 } = mockCtx();
+    draw.drawFrame(c2, 375, 667, st, [tky, ykh], { selectedName: "横滨" });
+    ok("标签避让：选中优先级压过手帖",
+      calls2.some((c) => c[0] === "fillText" && c[1] === "横滨")
+      && !calls2.some((c) => c[0] === "fillText" && c[1] === "东京"));
+  }
+
+  // <<A5>>
 }
 
 // ---- 4 map-geo 数据形状校验 -------------------------------------------------

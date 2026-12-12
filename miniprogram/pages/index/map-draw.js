@@ -197,8 +197,60 @@ function endpoint(ctx, x, y, color) {
 
 // 标记层（屏幕恒定，restore 后以屏幕坐标画）：dot 5px + 纸色描边环 + 标签框。
 // linked（有手帖）标签走品牌红边，选中标记最后画压顶。视口外标记直接跳过
-//（Leaflet 渲染管线同思想，外扩 CULL_PAD 容标签框外溢）
+//（Leaflet 渲染管线同思想，外扩 CULL_PAD 容标签框外溢）。
+// 标签避让（maplibre collision_index）：绘制前先按优先级序（选中 > 手帖 > 普通，
+// 同类保原序）贪心占位，与已放置标签框相交的本帧弃画（dot 照画）——低倍缩放下
+// 邻近城市标签不再叠字
+const labelWCache = new Map(); // 标签框宽缓存（文本静态）：key = name|country
+
+function labelBoxW(ctx, m) {
+  const key = m.name + "|" + (m.country || "");
+  let w = labelWCache.get(key);
+  if (w === undefined) {
+    ctx.font = "700 " + NAME_FONT + "px sans-serif";
+    let cw = 0;
+    if (m.country) {
+      ctx.font = COUNTRY_FONT + "px sans-serif";
+      cw = ctx.measureText(m.country).width + 4; // 0.286em≈4px 间距
+    }
+    ctx.font = "700 " + NAME_FONT + "px sans-serif";
+    w = ctx.measureText(m.name).width + cw + LABEL_PAD_X * 2;
+    labelWCache.set(key, w);
+  }
+  return w;
+}
+
 function drawMarkers(ctx, st, markers, selectedName, W, H) {
+  const gap = HIT_R + LABEL_GAP;
+  const boxH = NAME_FONT + LABEL_PAD_Y * 2;
+  // 占位一遍：优先级序贪心（labelPick 只对已放置者求交，先到先得）。plan 记录
+  // 每标记的框宽/定边/去留，绘制一遍照旧按「选中最后画压顶」的原序取用
+  const prio = markers
+    .map((m, i) => ({ m: m, i: i, k: (m.name === selectedName ? 2 : 0) + (m.trip ? 1 : 0) }))
+    .sort((a, b) => b.k - a.k || a.i - b.i); // ES2019 sort 稳定
+  const rects = [], rectAt = [], plan = new Map();
+  for (let p = 0; p < prio.length; p++) {
+    const m = prio[p].m;
+    const scr = planeToScreen(st, cityPlane(m)[0], cityPlane(m)[1]);
+    const sx = scr[0], sy = scr[1];
+    if (sx < -CULL_PAD || sx > W + CULL_PAD || sy < -CULL_PAD || sy > H + CULL_PAD) {
+      rectAt.push(-1); // 视口外不入避让池（未绘制，不该占空间）
+      continue;
+    }
+    const boxW = labelBoxW(ctx, m);
+    const side = logic.labelFlip(sx, m.side, boxW, W, gap);
+    const lx = side === "left" ? sx - gap - boxW : sx + gap;
+    rectAt.push(rects.length);
+    rects.push([lx, sy - boxH / 2, lx + boxW, sy + boxH / 2]);
+    plan.set(m, { boxW: boxW, side: side, keep: true });
+  }
+  const keep = logic.labelPick(rects);
+  for (let r = 0, p = 0; p < prio.length; p++) {
+    const ri = rectAt[p];
+    if (ri < 0) continue;
+    if (!keep[r++]) plan.get(prio[p].m).keep = false;
+  }
+  // 绘制一遍：原序（选中标记排最后压顶），dot 恒画，被挤掉的标签本帧跳过
   const ordered = selectedName
     ? markers.slice().sort((a, b) => (a.name === selectedName) - (b.name === selectedName))
     : markers;
@@ -216,23 +268,13 @@ function drawMarkers(ctx, st, markers, selectedName, W, H) {
     ctx.arc(sx, sy, DOT_R, 0, Math.PI * 2);
     ctx.fillStyle = "#a4452c";
     ctx.fill();
-    // 标签框：右缘城市放左侧（buildVisited side 先例），余放右侧
-    drawLabel(ctx, m, sx, sy, m.name === selectedName, W);
+    const pl = plan.get(m);
+    if (pl && pl.keep) drawLabel(ctx, m, sx, sy, m.name === selectedName, pl.boxW, pl.side);
   }
 }
 
-function drawLabel(ctx, m, sx, sy, selected, W) {
-  ctx.font = "700 " + NAME_FONT + "px sans-serif";
-  const nameW = ctx.measureText(m.name).width;
-  let countryW = 0;
-  if (m.country) {
-    ctx.font = COUNTRY_FONT + "px sans-serif";
-    countryW = ctx.measureText(m.country).width + 4; // 0.286em≈4px 间距
-  }
-  const boxW = nameW + countryW + LABEL_PAD_X * 2;
+function drawLabel(ctx, m, sx, sy, selected, boxW, side) {
   const boxH = NAME_FONT + LABEL_PAD_Y * 2;
-  // 贴边自动换边：默认边放不下且对侧放得下才换，双侧都放不下保持原边
-  const side = logic.labelFlip(sx, m.side, boxW, W, HIT_R + LABEL_GAP);
   // dot 半热区 11px + 12px 间隙（旧 2.429em 定位同值）
   const bx = side === "left" ? sx - HIT_R - LABEL_GAP - boxW : sx + HIT_R + LABEL_GAP;
   const by = sy - boxH / 2;
@@ -246,6 +288,12 @@ function drawLabel(ctx, m, sx, sy, selected, W) {
   ctx.stroke();
   ctx.fillStyle = "#2c2620";
   ctx.font = "700 " + NAME_FONT + "px sans-serif";
+  const nameW = ctx.measureText(m.name).width;
+  let countryW = 0;
+  if (m.country) {
+    ctx.font = COUNTRY_FONT + "px sans-serif";
+    countryW = ctx.measureText(m.country).width + 4; // 0.286em≈4px 间距
+  }
   ctx.textBaseline = "middle";
   if (side === "left") {
     ctx.textAlign = "left";
@@ -257,7 +305,8 @@ function drawLabel(ctx, m, sx, sy, selected, W) {
     }
   } else {
     ctx.textAlign = "right";
-    ctx.fillText(m.name, bx + boxW - LABEL_PAD_X, sy + 0.5);
+    // 右对齐锚让出国名位（boxW 预留 nameW+countryW+2*pad，name 不让位会压住国名）
+    ctx.fillText(m.name, bx + boxW - LABEL_PAD_X - countryW, sy + 0.5);
     if (m.country) {
       ctx.fillStyle = "#6b6257";
       ctx.font = COUNTRY_FONT + "px sans-serif";

@@ -189,6 +189,21 @@ function labelFlip(sx, side, boxW, W, gapX) {
   return (sx + gapX + boxW > W && sx - gapX - boxW >= 0) ? "left" : "right";
 }
 
+// 标签避让（maplibre collision_index 贪心占位思想）：rects 为屏幕矩形
+// [minX,minY,maxX,maxY]，已按优先级有序（选中/手帖标签先到先得）；逐个与已放置
+// 矩形求交，相交即本帧弃画（dot 照画，下次视口/缩放变化再争）。返回等长布尔数组。
+// 标记量三十级，O(n²) 线扫够用，不必上网格索引；求交复用 bboxOverlap（touch 即算）
+function labelPick(rects) {
+  var keep = new Array(rects.length);
+  for (var i = 0; i < rects.length; i++) {
+    keep[i] = true;
+    for (var j = 0; j < i && keep[i]; j++) {
+      if (keep[j] && bboxOverlap(rects[i], rects[j])) keep[i] = false;
+    }
+  }
+  return keep;
+}
+
 // 双击按住拖动缩放的每帧 scale 因子（maplibre TapDragZoomHandler 增量式）：
 // dy>0 向下拖 → zoomDelta>0 → 放大；1 档 zoom=scale 2 倍（2^zoom 的 mercator 语义）
 function tapDragFactor(dy) {
@@ -242,5 +257,6 @@ module.exports = {
   dblTapTarget: dblTapTarget,
   tapDragFactor: tapDragFactor,
   labelFlip: labelFlip,
+  labelPick: labelPick,
   initialView: initialView
 };
