@@ -649,6 +649,44 @@ sec("3 map-draw mock ctx");
       && !calls2.some((c) => c[0] === "arc" && c[3] === 4.5));
   }
 
+  // dot 波纹（旧 CSS .pulse 动画 Canvas 复刻）：opts.time 墙钟按 2.4s 周期取相位、
+  // 二次幂缓出（起步快尾部慢），环画在该标记 dot 前且出视口标记整跳过
+  {
+    const st = { tx: -479.5, ty: 0, s: 1.334 };
+    const mk = { name: "大阪", country: "日本", x: 79, y: 41, side: "right", trip: "trip3" };
+    const sp = draw.planeToScreen(st, (mk.x / 100) * logic.MAP_W, (mk.y / 100) * logic.MAP_H);
+    // 波纹环识别：arc 后跟 stroke（全文件唯一描边圆；dot/航线端点圆都是 fill）
+    const rings = (calls) => calls.filter((c, j) =>
+      c[0] === "arc" && calls[j + 1] && calls[j + 1][0] === "stroke");
+    const { ctx, calls } = mockCtx();
+    draw.drawFrame(ctx, 375, 667, st, [mk]);
+    ok("静态帧（无 time）不画波纹环", rings(calls).length === 0);
+    // time=600ms：raw=0.25 → p=1-0.75²=0.4375，k=1+2.6p，r=5k=10.6875，alpha=0.9(1-p)
+    const { ctx: c2, calls: calls2 } = mockCtx();
+    draw.drawFrame(c2, 375, 667, st, [mk], { time: 600 });
+    const k = 1 + 2.6 * 0.4375;
+    const rg = rings(calls2)[0];
+    ok("波纹环随相位放大变淡", rg != null && near(rg[3], 5 * k, 1e-9)
+      && propSeq(calls2, "lineWidth").some((v) => near(v, 1.5 * k, 1e-9))
+      && propSeq(calls2, "globalAlpha").some((v) => near(v, 0.9 * 0.5625, 1e-9)));
+    const ri = calls2.indexOf(rg);
+    const di = calls2.findIndex((c) => c[0] === "arc" && c[3] === 7 && near(c[1], sp[0], 1e-9));
+    ok("波纹环画在该标记 dot 前", ri < di
+      && near(rg[1], sp[0], 1e-9) && near(rg[2], sp[1], 1e-9));
+    // 周期回卷：time=2400ms 与 time=0 同相位（模运算归一）
+    const { ctx: c3, calls: calls3 } = mockCtx();
+    draw.drawFrame(c3, 375, 667, st, [mk], { time: 2400 });
+    const { ctx: c4, calls: calls4 } = mockCtx();
+    draw.drawFrame(c4, 375, 667, st, [mk], { time: 0 });
+    ok("周期回卷：2400ms 与 0 同相位",
+      JSON.stringify(rings(calls3)) === JSON.stringify(rings(calls4)));
+    // 裁剪在波纹前：出视口标记 dot 与波纹整跳过
+    const { ctx: c5, calls: calls5 } = mockCtx();
+    draw.drawFrame(c5, 375, 667, st,
+      [{ name: "洛杉矶", country: "", x: 5, y: 50, side: "left", trip: "" }], { time: 600 });
+    ok("出视口标记无波纹环", rings(calls5).length === 0);
+  }
+
   // <<A6>>
 }
 

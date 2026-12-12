@@ -40,6 +40,7 @@ Page({
       .exec((res) => {
         if (!res || !res[0] || !res[0].node) return;
         const node = res[0].node;
+        this._canvasNode = node; // 波纹循环与帧调度共用（onShow 先于 onReady 的空转靠它挡）
         // 物理分辨率 = 逻辑尺寸 × DPR：canvas 2d 缺省按 CSS 尺寸 1:1 建位图，
         // 矢量锐度全靠这一步放大（等价 web 的 canvas.width = cssW * devicePixelRatio）
         node.width = Math.round(res[0].width * this._dpr);
@@ -69,14 +70,48 @@ Page({
           initTy: v0.ty,
           initS: v0.s0
         });
+        this.startPulse(); // 首帧已出，波纹循环起搏
       });
   },
-  // 全帧重绘唯一入口：手势/动画帧回调里跑，静态帧零回调
+  // 全帧重绘唯一入口：手势/动画帧与波纹循环回调里跑。opts.time 喂墙钟——dot 波纹
+  // 相位由 map-draw 按 2.4s 周期自算，全程零 setData
   renderMap() {
     if (!this._ctx || !this._gesture) return;
     const v = this._gesture.view();
-    draw.drawFrame(this._ctx, this._areaW, this._areaH, { tx: v.tx, ty: v.ty, s: v.s }, this._visited);
+    draw.drawFrame(this._ctx, this._areaW, this._areaH,
+      { tx: v.tx, ty: v.ty, s: v.s }, this._visited, { time: Date.now() });
   },
+  // ---- dot 波纹循环（旧 .pulse DOM 动画的 canvas 还原）----
+  // 页面可见期间常驻重绘喂墙钟。rAF 起搏、约 24fps 节流重绘（2.4s 周期 57 步，
+  // 相位步进约 1.6% 无可见阶跃）——全帧重绘成本与手势 fling 同包络，节流把闲置
+  // 功耗压回旧 CSS 合成动画量级。onLoad 后 onShow 先于 onReady：canvas 未就绪
+  // 时 startPulse 空转，onReady 尾部再起；进 trip 页 onHide 即停不空转
+  startPulse() {
+    if (this._pulseId != null || !this._canvasNode) return;
+    const node = this._canvasNode;
+    if (node.requestAnimationFrame) {
+      let last = 0;
+      const tick = (t) => {
+        if (t - last >= 41) { last = t; this.renderMap(); } // ~24fps 节流
+        this._pulseId = node.requestAnimationFrame(tick);
+      };
+      this._pulseId = node.requestAnimationFrame(tick);
+    } else {
+      this._pulseId = setInterval(() => this.renderMap(), 41); // 缺省兜底：约 24fps
+    }
+  },
+  stopPulse() {
+    if (this._pulseId == null) return;
+    if (this._canvasNode && this._canvasNode.cancelAnimationFrame) {
+      this._canvasNode.cancelAnimationFrame(this._pulseId);
+    } else {
+      clearInterval(this._pulseId);
+    }
+    this._pulseId = null;
+  },
+  onShow() { this.startPulse(); },
+  onHide() { this.stopPulse(); },
+  onUnload() { this.stopPulse(); },
   // ---- 触摸事件转发（wxml 绑页面方法 → 手势状态机；WXS 层绑定随瓦片方案退场）----
   onMapTouchStart(e) { if (this._gesture) this._gesture.touchstart(e); },
   onMapTouchMove(e) { if (this._gesture) this._gesture.touchmove(e); },

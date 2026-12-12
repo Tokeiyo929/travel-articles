@@ -30,6 +30,11 @@ const LABEL_GAP = 12; // dot 边缘到 label 的间隙
 const LABEL_RADIUS = 2;
 const CULL_PAD = 200; // 标记视锥裁剪外扩：热区 22 + 标签偏移 34 + 长标签框，取 200 一刀切
 
+// dot 波纹（旧 .pulse DOM 动画常数）：周期 2.4s、终态直径倍数 3.6、初态 alpha 0.9、
+// border 0.107em≈1.5px——canvas 里按相位画同心环还原
+const PULSE_MS = 2400;
+const PULSE_SCALE = 3.6;
+
 // 几何解码（首帧一次）：量化整数即用，绘制时 /10；不预转换数组，避免 10k 点
 // 复制一份内存——除法在绘制热路径的代价远小于一次性数组拷贝
 // visited 百分比→平面单位：x×MAP_W/100（0-100→0-1000 宽）、y×MAP_H/100（build.js pctY 同投影）
@@ -215,6 +220,7 @@ function endpoint(ctx, x, y, color) {
 }
 
 // 标记层（屏幕恒定，restore 后以屏幕坐标画）：dot 5px + 纸色描边环 + 标签框。
+// pulse=墙钟时间（index.js 波纹循环喂），每标记 dot 前画一圈 .pulse 同款波纹环；
 // linked（有手帖）标签走品牌红边，选中标记最后画压顶。视口外标记直接跳过
 //（Leaflet 渲染管线同思想，外扩 CULL_PAD 容标签框外溢）。
 // 标签避让（maplibre collision_index）：绘制前先按优先级序（选中 > 手帖 > 普通，
@@ -239,7 +245,22 @@ function labelBoxW(ctx, m) {
   return w;
 }
 
-function drawMarkers(ctx, st, markers, selectedName, W, H) {
+// dot 波纹环（旧 .pulse 的 canvas 还原）：p 为缓出后相位 0-1，半径 DOT_R 到
+// DOT_R*PULSE_SCALE 屏幕恒定。旧 CSS transform: scale 连 border 一起放大，描边宽
+// 1.5*k 同比变粗；alpha 0.9 到 0。环画在 dot 前（旧 DOM pulse 节点在 dot 之前），
+// 画完复位 alpha，标记层其余绘制保持不透明
+function drawPulse(ctx, sx, sy, p) {
+  const k = 1 + (PULSE_SCALE - 1) * p;
+  ctx.globalAlpha = 0.9 * (1 - p);
+  ctx.strokeStyle = "#a4452c";
+  ctx.lineWidth = 1.5 * k;
+  ctx.beginPath();
+  ctx.arc(sx, sy, DOT_R * k, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function drawMarkers(ctx, st, markers, selectedName, W, H, pulse) {
   const gap = HIT_R + LABEL_GAP;
   const boxH = NAME_FONT + LABEL_PAD_Y * 2;
   // 占位一遍：优先级序贪心（labelPick 只对已放置者求交，先到先得）。plan 记录
@@ -278,6 +299,12 @@ function drawMarkers(ctx, st, markers, selectedName, W, H) {
     const p = planeToScreen(st, cityPlane(m)[0], cityPlane(m)[1]);
     const sx = p[0], sy = p[1];
     if (sx < -CULL_PAD || sx > W + CULL_PAD || sy < -CULL_PAD || sy > H + CULL_PAD) continue;
+    // dot 波纹：墙钟时间按 2.4s 周期取相位，二次幂缓出近似 CSS ease-out（收敛形态同：
+    // 起步快尾部慢）。出视口标记整跳过，波纹环半径远小于 CULL_PAD，无需另算
+    if (pulse != null) {
+      const raw = (pulse % PULSE_MS) / PULSE_MS;
+      drawPulse(ctx, sx, sy, 1 - (1 - raw) * (1 - raw));
+    }
     // dot：外环纸色 2px（旧 box-shadow spread）+ 内 5px 品牌红
     ctx.beginPath();
     ctx.arc(sx, sy, DOT_R + DOT_RING, 0, Math.PI * 2);
@@ -362,7 +389,8 @@ function drawFrame(ctx, W, H, st, markers, opts) {
   drawGraticule(ctx, ro);
   drawRoutes(ctx, ro, o.progress || null, vp);
   ctx.restore();
-  drawMarkers(ctx, st, markers, o.selectedName || null, W, H);
+  drawMarkers(ctx, st, markers, o.selectedName || null, W, H,
+    o.time != null ? o.time : null); // time 墙钟（null=纯静态帧不画波纹环）
 }
 
 module.exports = {
