@@ -18,6 +18,7 @@ const LAND_STROKE = "#b9a888";
 const GRID_STROKE = "#e2d9c8";
 const ROUTE_COLOR = { 0: "#a4452c", 1: "#5b6470" }; // 0=flight 1=train
 const ROUTE_ENDPOINT_FILL = "#f8f4ec";
+const ENDPOINT_R = 4.5; // 端点圆半径（对齐 SVG circle r=4.5）
 // 标记屏幕恒定尺寸（对齐旧 CSS em 体系：1em=14px 屏幕值）
 const DOT_R = 5;
 const DOT_RING = 2;
@@ -152,9 +153,9 @@ function probePathCanvas(canvas, ctx) {
   }
 }
 
-// 按绘制画布记忆（WeakMap 免页面对象跨页泄漏）：探测一次，全量环+全航线一次性
-// 建 Path2D（moveTo/lineTo/closePath 与 moveTo/quadraticCurveTo 序列均与旧直绘
-// 逐位同源）。建环/建航线失败同退 null
+// 按绘制画布记忆（WeakMap 免页面对象跨页泄漏）：探测一次，全量环+全航线+经纬网+
+// 全端点圆一次性建 Path2D（moveTo/lineTo/closePath、moveTo/quadraticCurveTo、
+// arc 序列均与旧直绘逐位同源）。建环/建航线/建网失败同退 null
 function landPaths(canvas, ctx) {
   let v = landPathsMemo.get(canvas);
   if (v !== undefined) return v;
@@ -184,6 +185,21 @@ function landPaths(canvas, ctx) {
           p.moveTo(r[0] / 10, r[1] / 10);
           p.quadraticCurveTo(r[2] / 10, r[3] / 10, r[4] / 10, r[5] / 10);
           return p;
+        }),
+        // 经纬网路径：gratPath 单源（ctx 直绘同一序列）
+        grat: (function () {
+          const g = probe.mk();
+          gratPath(g);
+          return g;
+        })(),
+        // 端点圆路径：每航线起点/终点各一（arc /10 坐标+ENDPOINT_R，与旧直绘
+        // beginPath+arc 逐位同源；生长段起点圆几何不随 progress 变，同可重放）
+        eps: geo().routes.map(function (r) {
+          const s = probe.mk();
+          s.arc(r[0] / 10, r[1] / 10, ENDPOINT_R, 0, Math.PI * 2);
+          const e = probe.mk();
+          e.arc(r[4] / 10, r[5] / 10, ENDPOINT_R, 0, Math.PI * 2);
+          return [s, e];
         }),
         mk: probe.mk
       };
@@ -236,26 +252,38 @@ function drawLand(ctx, vp, ps) {
   ctx.stroke();
 }
 
-// 经纬网：经线每 30°（-150..180），纬线每 30°（60..-60），随航线层同带淡出
-function drawGraticule(ctx, alpha) {
+// 经纬网几何（单源）：路径式对象只需 moveTo/lineTo——ctx 与 Path2D 同构，构建与
+// 直绘共用此序列（经线每 30°（-150..180），纬线每 30°（60..-60））
+function gratPath(p) {
+  for (let lng = -150; lng <= 180; lng += 30) {
+    const x = ((lng + 180) / 360) * MAP_W;
+    p.moveTo(x, 0);
+    p.lineTo(x, MAP_H);
+  }
+  for (let lat = 60; lat >= -60; lat -= 30) {
+    const y = ((83 - lat) / 143) * MAP_H;
+    p.moveTo(0, y);
+    p.lineTo(MAP_W, y);
+  }
+}
+
+// 经纬网：随航线层同带淡出。grat=经纬网 Path2D（landPaths memo 一次构建，moveTo/
+// lineTo 序与旧直绘逐位同源）→ 满段重放 stroke(grat)；缺（探测拒绝/无工厂）走
+// 旧 beginPath 直绘（逐位不变）
+function drawGraticule(ctx, alpha, grat) {
   if (alpha <= 0) return;
   ctx.save();
   ctx.strokeStyle = GRID_STROKE;
   ctx.lineWidth = 0.8;
   ctx.setLineDash([3, 4]);
   ctx.globalAlpha = 0.8 * alpha;
-  ctx.beginPath();
-  for (let lng = -150; lng <= 180; lng += 30) {
-    const x = ((lng + 180) / 360) * MAP_W;
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, MAP_H);
+  if (grat) {
+    ctx.stroke(grat); // 满段重放：Path2D 几何=旧直绘（gratPath 单源构建）
+  } else {
+    ctx.beginPath();
+    gratPath(ctx);
+    ctx.stroke();
   }
-  for (let lat = 60; lat >= -60; lat -= 30) {
-    const y = ((83 - lat) / 143) * MAP_H;
-    ctx.moveTo(0, y);
-    ctx.lineTo(MAP_W, y);
-  }
-  ctx.stroke();
   ctx.restore();
 }
 
@@ -293,9 +321,11 @@ function routeBBoxes() {
 // 满段路径重放（与陆地同思想）：rps=每航线平面坐标 Path2D（landPaths memo 一次
 // 构建），p=1 段 strokeStyle 后直接 stroke(rp)——子路径几何与旧 beginPath 直绘
 // 逐位同源，paint 时套当前变换；部分生长段（0<p<1）几何随 progress 逐帧变，
-// qPartial 后仍旧直绘；rps 缺（探测拒绝/无工厂）全量旧直绘。逐段 stroke 保序：
-// 段间叠压顺序（后画盖先画）与端点圆插位不变
-function drawRoutes(ctx, alpha, progress, vp, rps) {
+// qPartial 后仍旧直绘；rps 缺（探测拒绝/无工厂）全量旧直绘。eps=每航线起点/
+// 终点端点圆 Path2D 对，端点几何不随 progress 变（生长段起点圆同可重放）——
+// 每端点省一组 beginPath+arc 桥调。逐段 stroke 保序：段间叠压顺序（后画盖先画）
+// 与端点圆插位不变（同城共端点时后画圆纸底盖前画描边环的层序逐位不动）
+function drawRoutes(ctx, alpha, progress, vp, rps, eps) {
   if (alpha <= 0) return;
   const routes = geo().routes;
   const boxes = routeBBoxes();
@@ -312,6 +342,8 @@ function drawRoutes(ctx, alpha, progress, vp, rps) {
     const p = progress ? Math.max(0, Math.min(1, progress[i])) : 1;
     if (p <= 0) continue;
     const rp = rps ? rps[i] : null;
+    const ep0 = eps ? eps[i][0] : null;
+    const ep1 = eps ? eps[i][1] : null;
     ctx.strokeStyle = color;
     if (p < 1 || !rp) {
       let ex = x2, ey = y2, qx = cx, qy = cy;
@@ -326,22 +358,34 @@ function drawRoutes(ctx, alpha, progress, vp, rps) {
     } else {
       ctx.stroke(rp); // 满段重放：Path2D 几何=旧直绘 p=1 分支（构造时逐位同源）
     }
-    // 端点圆：r=4.5 纸底 + 色描边（对齐 SVG circle）；生长中的段只画起点圆
-    endpoint(ctx, x1, y1, color);
-    if (p >= 1) endpoint(ctx, x2, y2, color);
+    // 端点圆：r=4.5 纸底 + 色描边（对齐 SVG circle）；生长中的段只画起点圆（终点跳过）
+    endpoint(ctx, x1, y1, color, ep0);
+    if (p >= 1) endpoint(ctx, x2, y2, color, ep1);
   }
   ctx.restore();
 }
 
-function endpoint(ctx, x, y, color) {
+// 端点圆：ep=端点圆 Path2D（landPaths memo 一次构建，arc /10 坐标与旧直绘逐位
+// 同源）→ fill(ep)/stroke(ep) 零坐标重放；缺走旧 beginPath+arc 直绘。样式集序
+// 不变（fillStyle 先于 fill、strokeStyle 先于 stroke），同画布端点间叠压序不变
+function endpoint(ctx, x, y, color, ep) {
   ctx.setLineDash([]);
-  ctx.beginPath();
-  ctx.arc(x, y, 4.5, 0, Math.PI * 2);
-  ctx.fillStyle = ROUTE_ENDPOINT_FILL;
-  ctx.fill();
+  if (ep) {
+    ctx.fillStyle = ROUTE_ENDPOINT_FILL;
+    ctx.fill(ep); // 满段重放：Path2D 几何=旧直绘 arc（构造时逐位同源）
+  } else {
+    ctx.beginPath();
+    ctx.arc(x, y, ENDPOINT_R, 0, Math.PI * 2);
+    ctx.fillStyle = ROUTE_ENDPOINT_FILL;
+    ctx.fill();
+  }
   ctx.strokeStyle = color;
   ctx.lineWidth = 2;
-  ctx.stroke();
+  if (ep) {
+    ctx.stroke(ep);
+  } else {
+    ctx.stroke();
+  }
   ctx.setLineDash([7, 5]); // 恢复航线虚线（后续段还要画）
 }
 
@@ -497,8 +541,8 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 // 静态层绘制体（纸底+陆地+经纬网+航线）：只随视图 st 变化的背景层，离屏缓存的
-// 绘制体。前两笔约定（clearRect→纸色 fillRect）供门禁按序断言。ps=陆地+航线
-// 路径集（drawFrame 入口探测好传入，null=旧直绘）
+// 绘制体。前两笔约定（clearRect→纸色 fillRect）供门禁按序断言。ps=陆地+航线+
+// 经纬网+端点圆路径集（drawFrame 入口探测好传入，null=旧直绘）
 function drawStatic(ctx, W, H, st, o, ps) {
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = PAPER;
@@ -510,8 +554,8 @@ function drawStatic(ctx, W, H, st, o, ps) {
   // 视口平面范围（screenToPlane 取对角两点）：国家面/航线 bbox 裁剪共用
   const vp = [(-st.tx) / st.s, (-st.ty) / st.s, (W - st.tx) / st.s, (H - st.ty) / st.s];
   drawLand(ctx, vp, ps);
-  drawGraticule(ctx, ro);
-  drawRoutes(ctx, ro, o.progress || null, vp, ps && ps.routes);
+  drawGraticule(ctx, ro, ps && ps.grat);
+  drawRoutes(ctx, ro, o.progress || null, vp, ps && ps.routes, ps && ps.eps);
   ctx.restore();
 }
 
@@ -522,9 +566,10 @@ function drawStatic(ctx, W, H, st, o, ps) {
 // 直接 drawImage blit，键变才重绘缓存位图；波纹常驻循环下空闲帧从全量重画
 //（陆地万级 lineTo/帧）降为一次 blit + 标记层。生长动画帧（progress 非空）绕过
 // 缓存直绘：逐帧键变等价直绘还省一次 blit。无缓存对象（极老基础库兜底）等价旧路径。
-// 陆地+航线路径 Path2D（Leaflet 路径重放）：opts.canvas=绘制画布（index.js 传主
-// canvas 节点），键未命中/直绘帧走路径重放（每帧万级 lineTo 桥调降为 ~200 次零
-// 坐标 addPath、21 条满段航线降为 21 次零坐标 stroke），探测失败退旧直绘；探测
+// 陆地+航线+经纬网+端点圆路径 Path2D（Leaflet 路径重放）：opts.canvas=绘制画布
+// （index.js 传主 canvas 节点），键未命中/直绘帧走路径重放（每帧万级 lineTo 桥调
+// 降为 ~200 次零坐标 addPath、21 条满段航线降为 21 次零坐标 stroke、经纬网 17 线
+// 与 2V 个端点圆降为零坐标 stroke/fill/stroke 重放），探测失败退旧直绘；探测
 // 画点在本帧任何绘制之前落笔，随后被本帧 clearRect 覆盖零污染。缓存命中帧不重绘
 // 不探测（首帧必键未命中，探测点必被清）
 function drawFrame(ctx, W, H, st, markers, opts) {
