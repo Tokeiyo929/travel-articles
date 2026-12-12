@@ -41,10 +41,23 @@ function createGesture(opts) {
     dz: null, // 双击按住拖动缩放待命 {id,y,baseS,k}
     pinT: 0,
     samples: [], // 惯性测速采样窗 [{t,x,y}]（Leaflet _prunePositions：只留窗内样本）
-    timer: null // 帧驱动句柄（收敛动画与惯性共用）
+    timer: null, // 帧驱动句柄（收敛动画、惯性与事件合帧共用）
+    dirty: false // 事件标脏：touchmove 高频事件只更新状态，重绘合并到下一帧
   };
 
   function phase(p) { if (onPhase) onPhase(p, st); }
+
+  // 事件合帧（maplibre _requestFrame 模式）：touchmove 事件频率可超屏幕刷新率，
+  // 直绘会一帧内重复全帧重绘——事件只更新状态标脏，重绘合并到下一帧。动画循环
+  // 在跑时免标脏（动画帧自会重绘）。帧回调即 render 一次，下一事件再登记
+  function invalidate() {
+    if (st.timer != null) return;
+    st.dirty = true;
+    st.timer = requestFrame(function () {
+      st.timer = null;
+      if (st.dirty) { st.dirty = false; render(); }
+    });
+  }
 
   function clearTimer() {
     if (st.timer != null) { cancelFrame(st.timer); st.timer = null; }
@@ -95,7 +108,12 @@ function createGesture(opts) {
   // 逐帧 lerp 到 (nx,ny,ns)；到点后吸附目标值再停（免浮点尾巴）
   function startAnim(nx, ny, ns, ph) {
     clearTimer();
-    if (nx === st.tx && ny === st.ty && ns === st.s) return;
+    if (nx === st.tx && ny === st.ty && ns === st.s) {
+      // 已在目标位仍补一帧：clearTimer 可能取消了待渲染的事件合帧，不补屏幕停旧帧
+      st.dirty = false;
+      render();
+      return;
+    }
     const x0 = st.tx, y0 = st.ty, s0 = st.s;
     const t0 = now();
     phase(ph);
@@ -196,7 +214,7 @@ function createGesture(opts) {
     st.s = ns;
     st.rawX = st.tx; st.rawY = st.ty;
     st.pcx = cx; st.pcy = cy; st.pd = d1;
-    render();
+    invalidate();
   }
 
   // TapDragZoom：每帧增量 dy → zoom 因子累积（向下拖=放大），
@@ -215,7 +233,7 @@ function createGesture(opts) {
     st.ty = logic.clamp(z.ty, b.y[0], b.y[1]);
     st.s = ns;
     st.rawX = st.tx; st.rawY = st.ty;
-    render();
+    invalidate();
   }
 
   // 单指拖动：raw 累计 + 橡皮筋出界显示；尾两采样供惯性测速
@@ -231,7 +249,7 @@ function createGesture(opts) {
     st.ty = logic.rubberClamp(st.rawY, b.y[0], b.y[1], st.d.areaH);
     st.samples.push({ t: ts, x: f.pageX, y: f.pageY });
     while (st.samples.length > 1 && ts - st.samples[0].t > logic.FLING.winMs) st.samples.shift();
-    render();
+    invalidate();
   }
 
   function touchend(e) {

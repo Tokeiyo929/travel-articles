@@ -489,6 +489,26 @@ sec("2 map-gesture 沙盒手势");
     ok("home 从冻结态回初值", near(v.s, v0.s0, 1e-9) && near(v.tx, v0.tx, 1e-9) && near(v.ty, v0.ty, 1e-9),
       JSON.stringify(v));
   }
+
+  // 事件合帧（maplibre _requestFrame 模式）：touchmove 只标脏，重绘合并到下一帧；
+  // 同帧多次事件免重复登记，帧回调恰 render 一次；early-return 补帧兜底
+  {
+    const r = rig();
+    r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
+    const r0 = r.renders; // configure 直绘 1 次
+    r.g.touchstart(ev(T, [mkF(200, 350, 0)]));
+    ok("touchstart 不重绘", r.renders === r0);
+    // 横向拖：ty 界恰为 [0,0]（667 内容同高视口），纵向一动 rawY 就出界走橡皮筋显示，
+    // 松手 settle 要动画收回 0 而非早退——早退补帧要求松手停在目标位，只能纯横向
+    r.g.touchmove(ev(T + 16, [mkF(220, 350, 0)]));
+    r.g.touchmove(ev(T + 32, [mkF(240, 350, 0)]));
+    r.g.touchmove(ev(T + 48, [mkF(260, 350, 0)]));
+    ok("touchmove 只标脏不直绘（同帧免重复登记）", r.renders === r0);
+    pump(1);
+    ok("合帧回调恰 render 一次", r.renders === r0 + 1);
+    r.g.touchend(ev(T + 200, [mkF(260, 350, 0)], [mkF(260, 350, 0)])); // 停住超窗松手 → 零速
+    ok("settle early-return 补帧", r.renders === r0 + 2, JSON.stringify(r.renders));
+  }
 }
 
 // ---- 3 map-draw mock ctx 结构校验 -------------------------------------------
