@@ -151,6 +151,13 @@ function createGesture(opts) {
     st.dz = null;
     st.mx = (st.pcx - st.tx) / st.s;
     st.my = (st.pcy - st.ty) / st.s;
+    // 进捏合重置手势累计（Leaflet TouchZoom._onTouchStart 每次进捏合 _moved=false、
+    // Drag._onDown 重定拖动基准同式）：moved 只在单指入口清零，双指轻点会带着上次
+    // 拖动/捏合的累计永判超距（tap2 永远不触发）；raw 不重锚，双指零移动按住松手/
+    // 取消时取到上个动画（fling/startAnim 推进 tx 不回写 raw）之前的陈旧基准，
+    // 相机动回旧位。已有位移的捏合不等价（pinchMove 每帧同步 raw=tx，值恒等）
+    st.moved = 0;
+    st.rawX = st.tx; st.rawY = st.ty;
   }
 
   function dist(a, b) {

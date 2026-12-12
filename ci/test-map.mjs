@@ -408,6 +408,66 @@ sec("2 map-gesture 沙盒手势");
     ok("y 出界钳到居中线", v.ty === logic.bounds(t2, D).y[0], JSON.stringify(v));
   }
 
+  // 进捏合重置手势累计（Leaflet TouchZoom._onTouchStart 每次进捏合 _moved=false 同式）：
+  // moved 只在单指入口清零的话，拖动后的双指轻点带着陈旧累计永判超距——tap2 静默失效
+  {
+    const r = rig();
+    r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
+    r.g.touchstart(ev(T, [mkF(100, 400, 0)]));
+    r.g.touchmove(ev(T + 10, [mkF(220, 400, 0)])); // moved 累计 120 ≫ TAP2.maxDist(30)
+    r.g.touchend(ev(T + 10, [mkF(220, 400, 0)], [mkF(220, 400, 0)]));
+    pump(5); // 单样本零速 → settle 早退补帧，与本轮判定无关
+    r.g.touchstart(ev(T + 200, [mkF(150, 300, 0), mkF(210, 300, 1)]));
+    r.g.touchend(ev(T + 200, [], [mkF(150, 300, 0), mkF(210, 300, 1)]));
+    ok("拖动后双指轻点仍进 end-tap2", r.phases.includes("end-tap2"), JSON.stringify(r.phases));
+    pump(30);
+    ok("拖动后双指轻点照常降半档",
+      r.g.view().s === Math.max(v0.s0 / 2, logic.SCALE_MIN), JSON.stringify(r.g.view()));
+  }
+
+  // 双指零移动按住松手不跳回（Leaflet Drag._onDown 每次触摸入口重定拖动基准同式）：
+  // startAnim/fling 只推进 tx/ty 不回写 raw——双击动画落定后双指按下零移动、按住超
+  // TAP2.winMs 再松手，走 ns===s 分支取 raw。raw 不重锚则取到动画前的陈旧基准，
+  // 地图飞回双击前位置；重锚后落点恒等（startAnim 早退，零动画零相位）
+  {
+    const r = rig();
+    r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
+    r.g.touchstart(ev(1000, [mkF(200, 350, 0)]));
+    r.g.touchend(ev(1000, [mkF(200, 350, 0)], [mkF(200, 350, 0)]));
+    r.g.touchstart(ev(1100, [mkF(200, 350, 0)]));
+    r.g.touchend(ev(1100, [mkF(200, 350, 0)], [mkF(200, 350, 0)]));
+    pump(30); // 双击动画落定（tx 已被推进，raw 停在第一击前）
+    const mid = r.g.view();
+    ok("双击放大已位移", mid.tx !== v0.tx || mid.ty !== v0.ty, JSON.stringify({ v0, mid }));
+    r.g.touchstart(ev(T + 600, [mkF(150, 300, 0), mkF(210, 300, 1)]));
+    r.g.touchend(ev(T + 1200, [], [mkF(150, 300, 0), mkF(210, 300, 1)])); // 按住 600ms 超窗
+    ok("双指按住超窗不进轻点", !r.phases.includes("end-tap2"), JSON.stringify(r.phases));
+    pump(10);
+    const v = r.g.view();
+    ok("双指零移动松手视野不动（不跳回动画前）",
+      near(v.tx, mid.tx, 1e-9) && near(v.ty, mid.ty, 1e-9) && near(v.s, mid.s, 1e-9),
+      JSON.stringify({ mid, v }));
+  }
+
+  // touchcancel 同取 raw：双指按住被系统手势（来电/下拉通知）打断，硬钳收界落点
+  // 同样取重锚后的 raw——不重锚则瞬跳回双击动画前的位置（无动画，比松手更刺眼）
+  {
+    const r = rig();
+    r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
+    r.g.touchstart(ev(1000, [mkF(200, 350, 0)]));
+    r.g.touchend(ev(1000, [mkF(200, 350, 0)], [mkF(200, 350, 0)]));
+    r.g.touchstart(ev(1100, [mkF(200, 350, 0)]));
+    r.g.touchend(ev(1100, [mkF(200, 350, 0)], [mkF(200, 350, 0)]));
+    pump(30);
+    const mid = r.g.view();
+    r.g.touchstart(ev(T + 600, [mkF(150, 300, 0), mkF(210, 300, 1)]));
+    r.g.touchcancel(ev(T + 600, [mkF(150, 300, 0), mkF(210, 300, 1)]));
+    const v = r.g.view();
+    ok("双指取消不跳回动画前（硬钳取重锚 raw）",
+      near(v.tx, mid.tx, 1e-9) && near(v.ty, mid.ty, 1e-9) && near(v.s, mid.s, 1e-9),
+      JSON.stringify({ mid, v }));
+  }
+
   // 双击拖动缩放（TapDragZoom）：以视口中心为锚，+128px/档；纯横移不影响缩放且视野逐位不动
   {
     const r = rig();
