@@ -820,8 +820,9 @@ sec("3 map-draw mock ctx");
       && !calls2.some((c) => c[0] === "arc" && c[3] === 4.5));
   }
 
-  // dot 波纹（旧 CSS .pulse 动画 Canvas 复刻）：opts.time 墙钟按 2.4s 周期取相位、
-  // 二次幂缓出（起步快尾部慢），环画在该标记 dot 前且出视口标记整跳过
+  // dot 波纹（旧 CSS .pulse 动画 Canvas 复刻）：opts.time 墙钟按 2.4s 周期取相位并
+  // 量化到 57 档（R18）、二次幂缓出（起步快尾部慢），环画在该标记 dot 前且出视口
+  // 标记整跳过
   {
     const st = { tx: -479.5, ty: 0, s: 1.334 };
     const mk = { name: "大阪", country: "日本", x: 79, y: 41, side: "right", trip: "trip3" };
@@ -832,14 +833,16 @@ sec("3 map-draw mock ctx");
     const { ctx, calls } = mockCtx();
     draw.drawFrame(ctx, 375, 667, st, [mk]);
     ok("静态帧（无 time）不画波纹环", rings(calls).length === 0);
-    // time=600ms：raw=0.25 → p=1-0.75²=0.4375，k=1+2.6p，r=5k=10.6875，alpha=0.9(1-p)
+    // time=600ms：量化 step=floor(600×57/2400)=14 → raw=14/57 → p=1-(43/57)²，
+    // k=1+2.6p，r=5k，alpha=0.9(1-p)（R18 相位量化：直绘与重放两路同式取档）
     const { ctx: c2, calls: calls2 } = mockCtx();
     draw.drawFrame(c2, 375, 667, st, [mk], { time: 600 });
-    const k = 1 + 2.6 * 0.4375;
+    const pQ = 1 - (1 - 14 / 57) * (1 - 14 / 57);
+    const k = 1 + 2.6 * pQ;
     const rg = rings(calls2)[0];
     ok("波纹环随相位放大变淡", rg != null && near(rg[3], 5 * k, 1e-9)
       && propSeq(calls2, "lineWidth").some((v) => near(v, 1.5 * k, 1e-9))
-      && propSeq(calls2, "globalAlpha").some((v) => near(v, 0.9 * 0.5625, 1e-9)));
+      && propSeq(calls2, "globalAlpha").some((v) => near(v, 0.9 * (1 - pQ), 1e-9)));
     const ri = calls2.indexOf(rg);
     const di = calls2.findIndex((c) => c[0] === "arc" && c[3] === 7 && near(c[1], sp[0], 1e-9));
     ok("波纹环画在该标记 dot 前", ri < di
@@ -851,6 +854,15 @@ sec("3 map-draw mock ctx");
     draw.drawFrame(c4, 375, 667, st, [mk], { time: 0 });
     ok("周期回卷：2400ms 与 0 同相位",
       JSON.stringify(rings(calls3)) === JSON.stringify(rings(calls4)));
+    // 量化档内同环：42ms 落 0 档（floor(42×57/2400)=0）环逐位同 0ms，43ms 跨档
+    // （step=1，r≈5.452≠5）环即变——档内不重画几何的量化行为被钉死
+    const { ctx: c6, calls: calls6 } = mockCtx();
+    draw.drawFrame(c6, 375, 667, st, [mk], { time: 42 });
+    const { ctx: c7, calls: calls7 } = mockCtx();
+    draw.drawFrame(c7, 375, 667, st, [mk], { time: 43 });
+    ok("相位量化：42ms 同 0 档环逐位同 0ms，43ms 跨档环变",
+      JSON.stringify(rings(calls6)) === JSON.stringify(rings(calls4))
+      && JSON.stringify(rings(calls7)) !== JSON.stringify(rings(calls4)));
     // 裁剪在波纹前：出视口标记 dot 与波纹整跳过
     const { ctx: c5, calls: calls5 } = mockCtx();
     draw.drawFrame(c5, 375, 667, st,
@@ -1620,6 +1632,8 @@ sec("11 标记层 dot 两圆+标签圆角框逐元素原位重放");
   const dotFills = (calls) => markerRegion(calls).filter((c) => c[0] === "fill" && arcOnly(c));
   const boxFills = (calls) => markerRegion(calls).filter((c) => c[0] === "fill" && boxOps(c));
   const boxStrokes = (calls) => markerRegion(calls).filter((c) => c[0] === "stroke" && boxOps(c));
+  // 波纹环重放识别：stroke(仅 arc 的路径对象)——dot/端点圆是 fill、框是 arcTo，互不污染
+  const ringStrokes = (calls) => markerRegion(calls).filter((c) => c[0] === "stroke" && arcOnly(c));
   // 裸索引守卫（回滚态无路径对象时优雅抓红不崩门禁）
   const head = (arr) => (arr.length > 0 ? arr[0][1] : undefined);
   const lastOf = (arr) => (arr.length > 0 ? arr[arr.length - 1][1] : undefined);
@@ -1726,13 +1740,18 @@ sec("11 标记层 dot 两圆+标签圆角框逐元素原位重放");
     && JSON.stringify(dotFills(S.calls).map((c) => c[1].ops)) === JSON.stringify(dotExpect(selOrder, ST))
     && lastOf(boxFills(S.calls)) !== undefined
     && lastOf(boxFills(S.calls)) === lastOf(boxStrokes(S.calls)));
-  // memo 命中/失效：键+引用同 → 只帧级 merged 重建（delta 1）；markers 引用变或视图
-  // 键变 → merged + 3V（dot 2V + 框 V）重建（delta 10）；波纹帧（time 变）不重建
+  // memo 命中/失效：键+引用同 → merged+波纹档路径（波纹帧 time 变时按档懒建 V 环，
+  // D2 跨周期同档零重建）；markers 引用变或视图键变 → merged + 3V（dot 2V + 框 V）
+  // 重建（delta 10，波纹档随换代作废）
   {
     const D = recCtx();
     const m0 = made;
     draw.drawFrame(D.ctx, 375, 667, ST, MK, { canvas: cv, time: 12345 });
     const m1 = made;
+    const D2 = recCtx();
+    const m1b = made;
+    draw.drawFrame(D2.ctx, 375, 667, ST, MK, { canvas: cv, time: 14745 });
+    const m1c = made;
     const mk2 = MK.slice();
     const A2 = recCtx();
     draw.drawFrame(A2.ctx, 375, 667, ST, mk2, { canvas: cv });
@@ -1743,8 +1762,9 @@ sec("11 标记层 dot 两圆+标签圆角框逐元素原位重放");
     const C = recCtx();
     draw.drawFrame(C.ctx, 375, 667, ST3, MK, { canvas: cv });
     const m4 = made;
-    ok("memo：键+引用同零标记重建（波纹帧 delta=1 仅 merged）、引用变/视图变重建 3V+merged（delta=10）",
-      m1 - m0 === 1 && m2 - m1 === 10 && m3 - m2 === 1 && m4 - m3 === 10
+    ok("memo：键+引用同零标记重建（波纹帧 delta=1+V 按档懒建环、跨周期 D2 仅 merged）、引用变/视图变重建 3V+merged（delta=10）",
+      m1 - m0 === 1 + vis(ST).length && m1c - m1b === 1
+      && m2 - m1c === 10 && m3 - m2 === 1 && m4 - m3 === 10
       && count(D.calls, "getImageData") === 0 && count(A2.calls, "getImageData") === 0
       && count(A3.calls, "getImageData") === 0 && count(C.calls, "getImageData") === 0);
     ok("键命中帧 dot/框路径跨帧同源（D 与 A 同引用；A2 重建后 A3 同引用）",
@@ -1754,12 +1774,23 @@ sec("11 标记层 dot 两圆+标签圆角框逐元素原位重放");
       && head(dotFills(A3.calls)) === head(dotFills(A2.calls))
       && head(boxFills(A3.calls)) === head(boxFills(A2.calls))
       && head(dotFills(A2.calls)) !== head(dotFills(A.calls)));
-    // 波纹环照旧直绘（beginPath+arc 每可见标记一环），dot/框重放不受影响
-    ok("波纹环照旧直绘（arc=V、beginPath=V），dot 两圆与框重放不受影响",
-      count(markerRegion(D.calls), "arc") === vis(ST).length
-      && count(markerRegion(D.calls), "beginPath") === vis(ST).length
+    // 波纹环按档重放（R18）：量化 step=floor((12345%2400)*57/2400)=8，环 Path2D
+    // 每可见标记一环零 arc/beginPath 直绘，几何=量化档同式复算逐位；dot/框重放不受
+    // 影响；D2 跨周期同档路径同引用（波纹缓存跨帧续用）
+    const stepD = Math.floor(((12345 % 2400) * 57) / 2400);
+    const pD = 1 - (1 - stepD / 57) * (1 - stepD / 57);
+    const rD = 5 * (1 + 2.6 * pD);
+    ok("波纹环按档重放（arc=0、beginPath=0），环几何=量化档复算逐位，dot/框重放不受影响",
+      count(markerRegion(D.calls), "arc") === 0
+      && count(markerRegion(D.calls), "beginPath") === 0
+      && JSON.stringify(ringStrokes(D.calls).map((c) => c[1].ops))
+        === JSON.stringify(vis(ST).map((m) => { const [sx, sy] = scr(ST, m); return [["arc", sx, sy, rD, 0, Math.PI * 2]]; }))
+      && ringStrokes(D.calls).every((c) => c[1].ops.length === 1)
       && dotFills(D.calls).length === 2 * vis(ST).length
       && boxFills(D.calls).length === vis(ST).length);
+    ok("波纹环跨周期同档同源（14745 同 345ms 相位 step=8，D2 复用 D 档路径零重建）",
+      ringStrokes(D2.calls).length === vis(ST).length
+      && ringStrokes(D2.calls).every((c, i) => c[1] === ringStrokes(D.calls)[i][1]));
   }
 
   // 零标记帧懒探测：markerPaths 不调用（标记探针零成本），仅静态探针三采样

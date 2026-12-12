@@ -35,6 +35,11 @@ const CULL_PAD = 200; // 标记视锥裁剪外扩：热区 22 + 标签偏移 34 
 // border 0.107em≈1.5px——canvas 里按相位画同心环还原
 const PULSE_MS = 2400;
 const PULSE_SCALE = 3.6;
+// 波纹相位量化档数：2400ms/57≈42.1ms 一档，与波纹循环 41ms 重绘间隔同量级——
+// 重绘帧间相位自然跨档，量化阶跃不引入额外可见停顿；每档半径/线宽/alpha 全同，
+// 为 (标记,档) 级 Path2D 懒缓存提供离散键（PULSE_MS×PULSE_STEPS 整除无浮点边，
+// 取模在前保证相位 2400 精确归 0 档，floor 后 step∈[0,56] 全域无需外层取模）
+const PULSE_STEPS = 57;
 
 // 几何解码（首帧一次）：量化整数即用，绘制时 /10；不预转换数组，避免 10k 点
 // 复制一份内存——除法在绘制热路径的代价远小于一次性数组拷贝
@@ -218,13 +223,14 @@ function landPaths(canvas, ctx) {
 // 不随 selectedName 变（定边 labelFlip 输入只有 sx/side/boxW/W/gap，选中只改描边色
 // 与绘制序），故按视图三元组+markers 数组引用建一次，键命中帧（空闲波纹循环）零
 // 坐标重放。gain：每帧 2V 个 arc 桥调组 + V×5 个 arcTo 桥调组降为 2V+V 组零坐标
-// fill；波纹相位环照旧直绘（几何随相位逐帧变不可缓存），文本 fillText 本就零路径
+// fill；波纹相位环经 PULSE_STEPS 档量化后按 (标记,档) 懒缓存重放（几何+线宽随档
+// 位离散化，跑满一圈后零 arc 桥调，pulsePathOf 同思想），文本 fillText 本就零路径
 // 桥调照旧直绘
 // arcTo 兼容不可赌（roundRect 同款原则）：基础库对 Path2D.arcTo 实现面未知——缺失
 // 或静默无操作时 moveTo+closePath 得零面积路径，fill 什么都不画，故探测必须证明
 // fill(path) 的 arcTo 几何真实可达（框内采样着色）与 stroke(path) 真实描线，探测
 // 拒绝或构建异常永退旧直绘；探测画点先于本帧 clearRect 落笔零污染
-const markerPathsMemo = new WeakMap(); // 绘制画布 → { cap, mk, key, markers, dots: Map(m→[ring,core]), boxes: Map(m→box) }；cap=false=永久直绘
+const markerPathsMemo = new WeakMap(); // 绘制画布 → { cap, mk, key, markers, dots: Map(m→[ring,core]), boxes: Map(m→box), pulses: Map(m→Array(PULSE_STEPS)) }；cap=false=永久直绘；pulses=null=波纹建环失败永退直绘（dot/框重放不牵连）
 
 // 标记探针：a=rect 证 fill(path)（translate(5,5) 下采 (5,5)），b=roundRect 同款
 // arcTo 圆角框证 arcTo 真实几何——框 (30,30)-(42,38) r=3，identity 下 fill 后框内
@@ -276,7 +282,7 @@ function markerPaths(canvas, ctx, st, W, H, markers) {
   if (v === undefined) {
     const probe = probeMarkerCanvas(canvas, ctx);
     v = probe
-      ? { cap: true, mk: probe.mk, key: null, markers: null, dots: new Map(), boxes: new Map() }
+      ? { cap: true, mk: probe.mk, key: null, markers: null, dots: new Map(), boxes: new Map(), pulses: new Map() }
       : { cap: false };
     markerPathsMemo.set(canvas, v);
   }
@@ -307,9 +313,38 @@ function markerPaths(canvas, ctx, st, W, H, markers) {
     v.markers = markers;
     v.dots = dots;
     v.boxes = boxes;
+    // 波纹环随视图换代作废（环 Path2D 烘焙屏幕坐标，坐标变了必须重懒建）；建环
+    // 失败的 null 哨兵跨换代保留——波纹能力退役不因换代复活重试
+    if (v.pulses !== null) v.pulses = new Map();
     return v;
   } catch (e) {
     markerPathsMemo.set(canvas, { cap: false });
+    return null;
+  }
+}
+
+// 波纹环 Path2D 懒缓存：键=标记引用+量化档 step（环几何只由档位决定——半径/线宽
+// 都随 p 离散化）。每标记 57 档各建一次，跑满一圈后波纹环零 arc 桥调；首轮每档
+// 建环成本与旧直绘同价（一次 arc），无预建期。烘焙屏幕坐标，随 markerPaths 视图
+// 换代整批作废（dots/boxes 同命运）。建环失败置 pulses=null 永退波纹直绘（本 memo
+// 代内 dot/框重放不受牵连），与探测拒绝的永退语义同源
+function pulsePathOf(mp, m, sx, sy, step, p) {
+  if (!mp.pulses) return null;
+  try {
+    let arr = mp.pulses.get(m);
+    if (!arr) {
+      arr = new Array(PULSE_STEPS);
+      mp.pulses.set(m, arr);
+    }
+    let path = arr[step];
+    if (!path) {
+      path = mp.mk();
+      path.arc(sx, sy, DOT_R * (1 + (PULSE_SCALE - 1) * p), 0, Math.PI * 2);
+      arr[step] = path;
+    }
+    return path;
+  } catch (e) {
+    mp.pulses = null;
     return null;
   }
 }
@@ -525,14 +560,21 @@ function labelMetrics(ctx, m) {
 // DOT_R*PULSE_SCALE 屏幕恒定。旧 CSS transform: scale 连 border 一起放大，描边宽
 // 1.5*k 同比变粗；alpha 0.9 到 0。环画在 dot 前（旧 DOM pulse 节点在 dot 之前），
 // 画完复位 alpha，标记层其余绘制保持不透明
-function drawPulse(ctx, sx, sy, p) {
+function drawPulse(ctx, sx, sy, p, rp) {
   const k = 1 + (PULSE_SCALE - 1) * p;
   ctx.globalAlpha = 0.9 * (1 - p);
   ctx.strokeStyle = "#a4452c";
   ctx.lineWidth = 1.5 * k;
-  ctx.beginPath();
-  ctx.arc(sx, sy, DOT_R * k, 0, Math.PI * 2);
-  ctx.stroke();
+  // 路径重放分支（rp=按量化档缓存的环 Path2D）：样式集序同源（globalAlpha/
+  // strokeStyle/lineWidth 先于 stroke，画完复位 alpha），stroke 时 CTM 由画布套用；
+  // 无路径集走旧 beginPath+arc 直绘
+  if (rp) {
+    ctx.stroke(rp);
+  } else {
+    ctx.beginPath();
+    ctx.arc(sx, sy, DOT_R * k, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   ctx.globalAlpha = 1;
 }
 
@@ -575,11 +617,16 @@ function drawMarkers(ctx, st, markers, selectedName, W, H, pulse, mp) {
     const p = planeToScreen(st, cityPlane(m)[0], cityPlane(m)[1]);
     const sx = p[0], sy = p[1];
     if (sx < -CULL_PAD || sx > W + CULL_PAD || sy < -CULL_PAD || sy > H + CULL_PAD) continue;
-    // dot 波纹：墙钟时间按 2.4s 周期取相位，二次幂缓出近似 CSS ease-out（收敛形态同：
-    // 起步快尾部慢）。出视口标记整跳过，波纹环半径远小于 CULL_PAD，无需另算
+    // dot 波纹：墙钟时间按 2.4s 周期取相位并量化到 PULSE_STEPS 档（floor((相位×档数)
+    // /周期)，取模在前保证 2400 精确归 0 档；档宽 42.1ms 与重绘间隔 41ms 同量级，
+    // 重绘帧间相位自然跨档无可见停顿），二次幂缓出近似 CSS ease-out。出视口标记整
+    // 跳过，波纹环半径远小于 CULL_PAD，无需另算。直绘与重放两路同式取档——退路
+    // 逐位共享同一量化相位
     if (pulse != null) {
-      const raw = (pulse % PULSE_MS) / PULSE_MS;
-      drawPulse(ctx, sx, sy, 1 - (1 - raw) * (1 - raw));
+      const step = Math.floor(((pulse % PULSE_MS) * PULSE_STEPS) / PULSE_MS);
+      const raw = step / PULSE_STEPS;
+      const pq = 1 - (1 - raw) * (1 - raw);
+      drawPulse(ctx, sx, sy, pq, mp ? pulsePathOf(mp, m, sx, sy, step, pq) : null);
     }
     // dot：外环纸色 2px（旧 box-shadow spread）+ 内 5px 品牌红。路径重放分支：两圆
     // 各自独立 fill(路径)（不可并成单路径——外环先画内芯盖其上的叠压序即旧直绘序），
