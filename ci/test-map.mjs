@@ -996,7 +996,7 @@ function decodePNG(p) {
 
   // trip 页链路：trip.js onLoad 用 String(options.id) 查 DB.articles——trips.id 键不落
   // articles 则跳转后静默 reLaunch 回首页（无报错无提示）；反向孤立 articles 键=永远
-  // 不可达的内容。trips.js 与 articles.js 都是 build.js 生成产物
+  // 不可达的内容。articles.js 由 build.js 生成。
   const art = DB.articles || {};
   let aBad = [];
   for (const t of DB.trips || []) {

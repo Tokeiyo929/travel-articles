@@ -18,7 +18,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const CI_DIR = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.join(CI_DIR, "..");
 const ASSETS = path.join(ROOT, "miniprogram", "assets");
 const PAPER = "#fffdf8"; // 与 .map-canvas 背景一致
 // 足迹区域（viewBox 1000×500 坐标系）：两城 (79.4,43.3)(79.15,50) 外扩
@@ -46,7 +47,7 @@ await rasterize(
 await rasterize(
   `<svg xmlns="http://www.w3.org/2000/svg" width="${DETAIL.w * DETAIL.density}" height="${DETAIL.h * DETAIL.density}" ${viewBox(`${DETAIL.x} ${DETAIL.y} ${DETAIL.w} ${DETAIL.h}`)}>${bg}${worldNoGrid}</svg>`,
   "map-detail.png",
-  { outDir: ROOT }
+  { outDir: CI_DIR }
 );
 
 function inner(file) {
