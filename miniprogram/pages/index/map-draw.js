@@ -28,6 +28,7 @@ const LABEL_PAD_X = 9;
 const LABEL_PAD_Y = 4;
 const LABEL_GAP = 12; // dot 边缘到 label 的间隙
 const LABEL_RADIUS = 2;
+const CULL_PAD = 200; // 标记视锥裁剪外扩：热区 22 + 标签偏移 34 + 长标签框，取 200 一刀切
 
 // 几何解码（首帧一次）：量化整数即用，绘制时 /10；不预转换数组，避免 10k 点
 // 复制一份内存——除法在绘制热路径的代价远小于一次性数组拷贝
@@ -195,8 +196,9 @@ function endpoint(ctx, x, y, color) {
 }
 
 // 标记层（屏幕恒定，restore 后以屏幕坐标画）：dot 5px + 纸色描边环 + 标签框。
-// linked（有手帖）标签走品牌红边，选中标记最后画压顶
-function drawMarkers(ctx, st, markers, selectedName) {
+// linked（有手帖）标签走品牌红边，选中标记最后画压顶。视口外标记直接跳过
+//（Leaflet 渲染管线同思想，外扩 CULL_PAD 容标签框外溢）
+function drawMarkers(ctx, st, markers, selectedName, W, H) {
   const ordered = selectedName
     ? markers.slice().sort((a, b) => (a.name === selectedName) - (b.name === selectedName))
     : markers;
@@ -204,6 +206,7 @@ function drawMarkers(ctx, st, markers, selectedName) {
     const m = ordered[i];
     const p = planeToScreen(st, cityPlane(m)[0], cityPlane(m)[1]);
     const sx = p[0], sy = p[1];
+    if (sx < -CULL_PAD || sx > W + CULL_PAD || sy < -CULL_PAD || sy > H + CULL_PAD) continue;
     // dot：外环纸色 2px（旧 box-shadow spread）+ 内 5px 品牌红
     ctx.beginPath();
     ctx.arc(sx, sy, DOT_R + DOT_RING, 0, Math.PI * 2);
@@ -214,11 +217,11 @@ function drawMarkers(ctx, st, markers, selectedName) {
     ctx.fillStyle = "#a4452c";
     ctx.fill();
     // 标签框：右缘城市放左侧（buildVisited side 先例），余放右侧
-    drawLabel(ctx, m, sx, sy, m.name === selectedName);
+    drawLabel(ctx, m, sx, sy, m.name === selectedName, W);
   }
 }
 
-function drawLabel(ctx, m, sx, sy, selected) {
+function drawLabel(ctx, m, sx, sy, selected, W) {
   ctx.font = "700 " + NAME_FONT + "px sans-serif";
   const nameW = ctx.measureText(m.name).width;
   let countryW = 0;
@@ -228,8 +231,10 @@ function drawLabel(ctx, m, sx, sy, selected) {
   }
   const boxW = nameW + countryW + LABEL_PAD_X * 2;
   const boxH = NAME_FONT + LABEL_PAD_Y * 2;
+  // 贴边自动换边：默认边放不下且对侧放得下才换，双侧都放不下保持原边
+  const side = logic.labelFlip(sx, m.side, boxW, W, HIT_R + LABEL_GAP);
   // dot 半热区 11px + 12px 间隙（旧 2.429em 定位同值）
-  const bx = m.side === "left" ? sx - HIT_R - LABEL_GAP - boxW : sx + HIT_R + LABEL_GAP;
+  const bx = side === "left" ? sx - HIT_R - LABEL_GAP - boxW : sx + HIT_R + LABEL_GAP;
   const by = sy - boxH / 2;
   ctx.beginPath();
   roundRect(ctx, bx, by, boxW, boxH, LABEL_RADIUS);
@@ -242,7 +247,7 @@ function drawLabel(ctx, m, sx, sy, selected) {
   ctx.fillStyle = "#2c2620";
   ctx.font = "700 " + NAME_FONT + "px sans-serif";
   ctx.textBaseline = "middle";
-  if (m.side === "left") {
+  if (side === "left") {
     ctx.textAlign = "left";
     ctx.fillText(m.name, bx + LABEL_PAD_X, sy + 0.5);
     if (m.country) {
@@ -288,7 +293,7 @@ function drawFrame(ctx, W, H, st, markers, opts) {
   drawGraticule(ctx, ro);
   drawRoutes(ctx, ro, o.progress || null);
   ctx.restore();
-  drawMarkers(ctx, st, markers, o.selectedName || null);
+  drawMarkers(ctx, st, markers, o.selectedName || null, W, H);
 }
 
 module.exports = {

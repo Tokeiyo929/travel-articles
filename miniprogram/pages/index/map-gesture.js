@@ -40,7 +40,7 @@ function createGesture(opts) {
     lastTap: 0, lastTapX: 0, lastTapY: 0,
     dz: null, // 双击按住拖动缩放待命 {id,y,baseS,k}
     pinT: 0,
-    h0: null, h1: null, // 惯性测速首/尾采样 {t,x,y}
+    samples: [], // 惯性测速采样窗 [{t,x,y}]（Leaflet _prunePositions：只留窗内样本）
     timer: null // 帧驱动句柄（收敛动画与惯性共用）
   };
 
@@ -147,7 +147,7 @@ function createGesture(opts) {
     if (!st.d) return;
     clearTimer(); // 再抓屏即从当前渲染值继续（收敛动画/惯性一并中断）
     const ts = e.timeStamp;
-    st.h0 = null; st.h1 = null;
+    st.samples = [];
     const t = e.touches;
     if (t.length >= 2) { beginPinch(t, ts); return; }
     const f = t[0];
@@ -229,8 +229,8 @@ function createGesture(opts) {
     const b = logic.bounds(st.s, st.d);
     st.tx = logic.rubberClamp(st.rawX, b.x[0], b.x[1], st.d.areaW);
     st.ty = logic.rubberClamp(st.rawY, b.y[0], b.y[1], st.d.areaH);
-    st.h0 = st.h1;
-    st.h1 = { t: ts, x: f.pageX, y: f.pageY };
+    st.samples.push({ t: ts, x: f.pageX, y: f.pageY });
+    while (st.samples.length > 1 && ts - st.samples[0].t > logic.FLING.winMs) st.samples.shift();
     render();
   }
 
@@ -247,8 +247,7 @@ function createGesture(opts) {
         st.lx = f.pageX; st.ly = f.pageY;
         st.cx = f.pageX; st.cy = f.pageY;
         st.rawX = st.tx; st.rawY = st.ty;
-        st.h0 = null;
-        st.h1 = { t: ts, x: f.pageX, y: f.pageY };
+        st.samples = [{ t: ts, x: f.pageX, y: f.pageY }];
         return;
       }
       // 双指轻点缩小：两指同点短暂停留 → s/2，捏合中心锚定
@@ -291,8 +290,10 @@ function createGesture(opts) {
       if (onTap) onTap(f.pageX, f.pageY);
       return;
     }
-    // 拖动收尾：尾两采样测速起滑（Leaflet 采样窗），不起滑则回弹归位
-    const v = logic.velocityFrom(st.h0, st.h1);
+    // 拖动收尾：release 时刻剪掉窗外静置样本（_prunePositions 同式——静置超窗即
+    // 不足两样本→零速，手指停住再松手不甩），再测速起滑；不起滑则回弹归位
+    while (st.samples.length && ts - st.samples[0].t > logic.FLING.winMs) st.samples.shift();
+    const v = logic.velocityFrom(st.samples);
     if (!logic.flingStart(v) || !startFling(v)) settle();
   }
 
@@ -314,7 +315,7 @@ function createGesture(opts) {
     clearTimer();
     st.pinch = false;
     st.dz = null;
-    st.h0 = null; st.h1 = null;
+    st.samples = [];
     if (st.d) {
       const b = logic.bounds(st.s, st.d);
       st.tx = logic.clamp(st.rawX, b.x[0], b.x[1]);

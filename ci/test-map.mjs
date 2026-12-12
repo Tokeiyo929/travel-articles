@@ -85,15 +85,29 @@ sec("1 map-logic 纯函数");
     && logic.tapDragFactor(0) === 1 && Math.abs(logic.tapDragFactor(-128) - 0.5) < 1e-12
     && Math.abs(logic.tapDragFactor(64) - Math.SQRT2) < 1e-12);
 
-  ok("velocityFrom 窗内正常测速", (() => {
-    const v = logic.velocityFrom({ t: 100, x: 0, y: 0 }, { t: 150, x: 60, y: 30 });
+  ok("velocityFrom 采样窗首尾测速（非尾两样本）", (() => {
+    // 中间样本 500 大跳被忽略：首尾 0→60/0→30，dt=50 → 1.2/0.6（尾两样本会算出 -22）
+    const v = logic.velocityFrom([{ t: 100, x: 0, y: 0 }, { t: 130, x: 500, y: 500 }, { t: 150, x: 60, y: 30 }]);
     return near(v.vx, 1.2, 1e-12) && near(v.vy, 0.6, 1e-12);
   })());
-  ok("velocityFrom 超 50ms 窗归零", (() => {
-    const v = logic.velocityFrom({ t: 100, x: 0, y: 0 }, { t: 200, x: 60, y: 30 });
-    return v.vx === 0 && v.vy === 0;
+  ok("velocityFrom 静置超窗剪空/单样本归零", (() => {
+    const a = logic.velocityFrom([{ t: 100, x: 60, y: 30 }]);
+    const b = logic.velocityFrom([]);
+    const c = logic.velocityFrom(null);
+    const d = logic.velocityFrom([{ t: 100, x: 0, y: 0 }, { t: 100, x: 60, y: 30 }]);
+    return a.vx === 0 && a.vy === 0 && b.vx === 0 && b.vy === 0 && c.vx === 0 && c.vy === 0
+      && d.vx === 0 && d.vy === 0;
   })());
-  ok("velocityFrom 空样本归零", logic.velocityFrom(null, null).vx === 0 && logic.velocityFrom(null, null).vy === 0);
+
+  ok("labelFlip 默认边放得下不换", logic.labelFlip(200, "right", 60, 375, 34) === "right"
+    && logic.labelFlip(200, "left", 60, 375, 34) === "left");
+  ok("labelFlip 右缘放不下且左侧放得下 → 换左", logic.labelFlip(340, "right", 60, 375, 34) === "left");
+  ok("labelFlip 左缘放不下且右侧放得下 → 换右", logic.labelFlip(30, "left", 60, 375, 34) === "right");
+  ok("labelFlip 双侧都放不下保持原边", logic.labelFlip(30, "right", 400, 375, 34) === "right"
+    && logic.labelFlip(340, "left", 400, 375, 34) === "left");
+  ok("labelFlip dot 出视口不折腾", logic.labelFlip(-10, "right", 60, 375, 34) === "right"
+    && logic.labelFlip(400, "left", 60, 375, 34) === "left");
+  ok("labelFlip 无视口宽（W=null）不换", logic.labelFlip(340, "right", 60, null, 34) === "right");
   ok("flingStart 起滑门槛（任一轴 0.13 px/ms）",
     logic.flingStart({ vx: 0.2, vy: 0 }) && logic.flingStart({ vx: 0, vy: 0.13 })
     && !logic.flingStart({ vx: 0.1, vy: 0.05 }) && !logic.flingStart({ vx: 0, vy: 0 }));
@@ -254,7 +268,7 @@ sec("2 map-gesture 沙盒手势");
     r.g.touchstart(ev(T, [mkF(100, 400, 0)]));
     r.g.touchmove(ev(T + 10, [mkF(120, 400, 0)]));
     r.g.touchmove(ev(T + 20, [mkF(140, 400, 0)]));
-    r.g.touchmove(ev(T + 30, [mkF(160, 400, 0)])); // h0/h1 20→30ms，vx = 2 px/ms
+    r.g.touchmove(ev(T + 30, [mkF(160, 400, 0)])); // 窗内首尾 T+10→T+30，vx = 40/20 = 2 px/ms
     r.g.touchend(ev(T + 30, [mkF(160, 400, 0)], [mkF(160, 400, 0)]));
     ok("惯性滑行进 fling", r.phases.includes("fling"));
     const x0 = r.g.view().tx; // 拖动末位置
@@ -267,13 +281,40 @@ sec("2 map-gesture 沙盒手势");
       && v.s === v0.s0, JSON.stringify(v));
   }
 
+  // 采样窗语义（Leaflet _prunePositions）：窗外旧速度被剪掉——停顿 80ms 后的续动从
+  // 停顿后样本重新测速起滑；停住松手则 release 剪成单样本 → 零速不甩不动画
+  {
+    const r = rig();
+    r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
+    r.g.touchstart(ev(T, [mkF(100, 400, 0)]));
+    r.g.touchmove(ev(T + 10, [mkF(160, 400, 0)])); // 甩动样本（将被剪出窗）
+    r.g.touchmove(ev(T + 90, [mkF(160, 400, 0)])); // 停顿 80ms
+    r.g.touchmove(ev(T + 100, [mkF(175, 400, 0)])); // 续动 15px/10ms = 1.5 px/ms
+    r.g.touchend(ev(T + 100, [mkF(175, 400, 0)], [mkF(175, 400, 0)]));
+    ok("停顿后续动重新测速起滑", r.phases.includes("fling"));
+    const plan = logic.flingPlan(1.5, 0);
+    pump(60); // dur ≈ 441ms
+    ok("滑行只含停顿后续动分量", near(r.g.view().tx, v0.tx + 75 + plan.dx, 1e-6), JSON.stringify(r.g.view()));
+  }
+  {
+    const r = rig();
+    r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
+    r.g.touchstart(ev(T, [mkF(100, 400, 0)]));
+    r.g.touchmove(ev(T + 10, [mkF(220, 400, 0)])); // 快甩 12 px/ms
+    r.g.touchmove(ev(T + 90, [mkF(220, 400, 0)])); // 停顿 80ms
+    r.g.touchend(ev(T + 90, [mkF(220, 400, 0)], [mkF(220, 400, 0)]));
+    ok("停住松手不甩（剪成单样本，界内回弹也免）", !r.phases.includes("fling") && r.phases.length === 0);
+    pump(5);
+    ok("停住松手停在拖动位置", near(r.g.view().tx, v0.tx + 120, 1e-9), JSON.stringify(r.g.view()));
+  }
+
   // 出界橡皮筋：拖出显示阻尼 < raw；松手 settle 收敛回界；touchcancel 立即钳回
   {
     const r = rig();
     r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
     r.g.touchstart(ev(T, [mkF(1000, 300, 0)]));
     r.g.touchmove(ev(T + 10, [mkF(200, 300, 0)]));
-    r.g.touchmove(ev(T + 70, [mkF(200, 300, 0)])); // dt=60ms>50 窗 → 测速归零
+    r.g.touchmove(ev(T + 70, [mkF(200, 300, 0)])); // 停顿 60ms：release 剪窗后单样本 → 测速归零
     const vd = r.g.view();
     ok("橡皮筋显示在界外且小于 raw", vd.tx < logic.bounds(v0.s0, D).x[0] && vd.tx > v0.tx - 800,
       JSON.stringify(vd));
@@ -507,6 +548,7 @@ sec("3 map-draw mock ctx");
       && calls.some((c) => c[0] === "fillText" && c[1] === "大阪")
       && calls.some((c) => c[0] === "fillText" && c[1] === "日本"));
     ok("右缘标记标签右对齐", propSeq(calls, "textAlign").includes("right"));
+    // （dot 屏幕位 574>W 在视口右外：labelFlip 出视口护栏保持原边，不误换左）
   }
   // side=left：标签框在 dot 左侧（textAlign left）
   {
@@ -514,6 +556,33 @@ sec("3 map-draw mock ctx");
     const { ctx, calls } = mockCtx();
     draw.drawFrame(ctx, 375, 667, st, [{ name: "河内", country: "", x: 60, y: 47, side: "left", trip: "" }]);
     ok("左缘标记标签左对齐", propSeq(calls, "textAlign").includes("left"));
+  }
+
+  // 视锥裁剪（Leaflet 渲染管线思想，外扩 CULL_PAD=200）：屏幕坐标出视口的标记
+  // dot 与标签整跳过，视口内的照画
+  {
+    const st = { tx: -479.5, ty: 0, s: 1.334 };
+    const off = { name: "洛杉矶", country: "", x: 5, y: 50, side: "left", trip: "" };
+    const on = { name: "河内", country: "", x: 60, y: 47, side: "left", trip: "" };
+    const { ctx, calls } = mockCtx();
+    draw.drawFrame(ctx, 375, 667, st, [off, on]);
+    const sp = draw.planeToScreen(st, (off.x / 100) * logic.MAP_W, (off.y / 100) * logic.MAP_H);
+    ok("视口外标记 dot 与标签整跳过", !calls.some((c) => c[0] === "fillText" && c[1] === "洛杉矶")
+      && !calls.some((c) => c[0] === "arc" && (c[3] === 7 || c[3] === 5)
+        && near(c[1], sp[0], 1e-9) && near(c[2], sp[1], 1e-9)));
+    ok("视口内标记照画", calls.some((c) => c[0] === "fillText" && c[1] === "河内"));
+  }
+  // 贴边换边接进 drawLabel：右缘放不下 → logic.labelFlip 换左侧（框起于左侧、textAlign left）
+  {
+    const st = { tx: -479.5, ty: 0, s: 1.334 };
+    // x=61 → sx=334.24；洛杉矶 boxW=3×7+18=39，右侧 334.24+34+39=407>375 → 换左
+    const m = { name: "洛杉矶", country: "", x: 61, y: 50, side: "right", trip: "" };
+    const { ctx, calls } = mockCtx();
+    draw.drawFrame(ctx, 375, 667, st, [m]);
+    const sp = draw.planeToScreen(st, (m.x / 100) * logic.MAP_W, (m.y / 100) * logic.MAP_H);
+    const ft = calls.find((c) => c[0] === "fillText" && c[1] === "洛杉矶");
+    ok("右缘放不下自动换左侧", propSeq(calls, "textAlign").includes("left")
+      && near(ft[2], sp[0] - 34 - 39 + 9, 1e-9), JSON.stringify([sp, ft && ft[2]]));
   }
 
   // 坐标换算往返 + 命中测试（22px 热区，倒序优先）

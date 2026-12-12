@@ -95,12 +95,16 @@ function rubberClamp(v, min, max, dim) {
   return v;
 }
 
-// 松手速度：最近两个触摸采样 {t,x,y} 的位移/时间（间隔≤0 或超 50ms 采样窗视为无效零速——
-// Leaflet _prunePositions 惯例：窗外样本不可靠，宁可不滑）
-function velocityFrom(s0, s1) {
-  var dt = s1 && s0 ? s1.t - s0.t : 0;
-  if (dt <= 0 || dt > FLING.winMs) return { vx: 0, vy: 0 };
-  return { vx: (s1.x - s0.x) / dt, vy: (s1.y - s0.y) / dt };
+// 松手速度：采样窗内首尾两样本的位移/时间（Leaflet _onDragEnd 同式：direction=
+// lastPos-positions[0]，duration=lastTime-positions[0].time）；不足两样本——静置
+// 超窗被剪光或仅单样本——视为零速，宁可不滑
+function velocityFrom(samples) {
+  if (!samples) return { vx: 0, vy: 0 };
+  var n = samples.length;
+  if (n < 2) return { vx: 0, vy: 0 };
+  var dt = samples[n - 1].t - samples[0].t;
+  if (dt <= 0) return { vx: 0, vy: 0 };
+  return { vx: (samples[n - 1].x - samples[0].x) / dt, vy: (samples[n - 1].y - samples[0].y) / dt };
 }
 
 // 起滑门槛（与方向无关，任一轴超速即滑）
@@ -173,6 +177,18 @@ function dblTapTarget(s, s0, maxS) {
   return s > s0 * 1.6 ? s0 : Math.min(s0 * 2, maxS);
 }
 
+// 标签贴边自动换边（Leaflet tooltip 自动换向思想）：默认边放不下且对侧放得下才换，
+// 双侧都放不下保持原边（宁裁切不跳变）；dot 本身出视口（sx<0 或 sx>W）不折腾。
+// gapX=dot 热区半径+间隙（标签框到 dot 的水平偏移），W=视口宽（null/undefined 视为
+// 无限，不换向）
+function labelFlip(sx, side, boxW, W, gapX) {
+  if (W == null || sx < 0 || sx > W) return side;
+  if (side === "left") {
+    return (sx - gapX - boxW < 0 && sx + gapX + boxW <= W) ? "right" : "left";
+  }
+  return (sx + gapX + boxW > W && sx - gapX - boxW >= 0) ? "left" : "right";
+}
+
 // 双击按住拖动缩放的每帧 scale 因子（maplibre TapDragZoomHandler 增量式）：
 // dy>0 向下拖 → zoomDelta>0 → 放大；1 档 zoom=scale 2 倍（2^zoom 的 mercator 语义）
 function tapDragFactor(dy) {
@@ -225,5 +241,6 @@ module.exports = {
   pinchAnchor: pinchAnchor,
   dblTapTarget: dblTapTarget,
   tapDragFactor: tapDragFactor,
+  labelFlip: labelFlip,
   initialView: initialView
 };
