@@ -71,7 +71,7 @@ Page({
         // 同屏帧最多一次全帧重绘——手势帧占用时波纹让位，见 map-frame.js 头注。
         // canvas 节点自带 rAF（与屏幕刷新同频）才建，缺省退回 setInterval 兜底
         const opts = {
-          render: () => this.renderMap(),
+          render: () => this.renderMap(true), // gesture 回调恒为活动帧（视图正在变化）
           onTap: (x, y) => this.onMapTap(x, y)
         };
         if (node.requestAnimationFrame) {
@@ -98,14 +98,19 @@ Page({
         this.startPulse(); // 首帧已出，波纹循环起搏
       });
   },
-  // 全帧重绘唯一入口：手势/动画帧与波纹循环回调里跑。opts.time 喂墙钟——dot 波纹
-  // 相位由 map-draw 按 2.4s 周期自算，全程零 setData
-  renderMap() {
+  // 全帧重绘唯一入口：手势/动画帧与波纹循环回调里跑。active=true 只来自 gesture 的
+  // render 回调（configure 首帧/startAnim 动画与早退补帧/startFling/事件合帧/
+  // touchcancel——视图正在变化的活动帧），波纹循环帧不传。活动帧省波纹环
+  //（maplibre move 期间降级渲染思想）：拖动/动画中屏幕高频变化，2.4s 缓慢呼吸的
+  // 波纹暂缺席不可感知；波纹相位墙钟自算，跳帧回来相位连续无跳变，动画落定后
+  // 下一空闲帧恢复。dot/标签/避让照画——只省每视口内 dot 一条 arc+stroke+两次
+  // globalAlpha。opts.time 喂墙钟，全程零 setData
+  renderMap(active) {
     if (!this._ctx || !this._gesture) return;
     const v = this._gesture.view();
     draw.drawFrame(this._ctx, this._areaW, this._areaH,
       { tx: v.tx, ty: v.ty, s: v.s }, this._visited,
-      { time: Date.now(), staticCache: this._staticCache });
+      { time: active ? null : Date.now(), staticCache: this._staticCache });
   },
   // ---- 帧循环（dot 波纹节流重绘 + 手势/动画帧回调合流，map-frame.js 驱动）----
   // 页面可见期间常驻 rAF 循环：空闲时波纹约 24fps 节流重绘（2.4s 周期 57 步，

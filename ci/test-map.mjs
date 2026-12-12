@@ -1137,6 +1137,15 @@ sec("8 单帧驱动器合流");
       && /wx\.createOffscreenCanvas\(\{ type: "2d"/.test(js)
       && /cctx\.scale\(dpr, dpr\)/.test(js)
       && /catch \(e\) \{\s*return null;/.test(js));
+    // 活动帧省波纹（maplibre move 期间降级渲染思想）：gesture 的 render 回调恒为
+    // 活动帧传 true，frameLoop 波纹回调与 setInterval 兜底不传——只有入口分流，
+    // time 为 null 时绘制侧跳波纹环已有「静态帧不画波纹环」行为断言覆盖
+    ok("js 活动帧分流（gesture render 传 active、波纹循环与兜底不传）",
+      /render: \(\) => this\.renderMap\(true\)/.test(js)
+      && /createFrameLoop\([\s\S]*?\(\) => this\.renderMap\(\)\s*\)/.test(js)
+      && /setInterval\(\(\) => this\.renderMap\(\), 41\)/.test(js));
+    ok("js 活动帧 time 置 null 跳波纹（空闲帧墙钟照喂）",
+      /time: active \? null : Date\.now\(\)/.test(js));
   }
 }
 
