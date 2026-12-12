@@ -370,10 +370,9 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-// 全帧重绘唯一入口：index.js 手势/动画帧调这一个。markers=visited（x/y 0-100
-// 百分比），progress=航线生长进度数组（null=静态全显），selectedName=城市卡选中
-function drawFrame(ctx, W, H, st, markers, opts) {
-  const o = opts || {};
+// 静态层绘制体（纸底+陆地+经纬网+航线）：只随视图 st 变化的背景层，离屏缓存的
+// 绘制体。前两笔约定（clearRect→纸色 fillRect）供门禁按序断言
+function drawStatic(ctx, W, H, st, o) {
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = PAPER;
   ctx.fillRect(0, 0, W, H);
@@ -387,6 +386,30 @@ function drawFrame(ctx, W, H, st, markers, opts) {
   drawGraticule(ctx, ro);
   drawRoutes(ctx, ro, o.progress || null, vp);
   ctx.restore();
+}
+
+// 全帧重绘唯一入口：index.js 手势/动画帧调这一个。markers=visited（x/y 0-100
+// 百分比），progress=航线生长进度数组（null=静态全显），selectedName=城市卡选中。
+// 静态层离屏缓存（Leaflet Canvas renderer「不变不重画」+ 经典离屏位图思想）：
+// opts.staticCache={canvas,ctx,key}（index.js 建，dpr 与主 canvas 同倍率）——键命中
+// 直接 drawImage blit，键变才重绘缓存位图；波纹常驻循环下空闲帧从全量重画
+//（陆地万级 lineTo/帧）降为一次 blit + 标记层。生长动画帧（progress 非空）绕过
+// 缓存直绘：逐帧键变等价直绘还省一次 blit。无缓存对象（极老基础库兜底）等价旧路径
+function drawFrame(ctx, W, H, st, markers, opts) {
+  const o = opts || {};
+  const c = o.staticCache;
+  if (c && c.ctx && c.canvas && o.progress == null) {
+    // 键=尺寸+视图三元组；selectedName/time 只影响标记层不入键
+    const key = W + "|" + H + "|" + st.tx + "|" + st.ty + "|" + st.s;
+    if (c.key !== key) {
+      drawStatic(c.ctx, W, H, st, o);
+      c.key = key;
+    }
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(c.canvas, 0, 0, W, H);
+  } else {
+    drawStatic(ctx, W, H, st, o);
+  }
   drawMarkers(ctx, st, markers, o.selectedName || null, W, H,
     o.time != null ? o.time : null); // time 墙钟（null=纯静态帧不画波纹环）
 }

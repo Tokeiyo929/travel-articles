@@ -6,6 +6,23 @@ const draw = require("./map-draw.js");
 const { createGesture } = require("./map-gesture.js");
 const { createFrameLoop } = require("./map-frame.js");
 
+// 静态层离屏缓存画布（map-draw drawFrame 消费 {canvas,ctx,key}）：物理分辨率与主
+// canvas 同倍率——位图按 W×dpr/H×dpr 建，ctx 预 scale dpr，上层逻辑像素直绘同主
+// 画布。缺 createOffscreenCanvas / 建 ctx 失败（极老基础库）返回 null——drawFrame
+// 自动退回直绘。位图 ≈ 屏幕物理分辨率 ×4B（390×844@3 约 12MB），换来空闲帧免重画
+// 万级陆地 lineTo
+function buildStaticCache(W, H, dpr) {
+  try {
+    const c = wx.createOffscreenCanvas({ type: "2d", width: Math.round(W * dpr), height: Math.round(H * dpr) });
+    const cctx = c.getContext && c.getContext("2d");
+    if (!cctx) return null;
+    cctx.scale(dpr, dpr);
+    return { canvas: c, ctx: cctx, key: null };
+  } catch (e) {
+    return null;
+  }
+}
+
 Page({
   data: {
     cityCount: 0,
@@ -49,6 +66,7 @@ Page({
         const ctx = node.getContext("2d");
         ctx.scale(this._dpr, this._dpr); // 之后全按逻辑像素绘制，drawFrame 无需感知 dpr
         this._ctx = ctx;
+        this._staticCache = buildStaticCache(this._areaW, this._areaH, this._dpr);
         // 单帧驱动器（maplibre frame_manager）：手势帧回调与波纹节流重绘合流，
         // 同屏帧最多一次全帧重绘——手势帧占用时波纹让位，见 map-frame.js 头注。
         // canvas 节点自带 rAF（与屏幕刷新同频）才建，缺省退回 setInterval 兜底
@@ -86,7 +104,8 @@ Page({
     if (!this._ctx || !this._gesture) return;
     const v = this._gesture.view();
     draw.drawFrame(this._ctx, this._areaW, this._areaH,
-      { tx: v.tx, ty: v.ty, s: v.s }, this._visited, { time: Date.now() });
+      { tx: v.tx, ty: v.ty, s: v.s }, this._visited,
+      { time: Date.now(), staticCache: this._staticCache });
   },
   // ---- 帧循环（dot 波纹节流重绘 + 手势/动画帧回调合流，map-frame.js 驱动）----
   // 页面可见期间常驻 rAF 循环：空闲时波纹约 24fps 节流重绘（2.4s 周期 57 步，

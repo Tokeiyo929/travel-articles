@@ -883,6 +883,53 @@ sec("3 map-draw mock ctx");
       countryCall != null && near(countryCall[2], nameCall[2] + 4, 1e-9));
   }
 
+  // 静态层离屏缓存（Leaflet Canvas renderer「不变不重画」+ 经典离屏位图思想）：
+  // 键命中帧主画布只剩 blit+标记层，键变帧重绘缓存位图；progress 生长帧与无缓存
+  // 调用（极老基础库兜底）等价旧直绘路径
+  {
+    const st = { tx: -570, ty: -76, s: 1 };
+    const nOp = (calls, op) => calls.filter((c) => c[0] === op).length;
+    // 基准：无缓存直绘的静态层笔画总量（beginPath=陆+网格+航线+端点圆）
+    const base = mockCtx();
+    draw.drawFrame(base.ctx, 375, 667, st, []);
+    const baseOps = nOp(base.calls, "beginPath");
+    ok("无 staticCache 等价直绘（静态层照画、零 blit）",
+      baseOps > 0 && nOp(base.calls, "drawImage") === 0);
+    // 键首帧：缓存位图收全量静态层；主画布只剩 clearRect+drawImage 两笔
+    const cacheCtx = mockCtx();
+    const cache = { canvas: {}, ctx: cacheCtx.ctx, key: null };
+    const main = mockCtx();
+    draw.drawFrame(main.ctx, 375, 667, st, [], { staticCache: cache, time: 0 });
+    ok("键未命中帧重绘缓存位图（缓存收全量静态层）",
+      nOp(cacheCtx.calls, "beginPath") === baseOps,
+      "cache=" + nOp(cacheCtx.calls, "beginPath") + " base=" + baseOps);
+    ok("键未命中帧主画布只剩 clearRect+drawImage（位图整幅 blit）",
+      main.calls.length === 2 && main.calls[0][0] === "clearRect"
+      && main.calls[1][0] === "drawImage" && main.calls[1][1] === cache.canvas
+      && main.calls[1][2] === 0 && main.calls[1][3] === 0
+      && main.calls[1][4] === 375 && main.calls[1][5] === 667);
+    // 键命中第二帧：缓存零重绘，主画布仍只剩 blit
+    const main2 = mockCtx();
+    draw.drawFrame(main2.ctx, 375, 667, st, [], { staticCache: cache, time: 1200 });
+    ok("键命中帧缓存零重绘（位图复用）", nOp(cacheCtx.calls, "beginPath") === baseOps);
+    ok("键命中帧主画布仍只剩 clearRect+drawImage",
+      main2.calls.length === 2 && main2.calls[1][0] === "drawImage");
+    // 键变重绘：视图三元组与尺寸各自入键
+    draw.drawFrame(main2.ctx, 375, 667, { tx: -571, ty: -76, s: 1 }, [],
+      { staticCache: cache, time: 0 });
+    ok("视图变化触发重绘缓存位图", nOp(cacheCtx.calls, "beginPath") === baseOps * 2,
+      "after tx=" + nOp(cacheCtx.calls, "beginPath"));
+    draw.drawFrame(main2.ctx, 391, 667, { tx: -571, ty: -76, s: 1 }, [],
+      { staticCache: cache, time: 0 });
+    ok("尺寸变化入键触发重绘", nOp(cacheCtx.calls, "beginPath") === baseOps * 3);
+    // progress 生长帧绕过缓存：主画布直绘静态层、零 blit，缓存位图不增量
+    const prog = mockCtx();
+    draw.drawFrame(prog.ctx, 375, 667, st, [], { staticCache: cache, progress: [0.5], time: 0 });
+    ok("progress 生长帧绕过缓存直绘（零 blit、缓存不增量）",
+      nOp(prog.calls, "drawImage") === 0 && nOp(prog.calls, "beginPath") > 0
+      && nOp(cacheCtx.calls, "beginPath") === baseOps * 3);
+  }
+
   // <<A6>>
 }
 
@@ -1084,6 +1131,12 @@ sec("8 单帧驱动器合流");
       /startPulse\(\) \{[\s\S]*?_frameLoop\.start\(\)/.test(js)
       && /stopPulse\(\) \{[\s\S]*?_frameLoop\.stop\(\)/.test(js));
     ok("js renderMap 仍为全帧唯一入口", /draw\.drawFrame\(this\._ctx/.test(js));
+    ok("js 静态层离屏缓存接线（onReady 建、renderMap 传入、失败兜底 null）",
+      /this\._staticCache = buildStaticCache\(this\._areaW, this\._areaH, this\._dpr\)/.test(js)
+      && /staticCache: this\._staticCache/.test(js)
+      && /wx\.createOffscreenCanvas\(\{ type: "2d"/.test(js)
+      && /cctx\.scale\(dpr, dpr\)/.test(js)
+      && /catch \(e\) \{\s*return null;/.test(js));
   }
 }
 
