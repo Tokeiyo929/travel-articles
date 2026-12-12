@@ -569,18 +569,20 @@ sec("2 map-gesture 沙盒手势");
 sec("3 map-draw mock ctx");
 {
   // 录制型 mock ctx：方法调用与属性赋值同序记录（属性记作 ":名", 值），
-  // measureText 按 7px/字符打宽，roundRect 走 arcTo 四弧自绘路径
+  // measureText 按 7px/字符打宽并计数（stat.mt，量宽缓存断言用），
+  // roundRect 走 arcTo 四弧自绘路径
   function mockCtx() {
     const calls = [];
     const props = new Map();
+    const stat = { mt: 0 };
     const ctx = new Proxy({}, {
       get(_t, m) {
-        if (m === "measureText") return (t) => ({ width: String(t).length * 7 });
+        if (m === "measureText") return (t) => { stat.mt++; return { width: String(t).length * 7 }; };
         return (...a) => { calls.push([m, ...a]); };
       },
       set(_t, k, v) { props.set(k, v); calls.push([":" + String(k), v]); return true; }
     });
-    return { ctx, calls, props };
+    return { ctx, calls, props, stat };
   }
   const count = (calls, name) => calls.filter((c) => c[0] === name).length;
   const first = (calls, name) => calls.findIndex((c) => c[0] === name);
@@ -794,6 +796,31 @@ sec("3 map-draw mock ctx");
     draw.drawFrame(c5, 375, 667, st,
       [{ name: "洛杉矶", country: "", x: 5, y: 50, side: "left", trip: "" }], { time: 600 });
     ok("出视口标记无波纹环", rings(calls5).length === 0);
+  }
+
+  // 量宽缓存（labelMetrics 三值同源一次测全存）：同标记第二帧起零 measureText，
+  // fillText 锚点直接由缓存 nameW/countryW 推出（甲乙为新名，避开上文已缓存标记）
+  {
+    const st = { tx: -479.5, ty: 0, s: 1.334 };
+    const markers = [
+      { name: "测城甲", country: "", x: 50, y: 50, side: "left", trip: "" },
+      { name: "测城乙", country: "测国", x: 55, y: 45, side: "right", trip: "trip3" }
+    ];
+    const { ctx, calls, stat } = mockCtx();
+    draw.drawFrame(ctx, 375, 667, st, markers);
+    ok("首帧每标签恰测一次（无国名 1 次、有国名 2 次）", stat.mt === 3, "mt=" + stat.mt);
+    const { ctx: c2, stat: s2 } = mockCtx();
+    draw.drawFrame(c2, 375, 667, st, markers);
+    ok("第二帧起零测量（全走缓存）", s2.mt === 0, "mt=" + s2.mt);
+    // mock 7px/字符：nameW=21、countryW=18（含 +4 间距）、boxW=+2*9
+    const sx = draw.planeToScreen(st, 0.55 * logic.MAP_W, 0.45 * logic.MAP_H)[0];
+    const nameW = 3 * 7, countryW = 2 * 7 + 4, boxW = nameW + countryW + 18;
+    const nameCall = calls.filter((c) => c[0] === "fillText" && c[1] === "测城乙")[0];
+    ok("右缘 name 右对齐锚=框内缘让出 countryW",
+      nameCall != null && near(nameCall[2], sx + 22 + 12 + boxW - 9 - countryW, 1e-9));
+    const countryCall = calls.filter((c) => c[0] === "fillText" && c[1] === "测国")[0];
+    ok("国名接 name 锚 +4 间距",
+      countryCall != null && near(countryCall[2], nameCall[2] + 4, 1e-9));
   }
 
   // <<A6>>

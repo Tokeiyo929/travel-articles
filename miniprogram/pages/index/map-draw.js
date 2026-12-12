@@ -226,23 +226,26 @@ function endpoint(ctx, x, y, color) {
 // 标签避让（maplibre collision_index）：绘制前先按优先级序（选中 > 手帖 > 普通，
 // 同类保原序）贪心占位，与已放置标签框相交的本帧弃画（dot 照画）——低倍缩放下
 // 邻近城市标签不再叠字
-const labelWCache = new Map(); // 标签框宽缓存（文本静态）：key = name|country
+// 标签文本量宽缓存（map-draw 同族：文本静态，一次测全存）——boxW/nameW/countryW
+// 三值同源一次测得。旧 drawLabel 每帧每个可见标签重测 measureText 1–3 次（24–60fps
+// 下是持续的文本排版查询），缓存升维后同标记第二帧起零测量
+const labelWCache = new Map(); // key = name|country → { boxW, nameW, countryW }
 
-function labelBoxW(ctx, m) {
+function labelMetrics(ctx, m) {
   const key = m.name + "|" + (m.country || "");
-  let w = labelWCache.get(key);
-  if (w === undefined) {
+  let v = labelWCache.get(key);
+  if (v === undefined) {
     ctx.font = "700 " + NAME_FONT + "px sans-serif";
-    let cw = 0;
+    const nameW = ctx.measureText(m.name).width;
+    let countryW = 0;
     if (m.country) {
       ctx.font = COUNTRY_FONT + "px sans-serif";
-      cw = ctx.measureText(m.country).width + 4; // 0.286em≈4px 间距
+      countryW = ctx.measureText(m.country).width + 4; // 0.286em≈4px 间距
     }
-    ctx.font = "700 " + NAME_FONT + "px sans-serif";
-    w = ctx.measureText(m.name).width + cw + LABEL_PAD_X * 2;
-    labelWCache.set(key, w);
+    v = { boxW: nameW + countryW + LABEL_PAD_X * 2, nameW: nameW, countryW: countryW };
+    labelWCache.set(key, v);
   }
-  return w;
+  return v;
 }
 
 // dot 波纹环（旧 .pulse 的 canvas 还原）：p 为缓出后相位 0-1，半径 DOT_R 到
@@ -277,12 +280,12 @@ function drawMarkers(ctx, st, markers, selectedName, W, H, pulse) {
       rectAt.push(-1); // 视口外不入避让池（未绘制，不该占空间）
       continue;
     }
-    const boxW = labelBoxW(ctx, m);
-    const side = logic.labelFlip(sx, m.side, boxW, W, gap);
-    const lx = side === "left" ? sx - gap - boxW : sx + gap;
+    const met = labelMetrics(ctx, m);
+    const side = logic.labelFlip(sx, m.side, met.boxW, W, gap);
+    const lx = side === "left" ? sx - gap - met.boxW : sx + gap;
     rectAt.push(rects.length);
-    rects.push([lx, sy - boxH / 2, lx + boxW, sy + boxH / 2]);
-    plan.set(m, { boxW: boxW, side: side, keep: true });
+    rects.push([lx, sy - boxH / 2, lx + met.boxW, sy + boxH / 2]);
+    plan.set(m, { met: met, side: side, keep: true });
   }
   const keep = logic.labelPick(rects);
   for (let r = 0, p = 0; p < prio.length; p++) {
@@ -315,13 +318,14 @@ function drawMarkers(ctx, st, markers, selectedName, W, H, pulse) {
     ctx.fillStyle = "#a4452c";
     ctx.fill();
     const pl = plan.get(m);
-    if (pl && pl.keep) drawLabel(ctx, m, sx, sy, m.name === selectedName, pl.boxW, pl.side);
+    if (pl && pl.keep) drawLabel(ctx, m, sx, sy, m.name === selectedName, pl.met, pl.side);
   }
 }
 
-function drawLabel(ctx, m, sx, sy, selected, boxW, side) {
+function drawLabel(ctx, m, sx, sy, selected, met, side) {
+  const boxW = met.boxW, nameW = met.nameW, countryW = met.countryW;
   const boxH = NAME_FONT + LABEL_PAD_Y * 2;
-  // dot 半热区 11px + 12px 间隙（旧 2.429em 定位同值）
+  // dot 热区半径 22px + 12px 间隙（旧 2.429em 定位同值）
   const bx = side === "left" ? sx - HIT_R - LABEL_GAP - boxW : sx + HIT_R + LABEL_GAP;
   const by = sy - boxH / 2;
   ctx.beginPath();
@@ -334,12 +338,6 @@ function drawLabel(ctx, m, sx, sy, selected, boxW, side) {
   ctx.stroke();
   ctx.fillStyle = "#2c2620";
   ctx.font = "700 " + NAME_FONT + "px sans-serif";
-  const nameW = ctx.measureText(m.name).width;
-  let countryW = 0;
-  if (m.country) {
-    ctx.font = COUNTRY_FONT + "px sans-serif";
-    countryW = ctx.measureText(m.country).width + 4; // 0.286em≈4px 间距
-  }
   ctx.textBaseline = "middle";
   if (side === "left") {
     ctx.textAlign = "left";
