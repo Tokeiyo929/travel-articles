@@ -150,16 +150,35 @@ function qPartial(x1, y1, cx, cy, x2, y2, t) {
   };
 }
 
+// 航线 bbox 缓存（与 landBBoxes 同思想，Leaflet/maplibre 线图层视口剔除）：控制点
+// 一并入框——Q 曲线落在三点凸包内，含控制点的框必包全曲线；外扩 6 容 stroke(2.5
+// 平面单位)与端点圆(r=4.5)。中深放大视口只盖住航线带一角，框外段整跳过，每省一段
+// 免一组 beginPath/quadraticCurveTo/stroke + 两个端点圆
+let routeBoxes = null;
+function routeBBoxes() {
+  if (routeBoxes) return routeBoxes;
+  routeBoxes = geo().routes.map((r) => {
+    const x1 = r[0] / 10, y1 = r[1] / 10, cx = r[2] / 10, cy = r[3] / 10;
+    const x2 = r[4] / 10, y2 = r[5] / 10;
+    return [Math.min(x1, cx, x2) - 6, Math.min(y1, cy, y2) - 6,
+      Math.max(x1, cx, x2) + 6, Math.max(y1, cy, y2) + 6];
+  });
+  return routeBoxes;
+}
+
 // 航线层：虚线 Q 曲线 + 端点圆。progress 为每段生长进度数组（null=全部画完，
-// 概览静态帧走 null 免得数组开销）；<1 的段画部分曲线且端点圆只画起点
-function drawRoutes(ctx, alpha, progress) {
+// 概览静态帧走 null 免得数组开销）；<1 的段画部分曲线且端点圆只画起点。
+// vp=视口平面范围，框外段整跳过（视锥裁剪）
+function drawRoutes(ctx, alpha, progress, vp) {
   if (alpha <= 0) return;
   const routes = geo().routes;
+  const boxes = routeBBoxes();
   ctx.save();
   ctx.setLineDash([7, 5]);
   ctx.lineWidth = 2.5;
   ctx.globalAlpha = alpha;
   for (let i = 0; i < routes.length; i++) {
+    if (vp && !logic.bboxOverlap(boxes[i], vp)) continue;
     const r = routes[i];
     const x1 = r[0] / 10, y1 = r[1] / 10, cx = r[2] / 10, cy = r[3] / 10;
     const x2 = r[4] / 10, y2 = r[5] / 10;
@@ -337,10 +356,11 @@ function drawFrame(ctx, W, H, st, markers, opts) {
   ctx.translate(st.tx, st.ty);
   ctx.scale(st.s, st.s);
   const ro = logic.routesOpacity(st.s); // 网格+航线概览带淡出（旧 L1 同款）
-  // 视口平面范围（screenToPlane 取对角两点）：国家面 bbox 裁剪用
-  drawLand(ctx, [(-st.tx) / st.s, (-st.ty) / st.s, (W - st.tx) / st.s, (H - st.ty) / st.s]);
+  // 视口平面范围（screenToPlane 取对角两点）：国家面/航线 bbox 裁剪共用
+  const vp = [(-st.tx) / st.s, (-st.ty) / st.s, (W - st.tx) / st.s, (H - st.ty) / st.s];
+  drawLand(ctx, vp);
   drawGraticule(ctx, ro);
-  drawRoutes(ctx, ro, o.progress || null);
+  drawRoutes(ctx, ro, o.progress || null, vp);
   ctx.restore();
   drawMarkers(ctx, st, markers, o.selectedName || null, W, H);
 }

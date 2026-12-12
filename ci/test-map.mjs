@@ -514,10 +514,11 @@ sec("3 map-draw mock ctx");
     ok("深放大只剩陆地层 save/restore", count(calls, "save") === 1 && count(calls, "restore") === 1);
   }
 
-  // 航线层全显：每段一条 Q 曲线 + 两个端点圆（弧心=端点/10，2.5px 线宽，双色按 r[6] 配齐）
+  // 航线层全显：每段一条 Q 曲线 + 两个端点圆（弧心=端点/10，2.5px 线宽，双色按 r[6] 配齐）。
+  // 视口罩住整条航线带（平面 570-945 × 76-743）——航线已有视锥裁剪，视口必须盖住 bbox
   {
     const { ctx, calls } = mockCtx();
-    draw.drawFrame(ctx, 375, 667, { tx: -479.5, ty: 0, s: 1.334 }, []);
+    draw.drawFrame(ctx, 375, 667, { tx: -570, ty: -76, s: 1 }, []);
     const nR = GEO.routes.length;
     ok("航线每段一条 Q 曲线", count(calls, "quadraticCurveTo") === nR);
     ok("端点圆每段两个", count(calls, "arc") === nR * 2);
@@ -534,7 +535,7 @@ sec("3 map-draw mock ctx");
   // 航线生长：progress[0]=0.5 → 首段部分曲线+只画起点圆；其余段 p=0 整段跳过
   {
     const { ctx, calls } = mockCtx();
-    draw.drawFrame(ctx, 375, 667, { tx: -479.5, ty: 0, s: 1.334 }, [], {
+    draw.drawFrame(ctx, 375, 667, { tx: -570, ty: -76, s: 1 }, [], {
       progress: GEO.routes.map((_, i) => (i === 0 ? 0.5 : 0))
     });
     ok("生长态只有首段在画", count(calls, "quadraticCurveTo") === 1 && count(calls, "arc") === 1);
@@ -632,7 +633,23 @@ sec("3 map-draw mock ctx");
       && !calls2.some((c) => c[0] === "fillText" && c[1] === "东京"));
   }
 
-  // <<A5>>
+  // 航线视锥裁剪（同国家面 bbox 剔除）：控制点入框的航线 bbox 出视口整段跳过，
+  // Q 曲线（moveTo+quadraticCurveTo）与端点圆（r=4.5）一并省
+  {
+    // 视口罩住航线带（平面 570-945 × 76-743）→ 21 段全画（防全裁回归基线）
+    const { ctx, calls } = mockCtx();
+    draw.drawFrame(ctx, 375, 667, { tx: -570, ty: -76, s: 1 }, []);
+    ok("航线全显基线：段数=routes 全量",
+      calls.filter((c) => c[0] === "quadraticCurveTo").length === draw.geo().routes.length);
+    // 视口挪到航线带外（平面 0-250 × 400-845，routes 最远 y=312）→ 整段跳过
+    const { ctx: c2, calls: calls2 } = mockCtx();
+    draw.drawFrame(c2, 375, 667, { tx: 0, ty: -600, s: 1.5 }, []);
+    ok("航线出视口整段跳过：无 Q 曲线无端点圆",
+      !calls2.some((c) => c[0] === "quadraticCurveTo")
+      && !calls2.some((c) => c[0] === "arc" && c[3] === 4.5));
+  }
+
+  // <<A6>>
 }
 
 // ---- 4 map-geo 数据形状校验 -------------------------------------------------
