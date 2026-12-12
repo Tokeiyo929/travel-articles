@@ -1149,6 +1149,190 @@ sec("8 单帧驱动器合流");
   }
 }
 
+
+// ---- 9 陆地路径 Path2D 缓存（Leaflet Canvas renderer 路径重放同思想）---------
+sec("9 陆地路径 Path2D 缓存");
+{
+  // 记录式 Path2D 替身：moveTo/lineTo/closePath/rect/addPath 同序记录进 ops
+  function mockPath() {
+    const ops = [];
+    return {
+      ops: ops,
+      moveTo(x, y) { ops.push(["moveTo", x, y]); },
+      lineTo(x, y) { ops.push(["lineTo", x, y]); },
+      closePath() { ops.push(["closePath"]); },
+      rect(x, y, w, h) { ops.push(["rect", x, y, w, h]); },
+      addPath(q) { ops.push(["addPath", q]); }
+    };
+  }
+  // 与第 3 节 mockCtx 同式的录制 ctx，另加 getImageData 探针返回（px=采样像素，
+  // 缺省暗像素=探测通过；传白像素=探测拒绝）
+  function recCtx(px) {
+    const calls = [];
+    const ctx = new Proxy({}, {
+      get(_t, m) {
+        if (m === "getImageData") {
+          return (...a) => { calls.push([m, ...a]); return { data: px || [1, 2, 3, 255] }; };
+        }
+        return (...a) => { calls.push([m, ...a]); };
+      },
+      set(_t, k, v) { calls.push([":" + String(k), v]); return true; }
+    });
+    return { ctx, calls };
+  }
+  const count = (calls, name) => calls.filter((c) => c[0] === name).length;
+  const first = (calls, name) => calls.findIndex((c) => c[0] === name);
+  const pathOps = (ops) => ops.filter((o) => o[0] === "moveTo" || o[0] === "lineTo" || o[0] === "closePath");
+  // 陆地 merged 提取：每帧 scale 后第一个带路径对象的 fill。探测画点 m 在 scale 之前、
+  // 航线端点圆 fill 无参——都不入列
+  const landMergeds = (calls) => {
+    const out = [];
+    for (let i = 0; i < calls.length; i++) {
+      if (calls[i][0] !== "scale") continue;
+      for (let j = i + 1; j < calls.length; j++) {
+        const c = calls[j];
+        if (c[0] === "fill" && c.length === 2 && c[1] && c[1].ops) { out.push(c[1]); break; }
+      }
+    }
+    return out;
+  };
+  // 合并路径子路径序：addPath 引用展开（mockPath 只记引用不内联）
+  const flatten = (p) => {
+    const out = [];
+    for (const o of p.ops) {
+      if (o[0] === "addPath") out.push(...pathOps(o[1].ops));
+      else out.push(o);
+    }
+    return out;
+  };
+  // 陆地区域：scale 之后到经纬网第一笔（setLineDash）之间的原始路径序——深放大
+  // 网格/航线淡出早退时该边界不存在，陆地是 scale 后唯一发路径 op 的层，取全部
+  function landRegion(calls) {
+    const from = first(calls, "scale") + 1;
+    let to = first(calls, "setLineDash");
+    const qr = first(calls, "quadraticCurveTo");
+    if (qr >= 0 && (to < 0 || qr < to)) to = qr;
+    return pathOps(calls.slice(from, to < 0 ? calls.length : to));
+  }
+  // 旧直绘基线：无 o.canvas 帧的陆地区域路径序（=旧 beginPath 合并直绘逐位同源）
+  function legacyLand(st) {
+    const { ctx, calls } = recCtx();
+    draw.drawFrame(ctx, 375, 667, st, []);
+    return landRegion(calls);
+  }
+  const ST = { tx: -479.5, ty: 0, s: 1.334 }; // 初始视图：网格/航线全显（setLineDash 界标在）
+  const ST2 = { tx: -900, ty: -300, s: 4 };   // 深放大：网格/航线淡出早退，视锥裁剪掉多数国家
+  const ST3 = { tx: -500, ty: -30, s: 1.334 }; // 与 ST 视口大叠（memo 跨帧共享国断言用）
+
+  // 探测成功 → 路径重放：探测先于清屏（画点被本帧 clearRect 覆盖零污染）、恰两次
+  // 采样、陆地区域零原始路径 op、fill/stroke 收帧级合并路径对象
+  {
+    const cv = { createPath2D: () => mockPath() };
+    const { ctx, calls } = recCtx();
+    draw.drawFrame(ctx, 375, 667, ST, [], { canvas: cv });
+    ok("探测画点先于本帧清屏且恰两次采样",
+      first(calls, "getImageData") >= 0 && first(calls, "getImageData") < first(calls, "clearRect")
+      && count(calls, "getImageData") === 2);
+    ok("陆地区域零 lineTo/moveTo/closePath 直绘（重放替代）",
+      landRegion(calls).length === 0);
+    ok("帧级合并路径 fill/stroke 在用（恰一个陆地域 merged）",
+      landMergeds(calls).length === 1
+      && calls.some((c) => c[0] === "stroke" && c.length === 2 && c[1] && c[1].ops));
+  }
+
+  // 合并子路径序与旧直绘逐位等价（初始视图 + 深放大裁剪态两个视图）
+  for (const [tag, st] of [["初始视图", ST], ["深放大", ST2]]) {
+    const cv = { createPath2D: () => mockPath() };
+    const { ctx, calls } = recCtx();
+    draw.drawFrame(ctx, 375, 667, st, [], { canvas: cv });
+    const merged = landMergeds(calls)[0];
+    ok(`合并路径子路径序=旧直绘逐位（${tag}）`,
+      !!merged && JSON.stringify(flatten(merged)) === JSON.stringify(legacyLand(st)));
+  }
+
+  // 探测拒绝（采样点不暗）→ 永退旧直绘，WeakMap 记 null 不重探
+  {
+    const cv = { createPath2D: () => mockPath() };
+    const { ctx, calls } = recCtx([255, 255, 255, 255]);
+    draw.drawFrame(ctx, 375, 667, ST, [], { canvas: cv });
+    // 探测自身画点（fill(m)/stroke(m)）在拒绝判定前落笔属预期；最后一次采样之后
+    // 不得再有带路径对象的 fill/stroke——陆地走 beginPath 无参 fill/stroke
+    const lastGid = calls.map((c) => c[0]).lastIndexOf("getImageData");
+    const after = calls.slice(lastGid + 1);
+    ok("像素不暗探测拒绝后退旧直绘（采样后 fill 全无参）",
+      count(calls, "getImageData") === 2 && count(calls, "lineTo") > 0
+      && after.filter((c) => c[0] === "fill").every((c) => c.length === 1)
+      && after.every((c) => !(c[0] === "stroke" && c.length === 2)));
+    draw.drawFrame(ctx, 375, 667, ST, [], { canvas: cv });
+    ok("拒绝记忆不再重探", count(calls, "getImageData") === 2);
+  }
+
+  // 无 createPath2D 且无全局 Path2D → 零探测零画点直退旧路（临时屏蔽全局 Path2D，
+  // Node 沙盒里 typeof 判定确定性；极老基础库 createPath2D 缺失同路）
+  {
+    const saved = globalThis.Path2D;
+    globalThis.Path2D = undefined;
+    const { ctx, calls } = recCtx();
+    draw.drawFrame(ctx, 375, 667, ST, [], { canvas: {} });
+    if (saved === undefined) delete globalThis.Path2D; else globalThis.Path2D = saved;
+    ok("无 Path2D 工厂零探测直退旧直绘",
+      count(calls, "getImageData") === 0 && count(calls, "lineTo") > 0
+      && calls.filter((c) => c[0] === "fill").every((c) => c.length === 1));
+  }
+
+  // memo 复用：同宿主画布第二帧不重探、只新建帧级合并路径，每国 Path2D 构建一次
+  //（merged 每帧重建，但 addPath 收到的国家路径对象跨帧同源）
+  {
+    let made = 0;
+    const cv = { createPath2D: () => { made++; return mockPath(); } };
+    const { ctx, calls } = recCtx();
+    draw.drawFrame(ctx, 375, 667, ST, [], { canvas: cv });
+    const n1 = made;
+    draw.drawFrame(ctx, 375, 667, ST3, [], { canvas: cv });
+    const ms = landMergeds(calls);
+    const p1 = ms[0];
+    const p2 = ms[1];
+    ok("第二帧不重探且只新建帧级合并路径",
+      count(calls, "getImageData") === 2 && made - n1 === 1);
+    const refs1 = new Set(p1.ops.filter((o) => o[0] === "addPath").map((o) => o[1]));
+    const refs2 = new Set(p2.ops.filter((o) => o[0] === "addPath").map((o) => o[1]));
+    ok("每国 Path2D 跨帧同源（构建一次重放复用）",
+      [...refs2].some((q) => refs1.has(q)));
+  }
+
+  // 缓存交互：useCache 帧探测画在缓存位图（宿主=缓存画布）、主画布零陆地零探测；
+  // 键命中纯 blit 帧不重绘不重探；键变重绘走重放不重探
+  {
+    const cvMain = { createPath2D: () => mockPath() };
+    const cvCache = { createPath2D: () => mockPath() };
+    const mainR = recCtx();
+    const cacheR = recCtx();
+    const cache = { canvas: cvCache, ctx: cacheR.ctx, key: null };
+    draw.drawFrame(mainR.ctx, 375, 667, ST, [], { canvas: cvMain, staticCache: cache });
+    ok("首帧键未命中：探测在缓存位图先于清屏、主画布零陆地",
+      count(cacheR.calls, "getImageData") === 2
+      && first(cacheR.calls, "getImageData") < first(cacheR.calls, "clearRect")
+      && count(mainR.calls, "getImageData") === 0
+      && count(mainR.calls, "lineTo") === 0
+      && count(mainR.calls, "drawImage") === 1);
+    draw.drawFrame(mainR.ctx, 375, 667, ST, [], { canvas: cvMain, staticCache: cache });
+    ok("键命中纯 blit：缓存不重绘、主画布再 blit、不重探",
+      count(cacheR.calls, "clearRect") === 1 && count(mainR.calls, "drawImage") === 2
+      && count(cacheR.calls, "getImageData") === 2 && count(mainR.calls, "getImageData") === 0);
+    draw.drawFrame(mainR.ctx, 375, 667, ST2, [], { canvas: cvMain, staticCache: cache });
+    ok("键变重绘走重放不重探",
+      count(cacheR.calls, "clearRect") === 2
+      && count(cacheR.calls, "getImageData") === 2
+      && landMergeds(cacheR.calls).length === 2);
+  }
+
+  // index.js 接线静态断言
+  {
+    const js = readSrc(path.join(IDX, "index.js"));
+    ok("js renderMap 传宿主画布（陆地 Path2D 探测/构建的 canvas）",
+      /canvas: this\._canvasNode/.test(js));
+  }
+}
 // ---- 总计 -------------------------------------------------------------------
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail > 0 ? 1 : 0);

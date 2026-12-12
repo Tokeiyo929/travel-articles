@@ -110,7 +110,8 @@ Page({
     const v = this._gesture.view();
     draw.drawFrame(this._ctx, this._areaW, this._areaH,
       { tx: v.tx, ty: v.ty, s: v.s }, this._visited,
-      { time: active ? null : Date.now(), staticCache: this._staticCache });
+      { time: active ? null : Date.now(), staticCache: this._staticCache,
+        canvas: this._canvasNode }); // 陆地 Path2D 探测/构建的宿主画布
   },
   // ---- 帧循环（dot 波纹节流重绘 + 手势/动画帧回调合流，map-frame.js 驱动）----
   // 页面可见期间常驻 rAF 循环：空闲时波纹约 24fps 节流重绘（2.4s 周期 57 步，

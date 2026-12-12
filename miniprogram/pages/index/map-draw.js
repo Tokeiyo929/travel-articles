@@ -94,11 +94,106 @@ function landBBoxes() {
   return landBoxes;
 }
 
-// 国家面：bbox 视锥裁剪后仍一次 beginPath 合并相交国的环，单次 fill+stroke
-//（合并 path 比逐国 beginPath 少一个数量级的绘制状态切换；裁剪只做 continue 跳过）
-function drawLand(ctx, vp) {
+// 陆地路径 Path2D 缓存（Leaflet Canvas renderer 路径重放思想：矢量路径一次构建，
+// 视图变换只重栅格化不重建）：环坐标是平面单位（视图无关），drawStatic 的
+// translate/scale 在 paint 时套用——每国一个平面坐标 Path2D 构建一次，帧内把
+// 视口相交国 addPath 进帧级合并路径，单次 fill+stroke。合并路径与旧单 path 逐位
+// 等价（同子路径同序，fill/stroke 语义不变），深放大视锥裁剪照旧生效；缓存未命中
+// 帧（拖动/捏合/动画每帧）的万级 lineTo 桥调降为 ~200 次零坐标 addPath。
+// 能力探测（createPath2D/Path2D、fill(path) 收 Path2D、addPath、paint 时套当前
+// transform、stroke(path)）失败即永退旧直绘——roundRect 同款不可赌原则；探测画点
+// 在本帧 clearRect 之前完成，零污染
+const landPathsMemo = new WeakMap(); // 绘制画布 → { paths: [Path2D], mk() } 或 null（探测失败）
+
+// 探针：translate(5,5) 后 fill(合并路径) 须在 (5,5) 着色（证 fill(path)+addPath+
+// paint 套 transform），identity 下 stroke(lw=2) 须盖住 (2,0)（证 stroke(path)）。
+// 两个采样点互不重叠，探测在 drawFrame 入口、本帧任何绘制之前执行
+function probePathCanvas(canvas, ctx) {
+  try {
+    const mk = typeof canvas.createPath2D === "function"
+      ? function () { return canvas.createPath2D(); }
+      : (typeof Path2D !== "undefined" ? function () { return new Path2D(); } : null);
+    if (!mk) return null;
+    const a = mk(), b = mk(), m = mk();
+    if (!a || !b || !m || typeof a.moveTo !== "function" || typeof m.addPath !== "function") return null;
+    a.rect(0, 0, 1, 1);
+    b.rect(2, 0, 1, 1);
+    m.addPath(a);
+    m.addPath(b);
+    ctx.save();
+    ctx.fillStyle = "#010203";
+    ctx.translate(5, 5);
+    ctx.fill(m);
+    ctx.restore();
+    // stroke 回 identity 跑：restore 已还原环境样式，stroke 的颜色线宽自带重设
+    //（首探发生在帧入口，环境样式是画布缺省黑——凑巧对，但不赌）
+    ctx.strokeStyle = "#010203";
+    ctx.lineWidth = 2;
+    ctx.stroke(m);
+    const d1 = ctx.getImageData(5, 5, 1, 1).data;
+    const d2 = ctx.getImageData(2, 0, 1, 1).data;
+    const hit = function (d) { return d[0] <= 8 && d[1] <= 8 && d[2] <= 8; };
+    if (!hit(d1) || !hit(d2)) return null;
+    return { mk: mk };
+  } catch (e) {
+    return null;
+  }
+}
+
+// 按绘制画布记忆（WeakMap 免页面对象跨页泄漏）：探测一次，全量环一次性建每国
+// Path2D（moveTo/lineTo/closePath 序列与旧直绘逐位同源）。建环失败同退 null
+function landPaths(canvas, ctx) {
+  let v = landPathsMemo.get(canvas);
+  if (v !== undefined) return v;
+  const probe = probePathCanvas(canvas, ctx);
+  v = null;
+  if (probe) {
+    try {
+      const world = geo().world;
+      v = {
+        paths: world.map(function (c) {
+          const p = probe.mk();
+          const rings = c[1];
+          for (let r = 0; r < rings.length; r++) {
+            const ring = rings[r];
+            p.moveTo(ring[0] / 10, ring[1] / 10);
+            for (let i = 2; i < ring.length; i += 2) {
+              p.lineTo(ring[i] / 10, ring[i + 1] / 10);
+            }
+            p.closePath();
+          }
+          return p;
+        }),
+        mk: probe.mk
+      };
+    } catch (e) {
+      v = null;
+    }
+  }
+  landPathsMemo.set(canvas, v);
+  return v;
+}
+
+// 国家面：bbox 视锥裁剪后仍单次 fill+stroke。路径重放分支：视口相交国 addPath 进
+// 帧级合并路径（空视口同样 fill/stroke 空路径，调用序列与旧等价）；无路径集走旧
+// beginPath 合并直绘（逐位不变）
+function drawLand(ctx, vp, ps) {
   const world = geo().world;
   const boxes = landBBoxes();
+  if (ps) {
+    const merged = ps.mk();
+    for (let c = 0; c < world.length; c++) {
+      if (vp && !logic.bboxOverlap(boxes[c], vp)) continue;
+      merged.addPath(ps.paths[c]);
+    }
+    ctx.fillStyle = LAND_FILL;
+    ctx.fill(merged);
+    ctx.strokeStyle = LAND_STROKE;
+    ctx.lineWidth = 0.7; // 平面单位：与 SVG stroke-width 同基准，缩放同比变粗
+    ctx.lineJoin = "round";
+    ctx.stroke(merged);
+    return;
+  }
   ctx.beginPath();
   for (let c = 0; c < world.length; c++) {
     if (vp && !logic.bboxOverlap(boxes[c], vp)) continue;
@@ -371,8 +466,9 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 // 静态层绘制体（纸底+陆地+经纬网+航线）：只随视图 st 变化的背景层，离屏缓存的
-// 绘制体。前两笔约定（clearRect→纸色 fillRect）供门禁按序断言
-function drawStatic(ctx, W, H, st, o) {
+// 绘制体。前两笔约定（clearRect→纸色 fillRect）供门禁按序断言。ps=陆地路径集
+//（drawFrame 入口探测好传入，null=旧直绘）
+function drawStatic(ctx, W, H, st, o, ps) {
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = PAPER;
   ctx.fillRect(0, 0, W, H);
@@ -382,7 +478,7 @@ function drawStatic(ctx, W, H, st, o) {
   const ro = logic.routesOpacity(st.s); // 网格+航线概览带淡出（旧 L1 同款）
   // 视口平面范围（screenToPlane 取对角两点）：国家面/航线 bbox 裁剪共用
   const vp = [(-st.tx) / st.s, (-st.ty) / st.s, (W - st.tx) / st.s, (H - st.ty) / st.s];
-  drawLand(ctx, vp);
+  drawLand(ctx, vp, ps);
   drawGraticule(ctx, ro);
   drawRoutes(ctx, ro, o.progress || null, vp);
   ctx.restore();
@@ -394,21 +490,31 @@ function drawStatic(ctx, W, H, st, o) {
 // opts.staticCache={canvas,ctx,key}（index.js 建，dpr 与主 canvas 同倍率）——键命中
 // 直接 drawImage blit，键变才重绘缓存位图；波纹常驻循环下空闲帧从全量重画
 //（陆地万级 lineTo/帧）降为一次 blit + 标记层。生长动画帧（progress 非空）绕过
-// 缓存直绘：逐帧键变等价直绘还省一次 blit。无缓存对象（极老基础库兜底）等价旧路径
+// 缓存直绘：逐帧键变等价直绘还省一次 blit。无缓存对象（极老基础库兜底）等价旧路径。
+// 陆地路径 Path2D（Leaflet 路径重放）：opts.canvas=绘制画布（index.js 传主 canvas
+// 节点），键未命中/直绘帧走路径重放（每帧万级 lineTo 桥调降为 ~200 次零坐标
+// addPath），探测失败退旧直绘；探测画点在本帧任何绘制之前落笔，随后被本帧
+// clearRect 覆盖零污染。缓存命中帧不重绘不探测（首帧必键未命中，探测点必被清）
 function drawFrame(ctx, W, H, st, markers, opts) {
   const o = opts || {};
   const c = o.staticCache;
-  if (c && c.ctx && c.canvas && o.progress == null) {
+  const useCache = c && c.ctx && c.canvas && o.progress == null;
+  // 陆地路径集在绘制前取好：绘制画布=缓存位图（useCache）或主 canvas（直绘/生长帧），
+  // 探测（一次性，WeakMap 按画布记忆）即画在对应 ctx 上
+  const ps = o.canvas
+    ? landPaths(useCache ? c.canvas : o.canvas, useCache ? c.ctx : ctx)
+    : null;
+  if (useCache) {
     // 键=尺寸+视图三元组；selectedName/time 只影响标记层不入键
     const key = W + "|" + H + "|" + st.tx + "|" + st.ty + "|" + st.s;
     if (c.key !== key) {
-      drawStatic(c.ctx, W, H, st, o);
+      drawStatic(c.ctx, W, H, st, o, ps);
       c.key = key;
     }
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(c.canvas, 0, 0, W, H);
   } else {
-    drawStatic(ctx, W, H, st, o);
+    drawStatic(ctx, W, H, st, o, ps);
   }
   drawMarkers(ctx, st, markers, o.selectedName || null, W, H,
     o.time != null ? o.time : null); // time 墙钟（null=纯静态帧不画波纹环）
