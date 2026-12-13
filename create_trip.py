@@ -115,7 +115,10 @@ def load_json(path, default):
 
 
 def save_json(path, data):
-    with open(path, "w", encoding="utf-8") as f:
+    # newline="\n"：Windows 文本模式默认把 \n 翻译成 os.linesep，产出行尾假 diff
+    # （CI --rebuild 回推 LF，本机一跑变 CRLF，119 行全换翻烧饼）；与下方 html
+    # 写入同款
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
@@ -162,9 +165,14 @@ def build_trip(md_path):
 
 def notify_aigf():
     """手帖生成/更新后，把行程与游记事实推给 AI 女友 bridge（幂等，失败不影响主流程）。"""
+    script = r"D:\GitHub\ai-girlfriend\bridge\watchers\push-travel.mjs"
+    if not os.path.exists(script):
+        # bridge 是本机开发生态（硬编码 Windows 路径）：CI --rebuild 等非本机环境
+        # node 存在但脚本不存在，白试 7 次×非零退出只产噪音——直接静默跳过
+        return
     try:
         r = subprocess.run(
-            ["node", r"D:\GitHub\ai-girlfriend\bridge\watchers\push-travel.mjs"],
+            ["node", script],
             timeout=60, capture_output=True)
         if r.returncode != 0:
             print(f"[aigf] 推送失败(可忽略,下次幂等补上): {r.stderr.decode('utf-8', 'ignore')[:200]}")
