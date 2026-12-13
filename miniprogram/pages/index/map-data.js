@@ -28,7 +28,10 @@ const TRACK_STYLE = { width: 2, dottedLine: false };
 // 航线样式（额外图层降权，用户定案 2026-12-13）：前版宽 3 全不透明深砖红是全图
 // 最响的层（计划层压过实际走过的走廊），枢纽处糊成深色乱麻「比较乱、看不太清」。
 // 降权 = 宽 3→2（与走廊同级）+ alpha 0xc0（真渲染验证过的最低可用 alpha，低档
-// 量化漂白教训同上）。MODE_COLOR 保持 6 位语义色板，alpha 在 buildRoutes 拼接——
+// 量化漂白教训同上）。热区代价定案（r15）：linetap 热区随绘制宽度收窄，宽 2 半透明
+// 段的触达难度上升——接受：航线点按唯一动作是 toast 出段名（无导航无状态），同段名
+// 可由端点城市 marker 点按获得，航线点按是附赠不是路径（微点 12px tombstone 同款
+// 语义：锚不是导航目标）。MODE_COLOR 保持 6 位语义色板，alpha 在 buildRoutes 拼接——
 // 色板常量不绑透明度，训练/巴士/飞行三族的 toast 文案与图例语义不受影响
 const ROUTE_STYLE = { width: 2, alpha: "c0" };
 

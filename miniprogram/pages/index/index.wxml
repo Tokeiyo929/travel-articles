@@ -1,8 +1,12 @@
 <view class="page">
   <!-- 原生地图（腾讯地图内核）：真实街道/地形瓦片、拖动缩放、世界环绕由组件自理；
-       标记=到过的城市（品牌点标记，callout 恒显城名），折线=辉光层（宽 6 微透明
-       低频骨架，Strava bloom）+ 轨迹纹理层（低透明暖灰走廊）+ 航线事件层
-       （flight 大圆弧/train 直连，按交通方式配色），点标记开手帖、点航线出段名 -->
+       标记=到过的城市（品牌点标记，callout 恒显纯城名）+ 经停微点，折线=轨迹纹理层
+       （低透明暖灰走廊，重复路段 alpha 叠加=Strava 同款热力；辉光层 r8 已整层撤除）
+       + 航线事件层（flight 大圆弧/train+bus 两点直连，按交通方式配色，宽 2 半透明
+       降权为额外图层——r14 用户定案计划层不压走廊）。比例尺缺位定案：微信 map 的
+       scale 属性是缩放级别 Number(3-20) 非比例尺（r15 实证 scale 真值强转砸坏
+       首帧视野），原生无比例尺属性，自算比例尺依赖视区监听已退役链路，不做。
+       点标记开手帖、点航线出段名 -->
   <map
     id="map"
     class="map"
@@ -15,7 +19,6 @@
     enable-overlooking="{{false}}"
     bindmarkertap="onMarkerTap"
     bindlinetap="onLineTap"
-
   ></map>
 
   <view class="brand" style="padding-top: {{brandPadTop}}px;">山河手帖 · TRAVEL ATLAS</view>

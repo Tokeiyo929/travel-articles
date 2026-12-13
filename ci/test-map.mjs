@@ -861,6 +861,12 @@ ok(
     wxml.includes("include-points=") &&
     wxml.includes("bindmarkertap")
 );
+// 比例尺缺位陷阱守卫（r15 实证撤案）：微信 map 的 scale 属性是缩放级别
+// Number(3-20) 非比例尺，scale="{{true}}" 强转把 include-points 首帧视野砸坏
+// （门禁字面量断言吃假绿的教训——真渲染 probe-region 才实锤）；原生无比例尺
+// 属性，自算比例尺依赖 getRegion/regionchange 已退役链路。守卫拒独立 scale
+// 赋值（show-scale 等含 scale 子串的属性不受累），防未来轮次重查再踩
+ok("S3 wxml no standalone scale trap", !/(^|[\s])scale\s*=\s*"\{\{/.test(wxml));
 ok("S3 wxml no regionchange", !wxml.includes("regionchange"));
 ok("S3 wxml no canvas/catch", !wxml.includes("<canvas") && !/catch:touch/.test(wxml));
 ok("S3 wxml no home-btn", !wxml.includes("home-btn"));
