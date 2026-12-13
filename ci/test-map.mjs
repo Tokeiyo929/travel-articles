@@ -1320,6 +1320,23 @@ ok("S3 md front-matter key inventory", fmtKeysBad.length === 0, fmtKeysBad.join(
   }
   ok("S3 config articles scalar sync", scalarBad.length === 0, scalarBad.join(","));
 }
+// r67: trips-config ↔ articles.js spots 列表值面同源对账（r66 标量三键同段再深一层）。
+// 站页卡片 spot-tags 由 config spots 数组驱动、小程序 trip 页标签由 articles.js
+// trips[].spots 驱动——r63 只咬 config↔md、r65/r66 只咬 cover 与标量三键——同篇手帖
+// 景点列表只改一侧后两表面标签静默分裂（增删/换序/换词），编译期无感。列表归一：
+// 长度 + 逐项 byte 全等（渲染顺序即数组序，顺序咬），空数组咬
+{
+  const spotsBad = [];
+  for (const t of cfgTrips) {
+    const art = DB.trips.find((a) => String(a.id) === String(t.id));
+    const a = Array.isArray(art && art.spots) ? art.spots : [];
+    const c = Array.isArray(t.spots) ? t.spots : [];
+    const same = a.length === c.length && a.every((s, i) => s === c[i]);
+    if (a.length === 0 || c.length === 0 || !same)
+      spotsBad.push(`trip${t.id} spots cfg≠js(${a.length}/${c.length})`);
+  }
+  ok("S3 config articles spots sync", spotsBad.length === 0, spotsBad.join(","));
+}
 // robots.txt：全放行 + 声明 sitemap 绝对地址（相对声明对跨域爬虫无效）
 const robotsTxt = fs.existsSync(path.join(ROOT, "robots.txt"))
   ? fs.readFileSync(path.join(ROOT, "robots.txt"), "utf8") : "";
