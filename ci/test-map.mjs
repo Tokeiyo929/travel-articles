@@ -1723,6 +1723,31 @@ ok(
   unsanitizedAssign.map(([, target, rhs]) => `${target}.innerHTML = ${rhs.slice(0, 48)}`).join(" | ") || "empty",
 );
 
+// r84: index.js 列表排序行为级对账（站页主页时间倒序消费面）。
+// index.js 以 (b.date||'').localeCompare(a.date||'') 内联比较器把 config.trips
+// 倒序渲染：a/b 对调后主页最旧在前（产品语义反转）、|| '' 兜底删除后缺 date 项
+// localeCompare(undefined) 抛异常静默落 catch 空态——编译期无感（r58 只咬 config
+// date 格式、r63 只咬键集、r32 lastmod 只咬 sitemap 值面、gate 1229 行 sort 是
+// gate 自身统计逻辑非对账——消费侧排序行为唯本断言咬）。行为级：提取排序行在
+// gate 内 eval 实跑用例（r82 escapeHtml 同族），替换 config.trips 为测试数组——
+// 倒序用例 {2024-01-01,2025-01-01,2024-06-01} 期望 id 序 [2,3,1]（a/b 任一对调
+// 行为必变），缺 date 项兜底不抛（|| 删除即炸）
+const tripSortLine = idxSrc.match(/const trips = \(config\.trips \|\| \[\]\)\.slice\(\)\.sort\([^;]*\);/);
+let sortBad = "";
+if (!tripSortLine) sortBad = "排序行未匹配";
+else
+  try {
+    const testArr = "[{date:'2024-01-01',id:1},{date:'2025-01-01',id:2},{date:'2024-06-01',id:3},{id:4}]";
+    const expr = tripSortLine[0].replace(/^const trips = /, "").replace(/;$/, "").replace("config.trips", testArr);
+    const got = eval("(" + expr + ")").map((t) => t.id);
+    // 倒序断言只锁有 date 三项的相对序；{id:4} 缺 date 项仅验证兜底不抛（'' 排序位不赌）
+    if (got.length !== 4 || got.slice(0, 3).join(",") !== "2,3,1")
+      sortBad = `倒序行为漂移: ${JSON.stringify(got)} 前三期望 [2,3,1]`;
+  } catch (e) {
+    sortBad = `排序 eval 异常: ${e.message}`;
+  }
+ok("S3 index trip sort newest-first", sortBad === "", sortBad);
+
 // ---- S3/S4 css url targets (r56) ----
 // CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
 // 磁盘实存，css 文件内部 url() 无人咬——vendor/fontawesome/all.min.css 引
