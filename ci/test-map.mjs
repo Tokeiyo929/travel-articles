@@ -1537,6 +1537,19 @@ for (const f of fs.readdirSync(ROOT).filter((f) => f.endsWith(".html"))) {
   }
 }
 ok("S5 dom id inventory", domIdBad === "", domIdBad);
+// tripN.html data-markdown 自引用契约（r50）：trip.js:45 从 body dataset 取 mdFile，
+// trip2.html 写 data-markdown="trip3.md" 时 fetch 成功、内容张冠李戴静默渲染——
+// r20 三源对账只对 md 文件集合（两文件都在库里照绿）、r48 只咬 md 内路径实存、
+// S5 dom id 只咬 id 引用，此面三断言都不覆盖。对账：每个 tripN.html 必须
+// data-markdown="tripN.md"（文件名自引用；缺失也红——JS throw「未配置」兜底是
+// error UI 不是内容正确性），md 文件实存由 r20 篇集合兜住不重复咬
+let dmBad = "";
+for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.html$/.test(f))) {
+  const m = fs.readFileSync(path.join(ROOT, f), "utf8").match(/data-markdown="([^"]*)"/);
+  if (!m && !dmBad) dmBad = `${f} missing data-markdown`;
+  else if (m && m[1] !== f.replace(/\.html$/, ".md") && !dmBad) dmBad = `${f} data-markdown=${m[1]} != ${f.replace(/\.html$/, ".md")}`;
+}
+ok("S5 page markdown self-reference", dmBad === "", dmBad);
 
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
