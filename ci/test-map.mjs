@@ -1173,6 +1173,19 @@ const ogImgBad = socialTripPages.filter((f) => {
   return img !== (socialCfgByLink[f]?.cover || "");
 });
 ok("S3 trip pages og:image == config cover", ogImgBad.length === 0, ogImgBad.join(","));
+// r74: trip 页可见标题 h1+<title> ↔ config title 值面同源对账（页面可见标题分裂
+// 面）。og:title 已逐字对账 config（r31），但页面用户真实看到的 h1/<title> 本体
+// 只由 create_trip.py 模板 {title} 占位注入——模板漂移（h1 换字段/写死/占位串改
+// 名）后 og:title 照绿、可见标题静默分裂。title==config title+' · 山河手帖'，h1
+// 恰一个且逐字等于 config title（模板同占位，双咬）
+const visTitleBad = socialTripPages.filter((f) => {
+  const html = fs.readFileSync(path.join(ROOT, f), "utf8");
+  const title = (html.match(/<title>([^<]*)<\/title>/) || [])[1] || "";
+  const h1 = (html.match(/<h1[^>]*>([^<]*)<\/h1>/g) || []).map((m) => m.replace(/<[^>]+>/g, ""));
+  const t = socialCfgByLink[f]?.title || "";
+  return title !== t + " · 山河手帖" || h1.length !== 1 || h1[0] !== t;
+});
+ok("S3 trip pages visible h1/title == config title", visTitleBad.length === 0, visTitleBad.join(","));
 // 5) 首页站点级套件：description 非空 / canonical 指站根 / og:type=website /
 //    og:title==<title> / og:image 绝对且磁盘存在
 const idxTitle = (indexHtml.match(/<title>([^<]*)<\/title>/) || [])[1];
