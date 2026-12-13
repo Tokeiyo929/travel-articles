@@ -267,6 +267,14 @@ ok("S0 wgs2gcj out-of-bbox passthrough", GMS[0] === 55.606 && GMS[1] === 37.288)
 
 // ---- S1 data contract ----
 const DB = require(path.join(MP, "data", "articles.js"));
+// 性能预算门禁（r16）：小程序主包 2MB 硬上限，articles.js 是最大件且随 trip 补录
+// 单调上涨（0bb79af 21 段无轨迹 37.8KB → fee89a2 轨迹全量 302KB）——历史无任何
+// 上限断言，数据膨胀只能靠肉眼构建输出发现。体积 ≤512KB（现 ~295KB，容 ~4 轮大
+// 补录）；tracks ≤12000 点（现 9845，抽稀预算 25467→9845 的 2MB 导向同源语义）
+const ART_BYTES = fs.statSync(path.join(MP, "data", "articles.js")).size;
+const TRACK_PTS = (DB.tracks || []).reduce((n, t) => n + (t.points || t.polyline || []).length, 0);
+ok("S1 budget articles bytes <= 524288", ART_BYTES <= 524288, String(ART_BYTES));
+ok("S1 budget track points <= 12000", TRACK_PTS <= 12000, String(TRACK_PTS));
 const visited = DB.visited || [];
 ok("S1 visited >= 7 cities", visited.length >= 7, String(visited.length));
 let vOK = true;
