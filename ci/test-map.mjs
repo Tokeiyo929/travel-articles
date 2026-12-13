@@ -88,6 +88,18 @@ ok(
     MD.MARKER_STYLE.width === 16 && MD.MARKER_STYLE.height === 16 &&
     MD.MARKER_STYLE.anchor && MD.MARKER_STYLE.anchor.x === 0.5 && MD.MARKER_STYLE.anchor.y === 0.5
 );
+// 标签式 callout（cairn 风）：半透明象牙纸底 8 位色（0xd9=217/255≈85%）、无框
+// （borderWidth 0，marker 点描边承担轮廓）、小圆角小字——白底大气泡退役
+ok(
+  "S0 CALLOUT_STYLE contract (cairn label)",
+  MD.CALLOUT_STYLE && MD.CALLOUT_STYLE.bgColor === "#fffdf8d9" &&
+    parseInt(MD.CALLOUT_STYLE.bgColor.slice(7), 16) === 0xd9 &&
+    MD.CALLOUT_STYLE.borderWidth === 0 &&
+    MD.CALLOUT_STYLE.borderRadius === 3 &&
+    MD.CALLOUT_STYLE.padding === 3 &&
+    MD.CALLOUT_STYLE.fontSize === 10 &&
+    MD.CALLOUT_STYLE.display === "ALWAYS"
+);
 // 标记资产真实入库：PNG 魔数 + IHDR 64x64 RGBA（资产缺失时 marker 渲染成空白块）
 {
   const p = path.join(MP, "assets", "marker-dot.png");
@@ -287,6 +299,12 @@ ok(
   prodMarkers.length > 0 && prodMarkers.every((m, i) => m.id === i && m.latitude === visited[i].lat)
 );
 ok(
+  "S1 markers cairn label callout",
+  prodMarkers.every((m) => m.callout && m.callout.display === "ALWAYS" &&
+    m.callout.bgColor === "#fffdf8d9" && m.callout.borderWidth === 0 &&
+    m.callout.fontSize === 10 && m.callout.content)
+);
+ok(
   "S1 markers brand dot skin",
   prodMarkers.length > 0 && prodMarkers.every((m) => m.icon === "/assets/marker-dot.png" && m.width === 16 && m.anchor.x === 0.5)
 );
@@ -336,6 +354,14 @@ ok("S2 marker coords", FM[0] && FM[0].latitude === 35 && FM[1].longitude === -30
 ok(
   "S2 callout ALWAYS + content",
   FM[0] && FM[0].callout && FM[0].callout.display === "ALWAYS" && FM[0].callout.content === "A"
+);
+ok(
+  "S2 callout cairn label style",
+  FM[0] && FM[0].callout &&
+    FM[0].callout.bgColor === "#fffdf8d9" &&
+    FM[0].callout.borderWidth === 0 &&
+    FM[0].callout.fontSize === 10 &&
+    FM[1] && FM[1].callout && FM[1].callout.bgColor === "#fffdf8d9"
 );
 const FJ = [
   { mode: "flight", from: { lat: 35, lng: 100 }, to: { lat: 20, lng: -30 } },

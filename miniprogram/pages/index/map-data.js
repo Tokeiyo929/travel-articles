@@ -33,6 +33,22 @@ const MARKER_STYLE = {
   anchor: { x: 0.5, y: 0.5 }
 };
 
+// 城市标签（callout declutter，cairn/footprint map 同款标签而非气泡）：默认白底
+// 大气泡（不透明白块+灰边框+圆角 6）是整页视觉重量最大的元素——辉光 7%、走廊
+// 35% alpha 下 7 个白气泡盖过全部地图层。标签化：无框（marker 点的象牙描边已
+// 承担轮廓语义）、半透明象牙纸底（0xd9=217/255≈85%，可读性与轻量平衡）、小字
+// 小圆角薄 padding，视觉重量退成点旁注释
+const CALLOUT_STYLE = {
+  display: "ALWAYS",
+  color: "#2c2620",
+  bgColor: "#fffdf8d9",
+  borderWidth: 0,
+  borderRadius: 3,
+  padding: 3,
+  fontSize: 10,
+  textAlign: "center"
+};
+
 // 大圆弧（航旅纵横同款航线形态）：两端转 3D 单位向量 slerp 均匀采样，
 // 中途点自然向高纬鼓出（如大阪→符拉迪沃斯托克弧线偏北），极区/对跖不特殊化
 const ARC_SAMPLES = 48;
@@ -68,25 +84,14 @@ function gcArc(lat1, lng1, lat2, lng2) {
 }
 
 // 城市标记：id = visited 下标（markertap 回传查城市，页面用 _visited[id] 对上）。
-// 品牌点标记（MARKER_STYLE）+ callout 恒显城市名
+// 品牌点标记（MARKER_STYLE）+ 标签式 callout 恒显城市名（CALLOUT_STYLE）
 function buildMarkers(visited) {
   return (visited || []).map((c, i) => ({
     id: i,
     latitude: c.lat,
     longitude: c.lng,
     ...MARKER_STYLE,
-    callout: {
-      content: c.name,
-      display: "ALWAYS",
-      color: "#2c2620",
-      bgColor: "#ffffff",
-      borderColor: "#d8d0c0",
-      borderWidth: 1,
-      borderRadius: 6,
-      padding: 5,
-      fontSize: 11,
-      textAlign: "center"
-    }
+    callout: { content: c.name, ...CALLOUT_STYLE }
   }));
 }
 
@@ -150,4 +155,4 @@ function fitView(visited) {
   };
 }
 
-module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, gcArc, buildMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };
+module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, CALLOUT_STYLE, gcArc, buildMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };
