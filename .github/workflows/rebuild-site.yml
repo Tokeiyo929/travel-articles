@@ -20,6 +20,18 @@ on:
       - "materials/tracks/tracks_all.json"
       - "ci/test-map.mjs"
       - ".github/workflows/rebuild-site.yml"
+      # 站壳与门面（r36 对齐门禁覆盖面）：这些文件的门禁断言只在 CI 兜底跑，
+      # 纯壳/纯 README 的 push 不触发时断言在远端零执行
+      - "index.html"
+      - "index.css"
+      - "index.js"
+      - "404.html"
+      - "trip.css"
+      - "trip.js"
+      - "favicon.svg"
+      - "vendor/**"
+      - "robots.txt"
+      - "README.md"
   workflow_dispatch:
 
 permissions:

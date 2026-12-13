@@ -1123,6 +1123,22 @@ ok(
   robotsTxt ? "content mismatch" : "file missing"
 );
 
+// ---- S3 CI trigger surface (r36) ----
+// rebuild-site.yml 的 paths 触发面必须对齐门禁覆盖面：r33-r35 的站壳断言
+// （404/favicon/vendor/README 引用实存、robots 绝对 URL）只查磁盘，纯 README
+// 或纯 trip.css 的 push 不触发 CI 时这些断言在远端零执行——本地忘跑门禁即
+// 漏网。sitemap.xml 是 CI 自产回推物（入 paths 会自触发空转），不列。
+const ymlSrc = fs.readFileSync(path.join(ROOT, ".github/workflows/rebuild-site.yml"), "utf8");
+// paths 块允许夹注释行（r36 死出口翻车实锤：首版 [^"]+ 连续行正则被注释截断，
+// 新增 10 项全在块外假红）
+const pathsBlock = (ymlSrc.match(/paths:\n((?:[ \t]+(?:-[ \t]+"[^"]+"|#)[^\n]*\n)+)/) || [])[1] || "";
+const ciTriggers = [...pathsBlock.matchAll(/-\s+"([^"]+)"/g)].map((m) => m[1]);
+const requiredTriggers = ["README.md", "index.html", "index.css", "index.js",
+  "404.html", "trip.css", "trip.js", "favicon.svg", "vendor/**", "robots.txt"];
+const missingTriggers = requiredTriggers.filter((t) => !ciTriggers.includes(t));
+ok("S3 CI trigger surface covers gate surface", missingTriggers.length === 0,
+  missingTriggers.length ? "rebuild-site.yml paths missing: " + missingTriggers.join(",") : "");
+
 // ---- S3 site page asset wiring (r33) ----
 // 页面壳引用实存守卫：index.html/trip*.html 引用的本地 css/js/favicon/数据 md、
 // 以及 md 正文引用的本地图片，任何一个改名或漏入库，此前的门禁全绿但线上批量
