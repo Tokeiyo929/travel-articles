@@ -2269,6 +2269,160 @@ sec("13 标签文本离屏位图");
   }
 }
 
+// ---- 14 地形底图（懒加载状态机/整幅贴图/深缩放淡出/缓存键挂地形态）----------
+// 地形=READY 态静态层才有 |t 后缀；画布无 createImage（老基础库/门禁裸画布）永不
+// 触发加载。回滚 map-draw.js 时 terrainForTest 缺席→注入退化为无操作，本节实现
+// 专属断言红、退路/缺席断言如期同绿，不崩门禁
+sec("14 地形底图");
+{
+  function mockPath() {
+    const ops = [];
+    return {
+      ops: ops,
+      moveTo(x, y) { ops.push(["moveTo", x, y]); },
+      lineTo(x, y) { ops.push(["lineTo", x, y]); },
+      closePath() { ops.push(["closePath"]); },
+      arc(x, y, r, a0, a1) { ops.push(["arc", x, y, r, a0, a1]); },
+      quadraticCurveTo(cx, cy, x, y) { ops.push(["quadraticCurveTo", cx, cy, x, y]); },
+      rect(x, y, w, h) { ops.push(["rect", x, y, w, h]); },
+      addPath(q) { ops.push(["addPath", q]); }
+    };
+  }
+  function recCtx() {
+    const calls = [];
+    const ctx = new Proxy({}, {
+      get(_t, m) {
+        if (m === "getImageData") {
+          return (...a) => { calls.push([m, ...a]); return { data: [1, 2, 3, 255] }; };
+        }
+        return (...a) => { calls.push([m, ...a]); };
+      },
+      set(_t, k, v) { calls.push([":" + String(k), v]); return true; }
+    });
+    return { ctx, calls };
+  }
+  const cnt = (calls, name) => calls.filter((c) => c[0] === name).length;
+  // 地形贴图唯一指纹：9 参 drawImage（静态缓存 blit/标签 blit 都是 5 参）
+  const terrDraws = (calls) => calls.filter((c) => c[0] === "drawImage" && c.length === 10);
+  // 矢量陆地重放：Path2D stroke 且 ops 含大量 addPath（merged 全国路径；探测路径只 2 个）
+  const landReplays = (calls) => calls.filter((c) => c[0] === "stroke" && c.length === 2
+    && c[1] && c[1].ops && c[1].ops.filter((o) => o[0] === "addPath").length > 4);
+  // createImage 替身：每调一枚假 image（width/height 即源图 5400×2145），onload/
+  // onerror 由测试手工触发模拟异步加载结果
+  function terrainCanvas(withImage) {
+    const imgs = [];
+    const cv = { createPath2D: () => mockPath() };
+    if (withImage) {
+      cv.createImage = () => {
+        const img = { src: "", width: 5400, height: 2145, onload: null, onerror: null };
+        imgs.push(img);
+        return img;
+      };
+    }
+    cv.__imgs = imgs;
+    return cv;
+  }
+  // 回滚态优雅降级：terrainForTest 缺席时注入退化为无操作（后续帧保持既有状态）
+  const inj = (state, img) => {
+    if (typeof draw.terrainForTest === "function") draw.terrainForTest(state, img);
+  };
+  const V14 = { tx: -480, ty: -20, s: 1.334 }; // 概览：网格/航线全显、贴图 alpha=1
+  const KEY14 = "375|667|-480|-20|1.334";
+
+  // 14.1 terrainAlpha 分带（纯函数：概览 1、s8 顶格 1、s11 中点 0.5、s14 底格 0、
+  // 顶格 48 恒 0）——挂 logic.FADES.reliefOut 分带端点
+  inj(3, null);
+  ok("14.1 terrainAlpha 分带（1@≤8、线性中点 0.5@11、0@≥14）+ reliefOut=[8,14]",
+    logic.terrainAlpha && logic.terrainAlpha(1) === 1 && logic.terrainAlpha(8) === 1
+      && logic.terrainAlpha(11) === 0.5 && logic.terrainAlpha(14) === 0
+      && logic.terrainAlpha(48) === 0 && logic.FADES.reliefOut[0] === 8
+      && logic.FADES.reliefOut[1] === 14);
+
+  // 14.2 无 createImage 画布（老基础库）：零贴图退矢量陆地，状态停在 IDLE——
+  // 下一条 14.3 恰一枚 image 即本条未把状态推进到 FAILED 的反证
+  inj(0, null);
+  const bare = terrainCanvas(false);
+  const bR = recCtx();
+  draw.drawFrame(bR.ctx, 375, 667, V14, [], { canvas: bare });
+  ok("14.2 无 createImage 画布：零贴图、矢量陆地照画（退路逐位不变）",
+    terrDraws(bR.calls).length === 0 && landReplays(bR.calls).length > 0);
+
+  // 14.3 首帧懒加载：恰一枚 image、src 命中线上地形图、本帧（LOADING）不贴；
+  // 次帧 LOADING 不重试（只进不退）
+  const lc = terrainCanvas(true);
+  const lR = recCtx();
+  draw.drawFrame(lR.ctx, 375, 667, V14, [], { canvas: lc });
+  ok("14.3 首帧懒加载：createImage×1、src=world-terrain.jpg、LOADING 帧不贴",
+    lc.__imgs.length === 1 && /world-terrain\.jpg$/.test(lc.__imgs[0].src)
+      && terrDraws(lR.calls).length === 0);
+  draw.drawFrame(recCtx().ctx, 375, 667, V14, [], { canvas: lc });
+  ok("14.3b LOADING 态不重试（恰一枚 image）", lc.__imgs.length === 1);
+
+  // 14.4 缓存键挂地形态：LOADING 帧键无 |t；命中帧键不变、缓存零重绘；onload
+  // 后同视图键变 |t 且静态层重绘一次带上恰一幅整幅贴图（状态机模块全局——14.3
+  // 已推进到 LOADING，先复位 IDLE 才能在 cc 上重新触发懒加载）
+  inj(0, null);
+  const cc = terrainCanvas(true);
+  const cacheMain = terrainCanvas(false);
+  const cacheBit = recCtx();
+  const cache = { canvas: cacheMain, ctx: cacheBit.ctx, key: null };
+  draw.drawFrame(recCtx().ctx, 375, 667, V14, [], { canvas: cc, staticCache: cache });
+  ok("14.4 LOADING 缓存帧：懒加载触发、键无 |t、缓存零贴图",
+    cc.__imgs.length === 1 && cache.key === KEY14 && terrDraws(cacheBit.calls).length === 0);
+  draw.drawFrame(recCtx().ctx, 375, 667, V14, [], { canvas: cc, staticCache: cache });
+  ok("14.4b 键命中帧：缓存不重绘（cacheBit 零贴图零绘制）",
+    terrDraws(cacheBit.calls).length === 0 && cnt(cacheBit.calls, "drawImage") === 0);
+  if (cc.__imgs[0]) cc.__imgs[0].onload(); // 模拟异步下载完成 → READY，缓存键换代（回滚态无 image 跳过不崩门禁）
+  draw.drawFrame(recCtx().ctx, 375, 667, V14, [], { canvas: cc, staticCache: cache });
+  ok("14.4c onload 后同视图：键变 |t、缓存重绘恰一幅整幅贴图（img 同源引用）",
+    cache.key === KEY14 + "|t"
+      && terrDraws(cacheBit.calls).length === 1
+      && terrDraws(cacheBit.calls)[0][1] === cc.__imgs[0]
+      && terrDraws(cacheBit.calls)[0][4] === 5400 && terrDraws(cacheBit.calls)[0][5] === 2145
+      && terrDraws(cacheBit.calls)[0][8] === 1000 && terrDraws(cacheBit.calls)[0][9] === 500);
+
+  // 14.5 绘制序：地形贴图在矢量陆地之后、经纬网之前（网格/航线叠地形，atlas 式同序）
+  const pR = recCtx();
+  draw.drawFrame(pR.ctx, 375, 667, V14, [], { canvas: cc });
+  const td5 = terrDraws(pR.calls);
+  const landFirst = pR.calls.findIndex((c) => c[0] === "stroke" && c.length === 2
+    && c[1] && c[1].ops && c[1].ops.filter((o) => o[0] === "addPath").length > 4);
+  const gratFirst = pR.calls.findIndex((c) => c[0] === "setLineDash" && c[1] && c[1][0] === 3);
+  ok("14.5 绘制序：陆地重放 < 贴图 < 经纬网（网格航线叠地形）",
+    td5.length === 1 && landFirst >= 0 && gratFirst >= 0
+      && landFirst < pR.calls.indexOf(td5[0]) && pR.calls.indexOf(td5[0]) < gratFirst);
+  ok("14.5b 贴图参数逐位：globalAlpha=1 紧邻前一笔、整幅 0,0 → 1000×500",
+    td5.length === 1
+      && pR.calls[pR.calls.indexOf(td5[0]) - 1][0] === ":globalAlpha"
+      && pR.calls[pR.calls.indexOf(td5[0]) - 1][1] === 1
+      && td5[0][2] === 0 && td5[0][3] === 0 && td5[0][6] === 0 && td5[0][7] === 0
+      && td5[0][8] === 1000 && td5[0][9] === 500);
+
+  // 14.6 深缩放淡出分带（terrainAlpha 走静态层：s8 满贴、s11 半透、s≥14 不贴）
+  const r8 = recCtx(), r11 = recCtx(), r14 = recCtx(), r48 = recCtx();
+  draw.drawFrame(r8.ctx, 375, 667, { tx: -800, ty: -400, s: 8 }, [], { canvas: cc });
+  draw.drawFrame(r11.ctx, 375, 667, { tx: -1100, ty: -550, s: 11 }, [], { canvas: cc });
+  draw.drawFrame(r14.ctx, 375, 667, { tx: -1400, ty: -700, s: 14 }, [], { canvas: cc });
+  draw.drawFrame(r48.ctx, 375, 667, { tx: -1600, ty: -800, s: 48 }, [], { canvas: cc });
+  const td8 = terrDraws(r8.calls), td11 = terrDraws(r11.calls);
+  ok("14.6 淡出带三帧：s8 满贴 alpha=1、s11 半透 alpha=0.5、s14/s48 零贴图",
+    td8.length === 1 && r8.calls[r8.calls.indexOf(td8[0]) - 1][1] === 1
+      && td11.length === 1 && r11.calls[r11.calls.indexOf(td11[0]) - 1][1] === 0.5
+      && terrDraws(r14.calls).length === 0 && terrDraws(r48.calls).length === 0);
+
+  // 14.7 失败路径：onerror → FAILED 永久退矢量（createImage 恰一次不重试），
+  // 矢量陆地照画（无地形也不开天窗）
+  inj(0, null);
+  const fc = terrainCanvas(true);
+  const fR = recCtx();
+  draw.drawFrame(fR.ctx, 375, 667, V14, [], { canvas: fc });
+  if (fc.__imgs[0]) fc.__imgs[0].onerror(); // 模拟下载失败（离线/404）→ FAILED（回滚态无 image 跳过不崩门禁）
+  draw.drawFrame(recCtx().ctx, 375, 667, V14, [], { canvas: fc });
+  ok("14.7 失败退路：onerror 后零贴图、不重试（createImage 恰一次）、矢量陆地照画",
+    terrDraws(fR.calls).length === 0 && fc.__imgs.length === 1
+      && landReplays(fR.calls).length > 0);
+}
+
 // ---- 总计 -------------------------------------------------------------------
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail > 0 ? 1 : 0);

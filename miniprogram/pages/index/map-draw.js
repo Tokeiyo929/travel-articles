@@ -45,6 +45,42 @@ const PULSE_SCALE = 3.6;
 // 取模在前保证相位 2400 精确归 0 档，floor 后 step∈[0,56] 全域无需外层取模）
 const PULSE_STEPS = 57;
 
+// 地形底图（2026-12 用户反馈「地图至少能显示地形」）：Natural Earth 50m 分层设色+
+// 山体晕渲+水面（HYP_50M_SR_W）预裁等距圆柱图，GitHub Pages 线上单图（包零体积）。
+// 裁 83N~60S、各向异性重采样到平面纵横比（360°x143° → 5400×2145，与 build.js
+// projX/projY 同一投影），整幅贴进平面 (0,0,MAP_W,MAP_H) 与矢量海岸线逐位对齐。
+// 概览/中景盖在矢量层上（晕渲即地图），深放大 FADES.reliefOut 带淡出露出锐利矢量
+// 陆地（50m 源拉到顶格只剩糊边）；加载失败/未就绪退矢量陆地——纯状态机无分支爆炸，
+// 全部断言走 testForTerrain 注入
+const TERRAIN_URL = "https://tokeiyo929.github.io/travel-articles/images/world-terrain.jpg";
+const TERRAIN_IDLE = 0;   // 未开始（首帧懒加载）
+const TERRAIN_LOADING = 1;
+const TERRAIN_READY = 2;  // 就绪可画
+const TERRAIN_FAILED = 3; // 加载失败，永退矢量陆地
+let terrainState = TERRAIN_IDLE;
+let terrainImg = null; // createImage() 就绪的 image 对象（宽高即源图 5400×2145）
+
+// 懒加载（Canvas 2D 节点 createImage，与 atlas 离屏画布同宿主能力域）：状态机
+// 只进不退；无 createImage（老基础库/门禁裸 canvas）即失败态退矢量
+function ensureTerrain(canvas) {
+  if (terrainState !== TERRAIN_IDLE || !canvas || typeof canvas.createImage !== "function") return;
+  terrainState = TERRAIN_LOADING;
+  try {
+    const img = canvas.createImage();
+    img.onload = () => { terrainImg = img; terrainState = TERRAIN_READY; };
+    img.onerror = () => { terrainState = TERRAIN_FAILED; };
+    img.src = TERRAIN_URL;
+  } catch (e) {
+    terrainState = TERRAIN_FAILED;
+  }
+}
+
+// 门禁专用（线上勿调）：地形底图是模块级单次加载态，多段测试间需可控注入
+function terrainForTest(state, img) {
+  terrainState = state;
+  terrainImg = img || null;
+}
+
 // 几何解码（首帧一次）：量化整数即用，绘制时 /10；不预转换数组，避免 10k 点
 // 复制一份内存——除法在绘制热路径的代价远小于一次性数组拷贝
 // visited 百分比→平面单位：x×MAP_W/100（0-100→0-1000 宽）、y×MAP_H/100（build.js pctY 同投影）
@@ -915,6 +951,18 @@ function drawStatic(ctx, W, H, st, o, ps) {
   // 视口平面范围（screenToPlane 取对角两点）：国家面/航线 bbox 裁剪共用
   const vp = [(-st.tx) / st.s, (-st.ty) / st.s, (W - st.tx) / st.s, (H - st.ty) / st.s];
   drawLand(ctx, vp, ps);
+  // 地形底图：就绪且未淡尽才贴（画在矢量陆地之上——概览整幅盖住陆海，晕渲即
+  // 地图；淡出带 alpha 混合，深放大 alpha=0 自然全露矢量）。经纬网/航线仍在其上
+  //（真实地图集惯例：网格+航线叠地形）
+  if (terrainState === TERRAIN_READY && terrainImg) {
+    const ta = logic.terrainAlpha(st.s);
+    if (ta > 0) {
+      ctx.save();
+      ctx.globalAlpha = ta;
+      ctx.drawImage(terrainImg, 0, 0, terrainImg.width, terrainImg.height, 0, 0, MAP_W, MAP_H);
+      ctx.restore();
+    }
+  }
   drawGraticule(ctx, ro, ps && ps.grat);
   drawRoutes(ctx, ro, o.progress || null, vp, ps && ps.routes, ps && ps.eps);
   ctx.restore();
@@ -955,9 +1003,13 @@ function drawFrame(ctx, W, H, st, markers, opts) {
   // 画布），宿主=主画布记忆与 markerPaths 同源。dpr 由 index.js 传入（位图按设备
   // 分辨率烘焙保字形锐度），缺省回 1
   const atlas = o.canvas && markers.length ? atlasInfo(o.canvas, o.dpr) : null;
+  // 地形底图懒加载（一次性，状态机只进不退）：就绪是异步事件，缓存键挂地形态——
+  // 加载完成那一刻键变，下一帧静态层重绘一次带上地形；失败态键不变零重绘
+  if (o.canvas) ensureTerrain(o.canvas);
   if (useCache) {
-    // 键=尺寸+视图三元组；selectedName/time 只影响标记层不入键
-    const key = W + "|" + H + "|" + st.tx + "|" + st.ty + "|" + st.s;
+    // 键=尺寸+视图三元组+地形态（地形就绪重绘一次）；selectedName/time 只影响标记层不入键
+    const key = W + "|" + H + "|" + st.tx + "|" + st.ty + "|" + st.s +
+      (terrainState === TERRAIN_READY ? "|t" : "");
     if (c.key !== key) {
       drawStatic(c.ctx, W, H, st, o, ps);
       c.key = key;
@@ -977,5 +1029,6 @@ module.exports = {
   screenToPlane,
   hitMarker,
   HIT_R,
-  geo
+  geo,
+  terrainForTest
 };

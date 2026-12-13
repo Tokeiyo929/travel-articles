@@ -12,7 +12,10 @@
 //  双击按住拖动缩放 TapDragZoomHandler（dy/128 增量→zoom，向下拖=放大，只消费 y 不平移））
 
 var FADES = {
-  routesOut: [2.3, 2.8] // 航线+经纬网（概览元素）：s 2.3→2.8 线性淡出（矢量渲染下陆地无限锐利，无细节层分带）
+  routesOut: [2.3, 2.8], // 航线+经纬网（概览元素）：s 2.3→2.8 线性淡出（矢量渲染下陆地无限锐利，无细节层分带）
+  // 地形底图深放大淡出：50m 源约 4km/像素，s≥8 视野已小于千公里级，继续拉伸
+  // 只见插值糊边——s 8→14 淡出露出矢量陆地（锐利海岸线），概览/中景全程有地形
+  reliefOut: [8, 14]
 };
 // 地图平面坐标系（唯一真源）：viewBox 1000×500 的等距圆柱平面。build.js 投影/量化、
 // map-draw 绘制、手势 bounds 全用这一组——改地图尺寸只动这里（与 index 无关的
@@ -67,6 +70,9 @@ function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 function band(s, a, b) { var f = (s - a) / (b - a); return f < 0 ? 0 : (f > 1 ? 1 : f); }
 
 function routesOpacity(s) { return 1 - band(s, FADES.routesOut[0], FADES.routesOut[1]); }
+
+// 地形底图不透明度（概览 1，s 8→14 线性降到 0）：与 routesOpacity 同一套 band 分带
+function terrainAlpha(s) { return 1 - band(s, FADES.reliefOut[0], FADES.reliefOut[1]); }
 
 // bbox 相交（Leaflet L.Bounds/maplibre aabb 剔除同式）：两矩形 [minX,minY,maxX,maxY]
 // 有公共区域即真，touch 即算（相邻国边线 0.7 平面单位不能裁没）——国家面视锥裁剪用
@@ -254,6 +260,7 @@ module.exports = {
   clamp: clamp,
   band: band,
   routesOpacity: routesOpacity,
+  terrainAlpha: terrainAlpha,
   bounds: bounds,
   bboxOverlap: bboxOverlap,
   rubberOffset: rubberOffset,
