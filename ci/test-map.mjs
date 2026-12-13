@@ -1308,6 +1308,24 @@ for (const d of fs.readdirSync(path.join(MP, "pages"), { withFileTypes: true }))
 }
 ok("S4 wxml wx:key property inventory", keyBad.length === 0, keyBad.join(","));
 
+// wxml 事件处理器对账（r42）：bind/catch/mut-bind 指向 page.js 里不存在的函数时
+// 点按静默无反应，编译器不报错（wx:key 缺属性同族：改名/删方法忘改 wxml 的
+// 死点面）。对账：每个 wxml 事件绑定名必须在同名 page.js 出现 name( 定义形态
+// （本库全部 2 空格缩进 Page({}) 方法字面量）；绑定名≠调用名（this.fn( 误当
+// 定义会假绿），这里只认定义位。字面量级：函数经变量间接注入会假红，本库无
+// 此形态。
+const bindBad = [];
+for (const d of fs.readdirSync(path.join(MP, "pages"), { withFileTypes: true })) {
+  if (!d.isDirectory()) continue;
+  const wxml = path.join(MP, "pages", d.name, d.name + ".wxml");
+  if (!fs.existsSync(wxml)) continue;
+  const js = fs.readFileSync(path.join(MP, "pages", d.name, d.name + ".js"), "utf8");
+  for (const m of fs.readFileSync(wxml, "utf8").matchAll(/\b(?:bind|catch|mut-bind)[a-z]+="([a-zA-Z]+)"/g)) {
+    if (!new RegExp("^  " + m[1] + "\\s*\\(", "m").test(js)) bindBad.push(`${d.name}.wxml bind=${m[1]}`);
+  }
+}
+ok("S4 wxml event handler inventory", bindBad.length === 0, bindBad.join(","));
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
