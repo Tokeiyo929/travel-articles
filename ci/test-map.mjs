@@ -1023,6 +1023,68 @@ ok(
     idxCss.includes("--paper") && idxCss.includes(".trip-card")
 );
 
+// ---- S3 social meta wiring (trip*.html + index.html, r31) ----
+// 社交卡片守卫：全站页分享出去（微信/Telegram/X）要有摘要、标题、绝对图、绝对
+// 链接——meta 丢了或 og:image 指向不存在的图，卡片退化成无感知的裸链接。trip 页
+// meta 由 create_trip.py 从 trips-config.json 注入（数据源对账），首页手工维护站点级
+const SITE_BASE = "https://tokeiyo929.github.io/travel-articles";
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const metaOf = (html, kind, name) =>
+  (html.match(new RegExp(`<meta ${kind}="${name}" content="([^"]*)"`)) || [])[1];
+const socialCfg = JSON.parse(fs.readFileSync(path.join(ROOT, "trips-config.json"), "utf8"));
+const socialTripPages = fs.readdirSync(ROOT).filter((f) => /^trip\d+\.html$/.test(f));
+const socialCfgByLink = Object.fromEntries(socialCfg.trips.map((t) => [t.link, t]));
+// 1) trip 页 description 必须逐字等于 config excerpt（数据源单一：模板从 config 注
+//    入，产物与 config 漂移即红）；页集与 config 条目数对账防漏页
+const descBad = socialTripPages.filter(
+  (f) => metaOf(fs.readFileSync(path.join(ROOT, f), "utf8"), "name", "description")
+    !== esc(socialCfgByLink[f]?.excerpt || "")
+);
+ok(
+  "S3 trip pages description == config excerpt",
+  socialTripPages.length === socialCfg.trips.length && descBad.length === 0,
+  descBad.join(",")
+);
+// 2) og 身份四件套：og:type=article / og:title==config title / og:site_name / og:locale
+const ogIdBad = socialTripPages.filter((f) => {
+  const html = fs.readFileSync(path.join(ROOT, f), "utf8");
+  return metaOf(html, "property", "og:type") !== "article" ||
+    metaOf(html, "property", "og:title") !== esc(socialCfgByLink[f]?.title || "") ||
+    metaOf(html, "property", "og:site_name") !== "山河手帖" ||
+    metaOf(html, "property", "og:locale") !== "zh_CN";
+});
+ok("S3 trip pages og identity", ogIdBad.length === 0, ogIdBad.join(","));
+// 3) canonical 与 og:url 双写且为绝对 URL（相对 href 对爬虫等于没有）
+const urlBad = socialTripPages.filter((f) => {
+  const html = fs.readFileSync(path.join(ROOT, f), "utf8");
+  const expect = `${SITE_BASE}/${f}`;
+  const canonical = (html.match(/<link rel="canonical" href="([^"]*)"/) || [])[1];
+  return canonical !== expect || metaOf(html, "property", "og:url") !== expect;
+});
+ok("S3 trip pages canonical+og:url absolute", urlBad.length === 0, urlBad.join(","));
+// 4) og:image 绝对 URL 且磁盘真实存在——图片名打错或文件没进库，分享卡片空图
+const imgBad = socialTripPages.filter((f) => {
+  const html = fs.readFileSync(path.join(ROOT, f), "utf8");
+  const img = metaOf(html, "property", "og:image");
+  return !(img || "").startsWith(SITE_BASE + "/") ||
+    !fs.existsSync(path.join(ROOT, img.slice(SITE_BASE.length + 1)));
+});
+ok("S3 trip pages og:image exists on disk", imgBad.length === 0, imgBad.join(","));
+// 5) 首页站点级套件：description 非空 / canonical 指站根 / og:type=website /
+//    og:title==<title> / og:image 绝对且磁盘存在
+const idxTitle = (indexHtml.match(/<title>([^<]*)<\/title>/) || [])[1];
+const idxCanonical = (indexHtml.match(/<link rel="canonical" href="([^"]*)"/) || [])[1];
+const idxImg = metaOf(indexHtml, "property", "og:image");
+ok(
+  "S3 index.html social meta suite",
+  (metaOf(indexHtml, "name", "description") || "").length > 0 &&
+    idxCanonical === SITE_BASE + "/" &&
+    metaOf(indexHtml, "property", "og:type") === "website" &&
+    metaOf(indexHtml, "property", "og:title") === idxTitle &&
+    (idxImg || "").startsWith(SITE_BASE + "/") &&
+    fs.existsSync(path.join(ROOT, idxImg.slice(SITE_BASE.length + 1)))
+);
+
 // ---- S4 retirement ----
 for (const f of ["map-logic.js", "map-draw.js", "map-gesture.js", "map-frame.js"]) {
   ok("S4 retired " + f, !fs.existsSync(path.join(IDX, f)));

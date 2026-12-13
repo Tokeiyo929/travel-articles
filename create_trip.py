@@ -28,6 +28,10 @@ from html import escape
 TRIP_FILE_PATTERN = re.compile(r"^trip(\d+)\.md$", re.IGNORECASE)
 TRIPS_CONFIG = "trips-config.json"
 
+# GitHub Pages project site 根（线上 200 实锤，仓库无 CNAME 自定义域）：
+# og:image / og:url / canonical 是社交卡片爬虫消费的字段，相对路径等于没有
+SITE_BASE = "https://tokeiyo929.github.io/travel-articles"
+
 HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -36,6 +40,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' https: data:; upgrade-insecure-requests">
     <title>{title} · 山河手帖</title>
+    <meta name="description" content="{description}">
+    <link rel="canonical" href="{page_url}">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="山河手帖">
+    <meta property="og:title" content="{title}">
+    <meta property="og:description" content="{description}">
+    <meta property="og:url" content="{page_url}">
+{og_image_line}    <meta property="og:locale" content="zh_CN">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="vendor/fontawesome/all.min.css">
     <link rel="stylesheet" href="trip.css">
@@ -147,10 +159,19 @@ def build_trip(md_path):
     excerpt = meta.get("excerpt") or first_paragraph(body)[:120]
 
     html_path = f"trip{num}.html"
+    # 社交卡片注入（r31）：description/canonical/og 五件套从 front-matter 数据源生成，
+    # og:image 绝对化挂 cover（cover 为空则整行省略，其余 meta 照常）
+    page_url = f"{SITE_BASE}/{html_path}"
+    og_image_line = (
+        f'    <meta property="og:image" content="{SITE_BASE}/{escape(cover)}">\n'
+        if cover else ""
+    )
     with open(html_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(HTML_TEMPLATE.format(
             title=escape(title), md=os.path.basename(md_path),
-            location=escape(location), date=escape(date)))
+            location=escape(location), date=escape(date),
+            description=escape(excerpt), page_url=page_url,
+            og_image_line=og_image_line))
 
     config = load_json(TRIPS_CONFIG, {"trips": []})
     entry = {"id": num, "title": title, "excerpt": excerpt, "date": date,
