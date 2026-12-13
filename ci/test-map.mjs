@@ -1216,6 +1216,21 @@ for (const t of cfgTrips) {
   if (!t.cover || !fs.existsSync(path.join(ROOT, t.cover))) cfgRefBad.push(`trip${t.id} cover=${t.cover} missing`);
 }
 ok("S3 config link/cover targets exist on disk", cfgRefBad.length === 0, cfgRefBad.join(","));
+// r60: tripN.md front-matter 键集对账——create_trip.py build_trip 逐键 meta.get
+// 静默兜底（title 缺→「手帖 N」、location 缺→「未知」、spots 拼错键静默丢），
+// 产物降级编译期无感；date/cover 空值已由 r58/r59 经 config 传导咬住，此面对
+// 键集本身：每篇必须恰含 title/date/location/cover/spots/excerpt 六键（同构+
+// 无多余键，Spots: 大小写漂移即红）。excerpt 写入 front-matter 时用真值，缺位
+// 才由 first_paragraph 派生兜底（create_trip.py meta.get("excerpt") or 派生）
+const fmtKeysBad = [];
+for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.md$/.test(f))) {
+  const m = fs.readFileSync(path.join(ROOT, f), "utf8").match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!m) { fmtKeysBad.push(`${f} no front-matter`); continue; }
+  const keys = [...m[1].matchAll(/^([A-Za-z_-]+):/gm)].map((x) => x[1]).sort();
+  const want = ["cover", "date", "excerpt", "location", "spots", "title"];
+  if (keys.join(",") !== want.join(",")) fmtKeysBad.push(`${f} front-matter keys=${keys.join(",") || "(empty)"}`);
+}
+ok("S3 md front-matter key inventory", fmtKeysBad.length === 0, fmtKeysBad.join(","));
 // robots.txt：全放行 + 声明 sitemap 绝对地址（相对声明对跨域爬虫无效）
 const robotsTxt = fs.existsSync(path.join(ROOT, "robots.txt"))
   ? fs.readFileSync(path.join(ROOT, "robots.txt"), "utf8") : "";
