@@ -1091,6 +1091,41 @@ else
     markerTapBad = `onMarkerTap eval 异常: ${e.message}`;
   }
 ok("S3 mp onMarkerTap five-branch", markerTapBad === "", markerTapBad);
+// r96: mp trip.js toSections 图集装配行为级对账（mp 详情页块流唯一派生点，wxml
+// 全部 section 消费出自它）。算法三面：外层合并判（b.t==="img" 且下一块也是 img
+// 才开组——判删后半后单图误包成横滑图集）、内层收集（while 咬 t==="img" 到断组
+// 为止——恒真后 video 等非图块被吞进组）、gallery alt 兜底（b.alt||""——删后
+// alt undefined 泄漏 wxml 图注）。任一漂移直接挂整页图集装配（单图误组/video 吞
+// 组/图注空），编译期无感（S4 r40 wx:key 对账只咬 wxml↔js 属性字面量存在性非
+// 装配行为——图集装配运行时唯本断言咬）。行为级：提取 toSections 顶层函数体
+// （match function toSections\(blocks\) 到 \n}，1 次唯一），eval 直接成函数无
+// Page 依赖，gate 内实跑三态：相邻双图成组（组序 p,gallery,v + imgs 两项 alt""
+// blockIdx 1/2 全串）、单图透传不成组、video 断组，任一漂移报文带 got 直指，
+// 提取失败/eval 异常 try/catch 转 sectionsBad 直指。
+let sectionsBad = "";
+const mpTripSrc = fs.readFileSync(path.join(MP, "pages", "trip", "trip.js"), "utf8");
+const toSecSeg = mpTripSrc.match(/function toSections\(blocks\) \{[\s\S]*?\n\}/);
+if (!toSecSeg) sectionsBad = "toSections 未匹配";
+else
+  try {
+    const toSections = eval("(" + toSecSeg[0] + ")");
+    const blk = (t, extra) => Object.assign({ t }, extra);
+    const r1 = toSections([blk("p", { x: 1 }), blk("img", { src: "a" }), blk("img", { src: "b" }), blk("v")]);
+    const gal = r1.find((s) => s.t === "gallery");
+    if (r1.map((s) => s.t).join() !== "p,gallery,v") sectionsBad = "组序漂移: " + JSON.stringify(r1.map((s) => s.t));
+    else if (!gal || JSON.stringify(gal.imgs) !== JSON.stringify([{ src: "a", alt: "", blockIdx: 1 }, { src: "b", alt: "", blockIdx: 2 }])) sectionsBad = "gallery 收集漂移: " + JSON.stringify(gal);
+    else {
+      const r2 = toSections([blk("img", { src: "solo" })]);
+      if (JSON.stringify(r2) !== JSON.stringify([{ t: "img", src: "solo", blockIdx: 0 }])) sectionsBad = "单图透传漂移: " + JSON.stringify(r2);
+      else {
+        const r3 = toSections([blk("img", { src: "a" }), blk("video", { src: "v" }), blk("img", { src: "b" })]);
+        if (r3.map((s) => s.t).join() !== "img,video,img") sectionsBad = "video 断组漂移: " + JSON.stringify(r3.map((s) => s.t));
+      }
+    }
+  } catch (e) {
+    sectionsBad = `toSections eval 异常: ${e.message}`;
+  }
+ok("S3 mp trip toSections gallery", sectionsBad === "", sectionsBad);
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
