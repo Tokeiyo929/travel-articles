@@ -1,14 +1,24 @@
 name: rebuild-site
 
-# tripN.md 或生成脚本变更时，自动重建站页壳与首页配置并回推。
-# 兜底层：正常流程是改完 md 后本地跑 `python create_trip.py tripN.md` 一起提交；
-# 忘了跑（或摘要/frontmatter 漏同步）时由这里补上。
+# tripN.md 或生成脚本变更时，自动重建站页壳与小程序数据产物并回推，然后跑全量
+# 纯沙盒门禁（ci/test-map.mjs：三源对账/正文纯文本契约/媒体对账/页面接线断言）。
+# 兜底层：正常流程是改完 md 后本地跑 `python create_trip.py tripN.md` 和
+# `node miniprogram/build.js` 一起提交；忘了跑（或摘要/frontmatter 漏同步）时由
+# 这里补上——站页与 miniprogram/data/articles.js 两侧产物同步重建，门禁红灯
+# 则 job 失败不回推（坏产物不落库，漂移在远端被拦截而不是等下次本地跑门禁）。
+# materials/tracks/tracks_all.json 已入库（抽稀产物 496K），build 在 CI 可跑。
 on:
   push:
     branches: [main]
     paths:
       - "trip*.md"
       - "create_trip.py"
+      - "miniprogram/build.js"
+      - "miniprogram/wgs2gcj.js"
+      - "visited-cities.json"
+      - "journeys.json"
+      - "materials/tracks/tracks_all.json"
+      - "ci/test-map.mjs"
       - ".github/workflows/rebuild-site.yml"
   workflow_dispatch:
 
@@ -30,16 +40,26 @@ jobs:
         with:
           python-version: "3.x"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
       - name: 重建全部站页与首页配置
         run: python create_trip.py --rebuild
+
+      - name: 重建小程序数据产物
+        run: node miniprogram/build.js
+
+      - name: 纯沙盒门禁（红灯即失败，不回推坏产物）
+        run: node ci/test-map.mjs
 
       - name: 有差异则提交回推
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -n "$(git status --porcelain -- 'trip*.html' trips-config.json)" ]; then
-            git add trip*.html trips-config.json
-            git commit -m "站页自动同步：tripN.md 变更后 create_trip.py --rebuild"
+          if [ -n "$(git status --porcelain -- 'trip*.html' trips-config.json miniprogram/data)" ]; then
+            git add trip*.html trips-config.json miniprogram/data
+            git commit -m "站页与数据产物自动同步：md/脚本变更后 rebuild + 门禁"
             git push
           else
             echo "无差异，无需回推"
