@@ -19,9 +19,9 @@ Page({
   onLoad() {
     const visited = DB.visited || [];
     this._visited = visited;
-    // 航线区间的折线数组下标基线（辉光+轨迹段数，buildPolylines 装配序同源）：
-    // bindlinetap 回传整包下标，onLineTap 减基线才是 journeys 段
-    this._lineBase = (DB.glowTracks || []).length + (DB.tracks || []).length;
+    // 航线区间的折线数组下标基线（轨迹段数，buildPolylines 装配序同源；辉光撤层
+    // 后基线只有轨迹）：bindlinetap 回传整包下标，onLineTap 减基线才是 journeys 段
+    this._lineBase = (DB.tracks || []).length;
     this._journeys = DB.journeys || [];
     // 窗口信息一次取齐（getSystemInfoSync 已废弃，官方迁移指南推荐 getWindowInfo）；
     // 极老基础库保底走 getSystemInfoSync
@@ -52,7 +52,7 @@ Page({
       markers: buildMarkers(visited).concat(buildTransitMarkers(DB.journeys || [], visited)),
       // 辉光层（最底，bloom）+ 轨迹纹理层（低透明暖灰走廊，重复路段叠加变深）+
       // 航线事件层在上——缩放档位联动已退役：真机链路不稳导致轨迹整层不可见
-      routes: buildPolylines(DB.journeys || [], DB.tracks || [], DB.glowTracks || []),
+      routes: buildPolylines(DB.journeys || [], DB.tracks || []),
       includePoints: fit.includePoints,
       centerLat: fit.center.latitude,
       centerLng: fit.center.longitude

@@ -74,18 +74,12 @@ ok(
   MD.TRACK_STYLE && MD.TRACK_STYLE.width === 2 && MD.TRACK_STYLE.dottedLine === false &&
     !("alpha" in MD.TRACK_STYLE)
 );
-// 辉光层（Strava 热力 bloom 同款）：更宽更透明的低频骨架垫在走廊之下，重复路段
-// alpha 叠加成柔光晕染；0x12 = 18/255 ≈ 0.07
-ok(
-  "S0 GLOW_COLOR contract (bloom alpha)",
-  typeof MD.GLOW_COLOR === "string" && /^#[0-9a-f]{8}$/i.test(MD.GLOW_COLOR) &&
-    Math.abs(parseInt(MD.GLOW_COLOR.slice(7), 16) / 255 - 0.07) < 0.012
-);
-ok(
-  "S0 GLOW_STYLE contract (wide faint)",
-  MD.GLOW_STYLE && MD.GLOW_STYLE.width === 6 && MD.GLOW_STYLE.dottedLine === false
-);
-ok("S0 map-data exports buildGlowLines", typeof MD.buildGlowLines === "function");
+// 辉光层已整层撤（第 8 轮巡查定案）：GLOW_EPS=3000m 低频骨架在城市级视野显形为
+// 大幅偏移的折角鬼路（自动化窗口低 alpha 漂白把它染成纯白，probe-glow-toggle
+// 差分实帧——滤掉 width===6 段白带全消）——热力叠深语义由走廊 0xc0 自身承担，
+// bloom 层退役。撤除断言守死出口：常量/构建函数任一回潮门禁红
+ok("S0 glow layer removed (constants)", MD.GLOW_COLOR === undefined && MD.GLOW_STYLE === undefined);
+ok("S0 glow layer removed (builder)", MD.buildGlowLines === undefined);
 // 品牌点标记：圆点皮肤替换默认大头针（cairn/footprint map 同款「点即城市」），
 // anchor 0.5/0.5 圆点中心即城市坐标；24px 光晕点（触达面积 16→24 翻倍，重量集中芯）
 ok(
@@ -547,38 +541,9 @@ ok(
       [24, 28, 32].includes(m.width) && m.width === tier && m.anchor.x === 0.5;
   })
 );
-// glowTracks：辉光层产物，与 tracks 同一次 merge+切段结构（段数/日期一一对应），
-// GLOW_EPS=3000 低频骨架（点数远小于走廊，bloom 无需街道细节）
-const glowTracks = DB.glowTracks || [];
-ok(
-  "S1 glowTracks parity with tracks",
-  glowTracks.length === tracks.length && glowTracks.every((g, i) => g.date === tracks[i].date),
-  `${glowTracks.length} vs ${tracks.length}`
-);
-let gTotal = 0;
-let gOK = true;
-for (const g of glowTracks) {
-  if (!Array.isArray(g.points) || g.points.length < 2) gOK = false;
-  for (const p of g.points || []) {
-    if (!Array.isArray(p) || !isNum(p[0]) || !isNum(p[1])) gOK = false;
-  }
-  gTotal += (g.points || []).length;
-}
-ok("S1 glowTracks points shape + under corridor", gOK && gTotal > 0 && gTotal < tTotal, `${gTotal} vs ${tTotal}`);
-// 辉光与走廊同源：GCJ lineage 走同一对拍集合（3k 点 Set 查询毫秒级）
-let glHit = 0;
-let glBad = "";
-for (const g of glowTracks) {
-  for (const p of g.points) {
-    if (gcjSet.has(p[0].toFixed(4) + "," + p[1].toFixed(4))) glHit++;
-    else if (!glBad) glBad = `${g.date} ${p[0]},${p[1]}`;
-  }
-}
-ok(
-  "S1 glowTracks GCJ lineage from WGS source",
-  glHit === gTotal,
-  `${glHit}/${gTotal}${glBad ? " miss " + glBad : ""}`
-);
+// 辉光层数据已撤：build.js 不再发 glowTracks，DB 层不得有此字段（回潮即红，
+// 与 S0 常量/builder 撤除断言同口径三面合围）
+ok("S1 glowTracks data removed", DB.glowTracks === undefined);
 const prodRoutes = MD.buildRoutes ? MD.buildRoutes(journeys) : [];
 ok("S1 routes length == journeys", prodRoutes.length === journeys.length);
 
@@ -676,29 +641,23 @@ ok(
   "S2 trackLine coords passthrough",
   FTs[0] && FTs[0].points[0].latitude === 1 && FTs[0].points[0].longitude === 2 && FTs[0].points[1].latitude === 3
 );
-// 辉光层 fixture：低频骨架（build.js GLOW_EPS=3000 产物，这里验转换形态与样式）
-const FG = [{ date: "2024-01-01", points: [[1, 2], [3, 4]] }];
-const FGs = MD.buildGlowLines ? MD.buildGlowLines(FG) : [];
+// 辉光层 fixture 已随 buildGlowLines 撤除（S0 撤除断言守 builder 出口）
+// 装配序：轨迹走廊纹理层垫底，航线事件层在上（辉光撤层后两层；buildPolylines
+// 收两参——第三参入口一并撤掉，传多余参数的调用点属回潮）
+const FP = MD.buildPolylines ? MD.buildPolylines(FJ, FT) : [];
 ok(
-  "S2 glowLine style",
-  FGs.length === 1 && FGs[0].dottedLine === false && FGs[0].arrowLine === false &&
-    FGs[0].width === MD.GLOW_STYLE.width && FGs[0].color === MD.GLOW_COLOR
-);
-// 装配序：辉光垫底（bloom）在前，轨迹走廊纹理层次之，航线事件层在上
-const FP = MD.buildPolylines ? MD.buildPolylines(FJ, FT, FG) : [];
-ok(
-  "S2 polylines order glow-under-tracks-under-routes",
-  FP.length === 5 && FP[0].dottedLine === false && FP[0].arrowLine === false &&
-    FP[0].color === MD.GLOW_COLOR && FP[0].width === MD.GLOW_STYLE.width &&
-    FP[1].color === MD.TRACK_COLOR && FP[4].width === 3 && !FP[4].arrowLine
+  "S2 polylines order tracks-under-routes",
+  FP.length === 4 && FP[0].dottedLine === false && FP[0].arrowLine === false &&
+    FP[0].color === MD.TRACK_COLOR && FP[0].width === MD.TRACK_STYLE.width &&
+    FP[3].width === 3 && !FP[3].arrowLine
 );
 // 生产数据装配量数
 const prodTracks = MD.buildTrackLines ? MD.buildTrackLines(tracks) : [];
 ok("S1 trackLines length == tracks", prodTracks.length === tracks.length);
-const prodPolylines = MD.buildPolylines ? MD.buildPolylines(journeys, tracks, glowTracks) : [];
+const prodPolylines = MD.buildPolylines ? MD.buildPolylines(journeys, tracks) : [];
 ok(
-  "S1 polylines == glow + tracks + journeys",
-  prodPolylines.length === glowTracks.length + tracks.length + journeys.length
+  "S1 polylines == tracks + journeys",
+  prodPolylines.length === tracks.length + journeys.length
 );
 // fitView 独立夹具（2 城）：与 FIX 分离——markers 加城（label 分派测试城）不再
 // 牵动 fitView 几何精确断言
@@ -826,8 +785,8 @@ ok(
     !js.includes("shouldShowTracks") && !js.includes("createMapContext")
 );
 ok("S3 js first frame full polylines", /routes:\s*buildPolylines\(/.test(js));
-// 辉光层接线：装配时显式传 DB.glowTracks（漏传=辉光整层静默不可见）
-ok("S3 js glowTracks wiring", js.includes("DB.glowTracks"));
+// 辉光层接线已撤：装配层不得再引用 DB.glowTracks（回潮即红，与 S0/S1 撤除断言合围）
+ok("S3 js glowTracks removed", !js.includes("DB.glowTracks"));
 // 经停微点接线：buildTransitMarkers 必须引入并 concat 进 markers——撤接线则
 // 21 处经停端点无点可落（弧线飞进画面的锚缺失），门禁红
 ok(
@@ -845,14 +804,14 @@ ok(
     js.includes("· 经停")
 );
 // 航线段点名接线：bindlinetap 事件 + onLineTap 处理器 + journeySegmentAtLine 映射
-// + _lineBase 基线（辉光+轨迹段数，buildPolylines 装配序同源）——撤任一侧则航线
-// 回退死点（点线零反馈，与微点点名同构的渐进披露缺一角）
+// + _lineBase 基线（轨迹段数，buildPolylines 装配序同源；辉光撤层后基线只有轨迹）
+// ——撤任一侧则航线回退死点（点线零反馈，与微点点名同构的渐进披露缺一角）
 ok(
   "S3 js line tap toast wiring",
   /bindlinetap="onLineTap"/.test(wxml) &&
     /onLineTap\(e\)/.test(js) &&
     /journeySegmentAtLine\(/.test(js) &&
-    /this\._lineBase\s*=\s*\(DB\.glowTracks\s*\|\|\s*\[\]\)\.length\s*\+\s*\(DB\.tracks\s*\|\|\s*\[\]\)\.length/.test(js) &&
+    /this\._lineBase\s*=\s*\(DB\.tracks\s*\|\|\s*\[\]\)\.length/.test(js) &&
     js.includes("—")
 );
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和

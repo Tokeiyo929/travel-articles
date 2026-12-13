@@ -25,14 +25,8 @@ const MODE_COLOR = { flight: "#a4452c", train: "#5b6470" };
 const TRACK_COLOR = "#9c8a72c0";
 const TRACK_STYLE = { width: 2, dottedLine: false };
 
-// 辉光层（Strava 热力图 bloom 同款）：走廊之下更宽更透明的低频骨架（build.js
-// GLOW_EPS=3000 第三次 DP 抽稀的城市级骨架），重复路段 alpha 叠加成柔光晕染，
-// 生活强度在宽 6 + 8% 透明下读成「光从哪来」；仍写 8 位色（polyline 无独立 alpha）
-const GLOW_COLOR = "#9c8a7212";
-const GLOW_STYLE = { width: 6, dottedLine: false };
-
 // 城市标记皮肤：品牌赭红光晕点（Strava/Google my-location dot 同款：窄芯 +
-// 柔和赭红光晕外圈，光晕呼应辉光层 bloom 语义），替换默认大头针与 v1 素芯圆点
+// 柔和赭红光晕外圈），替换默认大头针与 v1 素芯圆点
 // ——「点标记开手帖」是地图页唯一导航入口，16px 触达框（实显圆点直径仅 ~7px）
 // 真机点不准；24px 光晕点把视觉面积翻倍且重量仍集中在芯。assets 由 gen_marker.py
 // 生成（96x96 = 显示 24px 的 4 倍），anchor 0.5/0.5 圆点中心即城市坐标
@@ -225,8 +219,8 @@ function buildTransitMarkers(journeys, visited) {
 }
 
 // 航线段点名（渐进披露闭环：点城出城名→点线出段名，与微点点名同构）：routes
-// 装配序是 [辉光…轨迹…航线…]（buildPolylines），bindlinetap 回传的是整包数组
-// 下标，落在航线区间的下标才是可点名的段——辉光/轨迹是纹理背景（点背景不响应，
+// 装配序是 [轨迹…航线…]（buildPolylines），bindlinetap 回传的是整包数组
+// 下标，落在航线区间的下标才是可点名的段——轨迹是纹理背景（点背景不响应，
 // 与底图惯例一致），只有「计划层」的每根线都能问出「这是哪一段」
 function journeySegmentAtLine(lineIndex, lineBase, journeys) {
   const i = (lineIndex || 0) - (lineBase || 0);
@@ -263,21 +257,12 @@ function buildTrackLines(tracks) {
   }));
 }
 
-// 辉光层：glowTracks（GLOW_EPS 低频骨架）同款转换，更宽更透明垫在走廊之下——
-// 城市级视野里生活区光晕
-function buildGlowLines(glowTracks) {
-  return (glowTracks || []).map((t) => ({
-    points: (t.points || []).map((p) => ({ latitude: p[0], longitude: p[1] })),
-    color: GLOW_COLOR,
-    width: GLOW_STYLE.width,
-    dottedLine: GLOW_STYLE.dottedLine,
-    arrowLine: false
-  }));
-}
-
-// 折线装配序：辉光（最底，bloom）→ 轨迹走廊（纹理层）→ 航线弧（事件层，计划盖过实际）
-function buildPolylines(journeys, tracks, glowTracks) {
-  return [...buildGlowLines(glowTracks), ...buildTrackLines(tracks), ...buildRoutes(journeys)];
+// 折线装配序：轨迹走廊（纹理层）→ 航线弧（事件层，计划盖过实际）。
+// 辉光层已整层撤（2026-12-13 第 8 轮巡查定案）：GLOW_EPS=3000m 低频骨架在城市级
+// 视野显形为大幅偏移的折角鬼路（自动化窗口低 alpha 漂白染成纯白，probe-glow-toggle
+// 差分实帧滤 width===6 白带全消）——热力叠深语义由走廊 0xc0 自身承担，bloom 退役
+function buildPolylines(journeys, tracks) {
+  return [...buildTrackLines(tracks), ...buildRoutes(journeys)];
 }
 
 // 初始视野：城市包围盒 → include-points（地图自动适配缩放），center 为首帧渲染兜底。
@@ -344,4 +329,4 @@ function fitView(visited, journeys, windowWidth) {
   };
 }
 
-module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, TRANSIT_STYLE, TRANSIT_VISIT_RADIUS_KM, CALLOUT_STYLE, LABEL_STYLE, SIZE_TIERS, sizeForDays, labelText, FIT_PAD, gcArc, cityDistanceKm, transitCities, journeySegmentAtLine, buildMarkers, buildTransitMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };
+module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, MARKER_STYLE, TRANSIT_STYLE, TRANSIT_VISIT_RADIUS_KM, CALLOUT_STYLE, LABEL_STYLE, SIZE_TIERS, sizeForDays, labelText, FIT_PAD, gcArc, cityDistanceKm, transitCities, journeySegmentAtLine, buildMarkers, buildTransitMarkers, buildRoutes, buildTrackLines, buildPolylines, fitView };
