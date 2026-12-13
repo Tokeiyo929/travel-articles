@@ -1896,6 +1896,50 @@ else
   }
 ok("S3 index stat-places dedup count", statBad === "", statBad);
 
+// r89: 小程序首页 countryCount 国家去重统计行为级对账 + wxml 统计行词汇对称补齐
+// （r9xx stayDays wiring 当年只收 stayDays 一项的分工补全，r83 先例）。首页头部
+// 「N 个国家」由 visited country 结构化字段 Set 去重推导：filter(Boolean) 删后
+// 空 country 项计入虚高、(c)=>c.country 属性丢（写 c）后对象引用进 Set 全不归并
+// 虚高、判空口径收窄（x!==undefined 不剔空串）后空串计入——数字挂首页头部统计
+// 行，编译期无感（1007 行 stayDays wiring 只咬 stayDays 字面正则、1387 行 r77
+// 只锁 config 数据词汇单方向非本页运行时、1013 行 wxml 只咬 stayDays 段——
+// countryCount 推导与 cityCount/countryCount wxml 词汇唯本双断言咬）。行为级：
+// 提取 countryCount 赋值行（setData 字面量内 countryCount: new Set 1 次唯一锚，
+// map 参数 [^)]* 放宽容忍等价改写——负控不假红的关键），eval 改装为函数实跑，
+// 三用例对账：同国归并+空串不计、多篇同国归并、空列表归零（失效态三形态单行
+// 实测产出 3/4/3 vs 基线 2/1/0 后落用例）。
+let mpCcBad = "";
+const mpCcSeg = js.match(/countryCount:\s*new Set\(visited\.map\([^)]*\)[\s\S]*?\.size/);
+if (!mpCcSeg) mpCcBad = "countryCount 统计语句未匹配";
+else
+  try {
+    const mpDedup = eval(
+      "((visited) => " +
+        mpCcSeg[0].replace(/^countryCount:\s*/, "") +
+      ")"
+    );
+    const ccCases = [
+      [[{ country: "中国" }, { country: "越南" }, { country: "中国" }, { country: "" }], 2],
+      [[{ country: "日本" }, { country: "日本" }], 1],
+      [[], 0],
+    ];
+    for (let i = 0; i < ccCases.length; i++) {
+      const got = mpDedup(ccCases[i][0]);
+      if (got !== ccCases[i][1]) {
+        mpCcBad = `countryCount 统计行为漂移 用例${i + 1}: got=${got} 期望=${ccCases[i][1]}`;
+        break;
+      }
+    }
+  } catch (e) {
+    mpCcBad = `countryCount 统计 eval 异常: ${e.message}`;
+  }
+ok("S3 mp countryCount dedup count", mpCcBad === "", mpCcBad);
+ok(
+  "S3 mp wxml stats city/country words",
+  wxml.includes("{{cityCount}}") && wxml.includes("{{countryCount}}") &&
+    wxml.includes("座城市") && wxml.includes("个国家")
+);
+
 // ---- S3/S4 css url targets (r56) ----
 // CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
 // 磁盘实存，css 文件内部 url() 无人咬——vendor/fontawesome/all.min.css 引
