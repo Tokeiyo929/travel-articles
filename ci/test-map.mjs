@@ -1303,6 +1303,23 @@ ok("S3 md front-matter key inventory", fmtKeysBad.length === 0, fmtKeysBad.join(
   }
   ok("S3 config articles cover sync", coverBad.length === 0, coverBad.join(","));
 }
+// r66: trips-config ↔ articles.js 标量三键值面同源对账（r65 cover 同段再深一层）。
+// 站页卡片 title/date/location 由 config 驱动、小程序卡片由 articles.js trips[] 同名
+// 键驱动——r51/r52 只咬键存在与磁盘实存、r63 只咬 config↔md、r65 只咬 cover 单键
+// ——同篇手帖标题/日期只改一侧后两表面静默分裂（卡片文字与正文页互斥），编译期
+// 无感。三键裸值 byte 全等（无 URL 形态差异），空值咬
+{
+  const scalarBad = [];
+  for (const t of cfgTrips) {
+    const art = DB.trips.find((a) => String(a.id) === String(t.id));
+    for (const k of ["title", "date", "location"]) {
+      const a = (art && art[k]) || "";
+      const c = t[k] || "";
+      if (!a || !c || a !== c) scalarBad.push(`trip${t.id} ${k} cfg≠js`);
+    }
+  }
+  ok("S3 config articles scalar sync", scalarBad.length === 0, scalarBad.join(","));
+}
 // robots.txt：全放行 + 声明 sitemap 绝对地址（相对声明对跨域爬虫无效）
 const robotsTxt = fs.existsSync(path.join(ROOT, "robots.txt"))
   ? fs.readFileSync(path.join(ROOT, "robots.txt"), "utf8") : "";
