@@ -55,12 +55,18 @@ ok(
   MD.MODE_COLOR && MD.MODE_COLOR.flight === "#a4452c" && MD.MODE_COLOR.train === "#5b6470"
 );
 // polyline 无独立 alpha 属性：半透明写进 color 的 8 位十六进制（#RRGGBBAA），
-// 0x59 = 89/255 ≈ 0.35 低透明——走廊纹理，重复路段经 alpha 叠加自然变深
-// （Strava 热力原理）；前版 0x50/宽 1 虚线在概览下是尘埃毛毯
+// 0xc0 = 192/255 ≈ 0.75——走廊纹理，重复路段经 alpha 叠加自然变深（Strava 热力
+// 原理）；前版 0x50/宽 1 虚线在概览下是尘埃毛毯。0.35/0.55 版在第 7 轮城市级真
+// 渲染巡查被证伪且查明真机制：自动化窗口对低 alpha 折线「漂白」——0x59/0x8c 两档
+// 渲染逐像素相同（走廊笔画洗成近白，与底图路网不可区分，即走廊像素签名 432px vs
+// 航线弦 3432px 倒挂 8:1 的真机制，不是对比度不足而是色相消失）；0xc0/0xff 探针
+// 分别渲染出清晰暖棕纹理/近实色（alpha 通道活着、中间档被粗量化）。定 0.75：
+// 漂白假设下正是探针帧的可读纹理，正确混合假设下 (176,164,145) 暖棕仍明确
+// subordinate 于不透明航线——两种真机假设下都成立
 ok(
   "S0 TRACK_COLOR contract (8-digit alpha corridor)",
   typeof MD.TRACK_COLOR === "string" && /^#[0-9a-f]{8}$/i.test(MD.TRACK_COLOR) &&
-    Math.abs(parseInt(MD.TRACK_COLOR.slice(7), 16) / 255 - 0.35) < 0.02
+    Math.abs(parseInt(MD.TRACK_COLOR.slice(7), 16) / 255 - 0.75) < 0.02
 );
 // 走廊纹理层：宽 2 实线低透明（虚线在宽 2 下是粗点尘埃，实线才是平滑走廊）
 ok(

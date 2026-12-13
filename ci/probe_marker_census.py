@@ -23,6 +23,7 @@ import sys
 from PIL import Image
 
 FRAME = sys.argv[1] if len(sys.argv) > 1 else "ci/out/index-first-frame.png"
+REGION = sys.argv[2] if len(sys.argv) > 2 else "ci/out/region.json"
 OUT = "ci/out"
 BR = (164, 69, 44)  # 赭红 #a4452c：芯与航线同色，靠紧致度区分（线洪泛拉长、点紧致）
 WIN = 2             # 5x5 芯窗半径
@@ -40,7 +41,7 @@ def is_brown(c):
 
 
 def main():
-    with open(os.path.join(OUT, "region.json"), encoding="utf-8") as f:
+    with open(REGION, encoding="utf-8") as f:
         region = json.load(f)
     with open(os.path.join(OUT, "markers.json"), encoding="utf-8") as f:
         markers = json.load(f)
