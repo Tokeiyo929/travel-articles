@@ -1799,6 +1799,29 @@ for (const [v, f] of ekCollect(ekMapSrc, ["t"]))
   if (!ekTrackKeys.has(f)) ekBad.push(`${v}.${f} 无 tracks 数据键`);
 ok("S4 db element key consumption inventory", ekBad.length === 0, ekBad.join(", "));
 
+// r61: articles.js blocks 媒体 URL 值面实存——articles[id].blocks 的 src/poster
+// 绝对 URL（微信端 trip 页预览、图集 gallery、视频 poster 直挂 image/video 组件，
+// trip.js:16 imgs / trip.js:78 gallery / wxml src+data-src+poster 全消费）。
+// r48 parity 只对账 md↔js basename 集合、r48 md disk 只咬 md 侧相对路径、
+// r51 只咬 trips/articles cover——blocks 内 194 处 URL 改名/漏入库后小程序侧
+// 预览/图集/poster 整链破图，编译期无感。BASE 前缀必配也红（写成别的域/相对
+// 路径即逃逸对账面）。仅咬媒体块实际挂载的字符串：h1/p/li 块无 src/poster 键
+// 是常态不咬；键在位但空串（wxml 挂空 src 同破图）或非 http 形态才红
+const mpMediaBad = [];
+const MP_BASE = "https://tokeiyo929.github.io/travel-articles/";
+const mpMediaPush = (tag, u) => {
+  if (u === undefined) return;
+  if (typeof u !== "string" || !u) { mpMediaBad.push(`${tag} 空值`); return; }
+  if (!u.startsWith(MP_BASE)) { mpMediaBad.push(`${tag} 非 BASE 前缀 ${u.slice(0, 60)}`); return; }
+  if (!fs.existsSync(path.join(ROOT, u.slice(MP_BASE.length)))) mpMediaBad.push(`${tag} ${u.slice(MP_BASE.length)} missing`);
+};
+for (const id of Object.keys(DB.articles || {}))
+  (DB.articles[id].blocks || []).forEach((b, i) => {
+    mpMediaPush(`article${id}.blocks[${i}].src`, b.src);
+    mpMediaPush(`article${id}.blocks[${i}].poster`, b.poster);
+  });
+ok("S4 db block media urls exist on disk", mpMediaBad.length === 0, mpMediaBad.join(", "));
+
 // ---- S5 站页 DOM id 契约（r49）：wxml 根字段洞（r43）的站页同构静默面 ----
 // trip.js/index.js getElementById 引用 id 在对应 HTML 不存在 → null 解引用运行时
 // 炸，站页无编译器咬（删 HTML 元素忘改 JS / 改 JS 变量名忘改 HTML 双向同族）。
