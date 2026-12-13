@@ -875,6 +875,15 @@ ok(
 // 属性，自算比例尺依赖 getRegion/regionchange 已退役链路。守卫拒独立 scale
 // 赋值（show-scale 等含 scale 子串的属性不受累），防未来轮次重查再踩
 ok("S3 wxml no standalone scale trap", !/(^|[\s])scale\s*=\s*"\{\{/.test(wxml));
+// 地图控件属性陷阱守卫（r17 定案，与 scale trap 同款模式）：四个已定案不做的
+// 控件属性拒赋值形态（attr=），注释提名词不踩——show-location 需定位授权且蓝点
+// 混入到访点 marker 语义；enable-3d 是导航楼块语义非足迹叙事；enable-satellite
+// 卫星底图砸走廊 alpha 叠加热力（纹理底换了语义就换）；enable-traffic 是通勤
+// 实时路况，旅行手帖是静态叙事。enable-poi 不在列（原生默认底图信息，未动）
+ok(
+  "S3 wxml no disabled-map-controls trap",
+  !/\b(show-location|enable-3d|enable-satellite|enable-traffic)\s*=/i.test(wxml)
+);
 ok("S3 wxml no regionchange", !wxml.includes("regionchange"));
 ok("S3 wxml no canvas/catch", !wxml.includes("<canvas") && !/catch:touch/.test(wxml));
 ok("S3 wxml no home-btn", !wxml.includes("home-btn"));
