@@ -19,7 +19,10 @@ Page({
   onLoad() {
     const visited = DB.visited || [];
     this._visited = visited;
-    const fit = fitView(visited);
+    // 首帧包络含 journeys 全量几何（fitBounds 完整 geometry 语义——伊斯坦布尔/
+    // 莫斯科/迪拜段与 61°N 弧顶、雅加达弧都在 visited 城市包络之外，只并城市点
+    // 则航段被屏边裁断）
+    const fit = fitView(visited, DB.journeys || []);
     // 窗口信息一次取齐（getSystemInfoSync 已废弃，官方迁移指南推荐 getWindowInfo）；
     // 极老基础库保底走 getSystemInfoSync
     let win;

@@ -593,6 +593,29 @@ ok(
       FITP.includePoints.every((p) => p.latitude >= -85 && p.latitude <= 85 && p.longitude >= -180 && p.longitude <= 180)
   );
 }
+// fitBounds 完整 geometry 语义：flight 弧线中途极值计入包络——大圆弧向高纬鼓出
+// （夹具 35,100→20,-30 弧顶 lat 51.8357 高出城市上缘 35 达 17°），只并城市点则
+// 弧顶被视口上缘裁断；外扩角随包络上移（55.656 vs 纯城市 36.8），纬向极值精确
+// 对拍弧顶推导值。train 直连端点即城市，包络退回纯城市几何（center 27.5 不动）；
+// 单参调用（ journeys 缺省）向后兼容，上面的 FIT 断言已钉住
+{
+  const FITC = [
+    { name: "A", country: "CA", trip: 1, lat: 35, lng: 100 },
+    { name: "B", country: "JP", trip: null, lat: 20, lng: -30 }
+  ];
+  const FITA = MD.fitView ? MD.fitView(FITC, [{ from: { lat: 35, lng: 100 }, to: { lat: 20, lng: -30 }, mode: "flight" }]) : null;
+  ok(
+    "S2 fitView envelope covers flight arc apex",
+    FITA && FITA.includePoints.length === 6 &&
+      FITA.includePoints.some((p) => Math.abs(p.latitude - 55.65596222197382) < 1e-6 && p.longitude === -45.6) &&
+      FITA.includePoints.some((p) => Math.abs(p.latitude - 16.179718333359947) < 1e-6 && p.longitude === -45.6)
+  );
+  const FITT = MD.fitView ? MD.fitView(FITC, [{ from: { lat: 35, lng: 100 }, to: { lat: 20, lng: -30 }, mode: "train" }]) : null;
+  ok(
+    "S2 fitView train segment keeps city envelope",
+    FITT && Math.abs(FITT.center.latitude - 27.5) < 1e-9 && FITT.includePoints.length === 6
+  );
+}
 
 // ---- S3 page wiring ----
 const js = fs.readFileSync(path.join(IDX, "index.js"), "utf8");
@@ -604,6 +627,9 @@ ok(
   js.includes("buildMarkers(visited)") && js.includes("buildPolylines(") &&
     js.includes("DB.tracks") && js.includes("includePoints")
 );
+// 首帧包络双参接线：fitView 必须吃到 journeys（弧线中途极值计入包络，fitBounds
+// 完整 geometry 语义）——退回单参则 FV5802 弧顶 61°N 被视口上缘裁断，门禁红
+ok("S3 js fitView two-arg wiring", /fitView\(visited,\s*DB\.journeys/.test(js));
 ok(
   "S3 js markertap -> trip navigate",
   js.includes("onMarkerTap") && js.includes("markerId") && js.includes("/pages/trip/trip?id=")

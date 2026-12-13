@@ -219,16 +219,32 @@ function buildPolylines(journeys, tracks, glowTracks) {
 }
 
 // 初始视野：城市包围盒 → include-points（地图自动适配缩放），center 为首帧渲染兜底。
-// 包围盒四向外扩 12% 留白（Google Maps newLatLngBounds(bounds, padding) 同款语义——
-// map 组件的 include-points 没有 padding 参数，贴边城市的光晕点/callout 标签会被
-// 屏幕边裁掉），外扩后的 4 个角点并入点集撑出视口；纬度 ±85/经度 ±180 clamp 防越界
+// 包络必须覆盖完整 geometry（Google Maps fitBounds 语义——bounds 由调用方对全部
+// 几何负责）：journeys 端点与 flight 弧线中途点都可能落在 visited 城市包络之外
+// （伊斯坦布尔 28.98°E、莫斯科 55.8°N、雅加达 -6.2°S 是航段端点；莫斯科→海参崴
+// FV5802 弧顶 61°N——旧首帧包络只框 7 个到访城市，莫斯科段从左缘进场、弧顶被上缘
+// 裁断、雅加达弧被下缘裁断），故 journeys 弧线采样点一并计入极值（train 两点直连
+// 端点即城市，统一处理无新极值）。包围盒四向外扩 12% 留白（Google Maps
+// newLatLngBounds(bounds, padding) 同款语义——map 组件的 include-points 没有
+// padding 参数，贴边城市的光晕点/callout 标签会被屏幕边裁掉），外扩后的 4 个角点
+// 并入点集撑出视口；纬度 ±85/经度 ±180 clamp 防越界。
+// journeys 缺省退纯城市包络（向后兼容单参调用）
 const FIT_PAD = 0.12;
-function fitView(visited) {
+function fitView(visited, journeys) {
   const pts = (visited || []).map((c) => ({ latitude: c.lat, longitude: c.lng }));
-  const minLat = Math.min(...pts.map((p) => p.latitude));
-  const maxLat = Math.max(...pts.map((p) => p.latitude));
-  const minLng = Math.min(...pts.map((p) => p.longitude));
-  const maxLng = Math.max(...pts.map((p) => p.longitude));
+  const arcPts = (journeys || []).flatMap((j) =>
+    j.mode === "train"
+      ? [
+          { latitude: j.from.lat, longitude: j.from.lng },
+          { latitude: j.to.lat, longitude: j.to.lng }
+        ]
+      : gcArc(j.from.lat, j.from.lng, j.to.lat, j.to.lng)
+  );
+  const all = [...pts, ...arcPts];
+  const minLat = Math.min(...all.map((p) => p.latitude));
+  const maxLat = Math.max(...all.map((p) => p.latitude));
+  const minLng = Math.min(...all.map((p) => p.longitude));
+  const maxLng = Math.max(...all.map((p) => p.longitude));
   const padLat = (maxLat - minLat) * FIT_PAD, padLng = (maxLng - minLng) * FIT_PAD;
   const corners = [
     [minLat - padLat, minLng - padLng],
@@ -240,7 +256,7 @@ function fitView(visited) {
     longitude: Math.max(-180, Math.min(180, ln))
   }));
   return {
-    includePoints: [...pts, ...corners],
+    includePoints: [...pts, ...corners], // 视口点集仍是城市点+外扩角（弧线极值已进包围盒）
     center: {
       latitude: (minLat + maxLat) / 2,
       longitude: (minLng + maxLng) / 2
