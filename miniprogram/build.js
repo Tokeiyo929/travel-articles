@@ -130,6 +130,67 @@ function buildJourneys() {
   return { journeys, modeLabel: MODE_LABEL };
 }
 
+// ---------- 足迹轨迹（trackpoints 全天 GPS 记录，抽稀上地图） ----------
+
+// materials/<slug>/trackpoints_*.json → 地图轨迹；slug 与城市中文名对应，
+// trip 按城市名对上 visited（新山无 trackpoints，自然缺席）
+const TRACK_CITY = {
+  hanoi: "河内",
+  osaka: "大阪",
+  phnompenh: "金边",
+  singapore: "新加坡",
+  tokyo: "东京",
+  vladivostok: "符拉迪沃斯托克"
+};
+
+// Douglas-Peucker 抽稀：度平面近似，epsilon 0.0005°≈55m，去直线冗余保拐角，
+// 城市步行轨迹在街道级缩放仍贴合街巷走向
+function simplifyTrack(points, eps) {
+  if (points.length <= 2) return points.slice();
+  const keep = new Array(points.length).fill(false);
+  keep[0] = keep[points.length - 1] = true;
+  const stack = [[0, points.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    const ax = points[a].lng, ay = points[a].lat;
+    const dx = points[b].lng - ax, dy = points[b].lat - ay;
+    const len2 = dx * dx + dy * dy;
+    let maxD2 = 0, idx = -1;
+    for (let i = a + 1; i < b; i++) {
+      const px = points[i].lng - ax, py = points[i].lat - ay;
+      const t = len2 > 0 ? Math.max(0, Math.min(1, (px * dx + py * dy) / len2)) : 0;
+      const ex = px - t * dx, ey = py - t * dy;
+      const d2 = ex * ex + ey * ey;
+      if (d2 > maxD2) { maxD2 = d2; idx = i; }
+    }
+    if (idx >= 0 && maxD2 > eps * eps) {
+      keep[idx] = true;
+      stack.push([a, idx], [idx, b]);
+    }
+  }
+  return points.filter((_, i) => keep[i]);
+}
+
+function buildTracks(visited) {
+  const tripOf = new Map(visited.map((c) => [c.name, c.trip || null]));
+  const dir = path.join(ROOT, "materials");
+  const tracks = [];
+  for (const slug of Object.keys(TRACK_CITY)) {
+    const sub = path.join(dir, slug);
+    if (!fs.existsSync(sub)) continue;
+    const files = fs.readdirSync(sub).filter((n) => /^trackpoints_.*\.json$/.test(n)).sort();
+    for (const f of files) {
+      const d = JSON.parse(fs.readFileSync(path.join(sub, f), "utf8"));
+      const raw = (d.raw || []).filter((p) => typeof p.lat === "number" && typeof p.lng === "number");
+      if (raw.length < 2) continue;
+      const pts = simplifyTrack(raw, 0.0005).map((p) => ({ lat: +p.lat.toFixed(5), lng: +p.lng.toFixed(5) }));
+      tracks.push({ city: TRACK_CITY[slug], date: d.date || "", trip: tripOf.get(TRACK_CITY[slug]) ?? null, points: pts });
+    }
+  }
+  console.log(`[OK] tracks: ${tracks.length} 段 / ${tracks.reduce((s, t) => s + t.points.length, 0)} 点（DP 55m 抽稀）`);
+  return tracks;
+}
+
 function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const config = JSON.parse(fs.readFileSync(path.join(ROOT, "trips-config.json"), "utf8"));
@@ -145,11 +206,13 @@ function main() {
   const articles = {};
   for (const t of trips) articles[t.id] = buildTrip(t.id);
   // 单文件静态 require，页面端不碰动态路径
+  const visited = buildVisited();
   writeData("articles.js", {
     trips,
     articles,
-    visited: buildVisited(),
-    ...buildJourneys()
+    visited,
+    ...buildJourneys(),
+    tracks: buildTracks(visited)
   });
 }
 

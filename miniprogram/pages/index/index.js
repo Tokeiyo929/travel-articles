@@ -1,7 +1,7 @@
 const DB = require("../../data/articles.js");
 // 原生 map 组件（腾讯地图内核）：真实街道/地形瓦片、拖动缩放、世界环绕全由组件自理。
 // 页面只装配数据（map-data.js 纯函数）与处理标记点按——canvas/手势/瓦片引擎已退役
-const { buildMarkers, buildRoutes, fitView } = require("./map-data.js");
+const { buildMarkers, buildPolylines, fitView } = require("./map-data.js");
 
 Page({
   data: {
@@ -32,7 +32,8 @@ Page({
       // 顶部标题避让状态栏（env(safe-area-inset-top) 部分环境为 0）
       brandPadTop: (win.statusBarHeight || 20) + 6,
       markers: buildMarkers(visited),
-      routes: buildRoutes(DB.journeys || []),
+      // 轨迹（trackpoints 实际足迹，虚线垫底）+ 航线（大圆弧，上层）
+      routes: buildPolylines(DB.journeys || [], DB.tracks || []),
       includePoints: fit.includePoints,
       centerLat: fit.center.latitude,
       centerLng: fit.center.longitude

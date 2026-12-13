@@ -1,8 +1,8 @@
 // Map page gate (native <map> component build). Pure Node, zero deps.
 // S0 module load: map-data.js requires cleanly in Node (no top-level wx)
 // S1 data contract: articles.js visited = real lat/lng; journeys from/to lat/lng;
-//    old plane-projection x/y/side and data/map-geo.js retired
-// S2 map-data pure functions: markers / routes / fitView (fixture + production)
+//    tracks = DP-simplified GPS trackpoints; old x/y/side and data/map-geo.js retired
+// S2 map-data pure functions: markers / gcArc routes / track lines / polylines / fitView
 // S3 page wiring static assertions (wxml map attrs / js glue / wxss fullscreen)
 // S4 dead-code retirement: canvas engine modules gone, zero residual references
 "use strict";
@@ -40,11 +40,15 @@ const isNum = (v) => typeof v === "number" && isFinite(v);
 // ---- S0 module load ----
 ok("S0 map-data exports buildMarkers", typeof MD.buildMarkers === "function");
 ok("S0 map-data exports buildRoutes", typeof MD.buildRoutes === "function");
+ok("S0 map-data exports gcArc", typeof MD.gcArc === "function");
+ok("S0 map-data exports buildTrackLines", typeof MD.buildTrackLines === "function");
+ok("S0 map-data exports buildPolylines", typeof MD.buildPolylines === "function");
 ok("S0 map-data exports fitView", typeof MD.fitView === "function");
 ok(
   "S0 MODE_COLOR contract",
   MD.MODE_COLOR && MD.MODE_COLOR.flight === "#a4452c" && MD.MODE_COLOR.train === "#5b6470"
 );
+ok("S0 TRACK_COLOR contract", typeof MD.TRACK_COLOR === "string" && /^#[0-9a-f]{6}$/i.test(MD.TRACK_COLOR));
 
 // ---- S1 data contract ----
 const DB = require(path.join(MP, "data", "articles.js"));
@@ -72,6 +76,23 @@ for (const j of journeys) {
 }
 ok("S1 journeys from/to lat/lng + mode", jOK);
 ok("S1 modeLabel keys", !!DB.modeLabel && !!DB.modeLabel.flight && !!DB.modeLabel.train);
+
+// tracks: trackpoints 全天 GPS 记录，build.js 已 DP 抽稀
+const tracks = DB.tracks || [];
+ok("S1 tracks >= 19 days", tracks.length >= 19, String(tracks.length));
+let tOK = true;
+let tTotal = 0;
+for (const t of tracks) {
+  if (!t.city || typeof t.date !== "string") tOK = false;
+  if (!Array.isArray(t.points) || t.points.length < 2) tOK = false;
+  for (const p of t.points || []) {
+    if (!isNum(p.lat) || !isNum(p.lng)) tOK = false;
+    if (p.lat < -90 || p.lat > 90 || p.lng < -180 || p.lng > 180) tOK = false;
+  }
+  tTotal += (t.points || []).length;
+}
+ok("S1 tracks city/date/points", tracks.length > 0 && tOK);
+ok("S1 tracks point budget <= 6000", tTotal <= 6000 && tTotal > 0, String(tTotal));
 
 // production wiring through map-data
 const prodMarkers = MD.buildMarkers ? MD.buildMarkers(visited) : [];
@@ -101,9 +122,52 @@ const FJ = [
   { mode: "ferry", from: { lat: 0, lng: 0 }, to: { lat: 1, lng: 1 } }
 ];
 const FR = MD.buildRoutes ? MD.buildRoutes(FJ) : [];
-ok("S2 route points order", FR[0] && FR[0].points[0].latitude === 35 && FR[0].points[1].longitude === -30);
+ok(
+  "S2 route arc endpoints exact",
+  FR[0] && Math.abs(FR[0].points[0].latitude - 35) < 1e-9 && Math.abs(FR[0].points[0].longitude - 100) < 1e-9 &&
+    Math.abs(FR[0].points[FR[0].points.length - 1].latitude - 20) < 1e-9 &&
+    Math.abs(FR[0].points[FR[0].points.length - 1].longitude + 30) < 1e-9
+);
+ok("S2 route arc 49 samples", FR.length === 3 && FR.every((r) => r.points.length === 49));
+// 北半球西向航班大圆弧向高纬（北）鼓出，高于起讫直线中点（航旅纵横同款弧形）
+const ARC = MD.gcArc ? MD.gcArc(34.6937, 135.5023, 43.1155, 131.8855) : [];
+const arcMid = ARC[Math.floor(ARC.length / 2)];
+ok(
+  "S2 gcArc bulges poleward",
+  arcMid && arcMid.latitude > (34.6937 + 43.1155) / 2,
+  arcMid ? String(arcMid.latitude) : "no arc"
+);
+ok(
+  "S2 gcArc degenerate = 2 pts",
+  MD.gcArc && MD.gcArc(1, 2, 1, 2).length === 2 && MD.gcArc(1, 2, 1, 2)[0].latitude === 1
+);
 ok("S2 route colors by mode", FR[0] && FR[0].color === "#a4452c" && FR[1] && FR[1].color === "#5b6470" && FR[2] && FR[2].color === "#a4452c");
 ok("S2 route width/arrow", FR.length === 3 && FR.every((r) => r.width === 2 && r.arrowLine === true));
+// 轨迹线：虚线暖灰、坐标透传、不上箭头
+const FT = [
+  { city: "A", date: "2024-01-01", trip: 1, points: [{ lat: 1, lng: 2 }, { lat: 3, lng: 4 }] }
+];
+const FTs = MD.buildTrackLines ? MD.buildTrackLines(FT) : [];
+ok(
+  "S2 trackLine style",
+  FTs.length === 1 && FTs[0].dottedLine === true && FTs[0].arrowLine === false && FTs[0].width === 2 &&
+    FTs[0].color === MD.TRACK_COLOR
+);
+ok(
+  "S2 trackLine coords passthrough",
+  FTs[0] && FTs[0].points[0].latitude === 1 && FTs[0].points[0].longitude === 2 && FTs[0].points[1].latitude === 3
+);
+// 装配序：轨迹垫底在前，航线弧在上
+const FP = MD.buildPolylines ? MD.buildPolylines(FJ, FT) : [];
+ok(
+  "S2 polylines order tracks-under-routes",
+  FP.length === 4 && FP[0].dottedLine === true && FP[0].arrowLine === false && FP[3].arrowLine === true
+);
+// 生产数据装配量数
+const prodTracks = MD.buildTrackLines ? MD.buildTrackLines(tracks) : [];
+ok("S1 trackLines length == tracks", prodTracks.length === tracks.length);
+const prodPolylines = MD.buildPolylines ? MD.buildPolylines(journeys, tracks) : [];
+ok("S1 polylines == tracks + journeys", prodPolylines.length === tracks.length + journeys.length);
 const FIT = MD.fitView ? MD.fitView(FIX) : null;
 ok(
   "S2 fitView center midpoint",
@@ -117,8 +181,8 @@ const wxml = fs.readFileSync(path.join(IDX, "index.wxml"), "utf8");
 const wxss = fs.readFileSync(path.join(IDX, "index.wxss"), "utf8");
 ok("S3 js requires map-data", js.includes('require("./map-data.js")'));
 ok(
-  "S3 js assembles markers/routes/includePoints",
-  js.includes("buildMarkers(visited)") && js.includes("buildRoutes(") && js.includes("includePoints")
+  "S3 js assembles markers/polylines/includePoints",
+  js.includes("buildMarkers(visited)") && js.includes("buildPolylines(") && js.includes("DB.tracks") && js.includes("includePoints")
 );
 ok(
   "S3 js markertap -> trip navigate",
