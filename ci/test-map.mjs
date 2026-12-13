@@ -1699,6 +1699,30 @@ else
   }
 ok("S3 index escapeHtml escapes five chars", escBad === "", escBad);
 
+// r83: 站页 charset 全页守卫 + trip.js innerHTML sanitize 守卫（r82 分工补全）。
+// A 面：九页 html（readdirSync 全 .html，r78/r79 清单化惯例）缺 <meta charset>
+// 后浏览器按默认编码解析，中文标题/正文全页乱码编译期无感（sitemap.xml 的
+// encoding="UTF-8" r32 已咬，html 侧无人咬）。B 面：trip.js 正文唯一大插值
+// 入口 contentContainer.innerHTML 必须经 DOMPurify.sanitize(（带开括号防
+// DOMPurify.sanitized 子串误吃）——r82 只咬 index.js escapeHtml 转义行为，
+// 站页正文守卫此前仅注释在档；纯字面量赋值（加载占位 img）豁免，index.js
+// 列表卡走 escapeHtml 契约不在此面
+const siteHtmlFiles = fs.readdirSync(ROOT).filter((f) => f.endsWith(".html"));
+const missingCharset = siteHtmlFiles.filter(
+  (f) => !/<meta\s+charset/i.test(fs.readFileSync(path.join(ROOT, f), "utf8")),
+);
+ok("S3 site html pages declare meta charset", missingCharset.length === 0, missingCharset.join(", ") + " missing <meta charset>");
+
+const tripSrc = fs.readFileSync(path.join(ROOT, "trip.js"), "utf8");
+const unsanitizedAssign = [...tripSrc.matchAll(/(\S[\w.]*)\s*\.innerHTML\s*=\s*(.+)/g)].filter(
+  ([, , rhs]) => !/^\s*['"`]/.test(rhs) && !rhs.includes("DOMPurify.sanitize("),
+);
+ok(
+  "S3 trip innerHTML assignments sanitized",
+  unsanitizedAssign.length === 0,
+  unsanitizedAssign.map(([, target, rhs]) => `${target}.innerHTML = ${rhs.slice(0, 48)}`).join(" | ") || "empty",
+);
+
 // ---- S3/S4 css url targets (r56) ----
 // CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
 // 磁盘实存，css 文件内部 url() 无人咬——vendor/fontawesome/all.min.css 引
