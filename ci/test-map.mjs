@@ -1428,6 +1428,50 @@ for (const p of appJson.pages)
     if (!fs.existsSync(path.join(MP, p + "." + ext))) ghostPages.push(`${p}.${ext}`);
 ok("S4 app.json page files inventory", ghostPages.length === 0, ghostPages.join(","));
 
+// sections 块契约对账（r47）：article.blocks（build.js 产物）与 trip.wxml 渲染分支
+// 双向对账——wxml 结构层第六个洞：新增数据类型没写渲染分支时内容静默不可见；
+// wxml 读取 item.X 而 block 无 X 时插值渲染 undefined 字样（r43 根字段对账是
+// 页面级 data，这是块级子字段的同族面）。(1) type branch coverage：data 侧
+// distinct t ∪ trip.js 派生 t 字面量（t: "gallery"）⊆ trip.wxml 的 item.t === 'T'
+// 分支字面量集合——派生型 data 里没有，分支删了 data 侧照样绿，所以并上派生侧
+// 一起咬。(2) per-type required fields：各直渲分支内 {{item.X}} 插值读取的子字段
+// 必须为该类型全实例字段（键交集）。wx:if/wx:elif 属性内的读取是条件渲染（缺失
+// 静默跳过子树，如 li 的 lead）记可选；正文插值缺失渲染 undefined 是事故。
+// gallery 分支整体豁免（派生形态不落 data，im.* 与 img 分支同源字段）；未知 t
+// 由 (1) 咬，(2) 只对分支集合内的类型生效。字面量级：块字段经计算键注入会假红，
+// build.js 产物全为字面量键。首页 index.wxml 无块渲染，本对账单页 trip。
+const tripWxmlText = fs.readFileSync(path.join(MP, "pages", "trip", "trip.wxml"), "utf8");
+const branchTs = [...tripWxmlText.matchAll(/item\.t === '([A-Za-z0-9_-]+)'/g)].map((m) => m[1]);
+const branchPos = [...tripWxmlText.matchAll(/item\.t === '[A-Za-z0-9_-]+'/g)].map((m) => m.index);
+const branchSet = new Set(branchTs);
+const blockFields = new Map(); // t -> Set(全实例键交集)
+for (const a of Object.values(DB.articles))
+  for (const b of a.blocks) {
+    const s = blockFields.get(b.t) || new Set(Object.keys(b));
+    for (const k of [...s]) if (!(k in b)) s.delete(k);
+    blockFields.set(b.t, s);
+  }
+const deriveTs = new Set();
+for (const m of tripJs.matchAll(/t:\s*"([A-Za-z0-9_-]+)"/g)) deriveTs.add(m[1]);
+const missBranch = [...new Set([...deriveTs, ...blockFields.keys()].filter((t) => !branchSet.has(t)))];
+ok("S4 section type branch inventory", missBranch.length === 0, missBranch.join(","));
+const reqBad = [];
+// blockIdx 是 loadTrip 派生注入（Object.assign({}, b, {blockIdx: i})），data
+// 原始块本就没有——派生注入字段豁免对照（首版漏豁免 data-idx 插值假红入档）
+const DERIVED_FIELDS = new Set(["blockIdx"]);
+for (let i = 0; i < branchTs.length; i++) {
+  if (branchTs[i] === "gallery") continue;
+  const seg = tripWxmlText
+    .slice(branchPos[i], i + 1 < branchPos.length ? branchPos[i + 1] : undefined)
+    .replace(/wx:(?:if|elif)="[^"]*"/g, "");
+  for (const m of seg.matchAll(/item\.([A-Za-z_][A-Za-z0-9_]*)/g)) {
+    const f = m[1];
+    if (DERIVED_FIELDS.has(f)) continue;
+    if (!blockFields.get(branchTs[i]).has(f)) reqBad.push(`${branchTs[i]} missing ${f}`);
+  }
+}
+ok("S4 section required field inventory", reqBad.length === 0, reqBad.join(","));
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
