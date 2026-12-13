@@ -40,7 +40,8 @@
       "country": "新加坡",
       "lat": 1.3521,
       "lng": 103.8198,
-      "trip": 6
+      "trip": 6,
+      "label": "below"
     },
     {
       "name": "新山",

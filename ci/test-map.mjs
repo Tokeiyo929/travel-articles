@@ -100,6 +100,20 @@ ok(
     MD.CALLOUT_STYLE.fontSize === 10 &&
     MD.CALLOUT_STYLE.display === "ALWAYS"
 );
+// 标签错位（重叠城市对）：label 样式字段与 CALLOUT_STYLE 同源（视觉一致），
+// anchorX -18 = 3 字×10px + 2×3 padding 半宽水平居中、anchorY 14 = marker 半高
+// 12 + 2px 间隙——点下方错位常量错了标签会压点/偏出
+ok(
+  "S0 LABEL_STYLE contract (below offset)",
+  MD.LABEL_STYLE && MD.LABEL_STYLE.anchorX === -18 && MD.LABEL_STYLE.anchorY === 14 &&
+    MD.LABEL_STYLE.bgColor === MD.CALLOUT_STYLE.bgColor &&
+    MD.LABEL_STYLE.borderWidth === MD.CALLOUT_STYLE.borderWidth &&
+    MD.LABEL_STYLE.borderRadius === MD.CALLOUT_STYLE.borderRadius &&
+    MD.LABEL_STYLE.padding === MD.CALLOUT_STYLE.padding &&
+    MD.LABEL_STYLE.fontSize === MD.CALLOUT_STYLE.fontSize &&
+    MD.LABEL_STYLE.textAlign === MD.CALLOUT_STYLE.textAlign &&
+    MD.LABEL_STYLE.color === MD.CALLOUT_STYLE.color
+);
 // 标记资产真实入库：PNG 魔数 + IHDR 96x96 RGBA（资产缺失时 marker 渲染成空白块；
 // 尺寸对 gen_marker.py 契约——96 = 显示 24px 的 4 倍，防手工替换错图幅）
 {
@@ -299,11 +313,26 @@ ok(
   "S1 marker ids aligned with visited",
   prodMarkers.length > 0 && prodMarkers.every((m, i) => m.id === i && m.latitude === visited[i].lat)
 );
+// 标签分派互斥（callout/label 同 marker 互斥）：每个 marker 恰有其一，样式字段
+// 各自正确；重叠城市对专断言（生产数据单点：新加坡 below-label、新山 callout）
 ok(
-  "S1 markers cairn label callout",
-  prodMarkers.every((m) => m.callout && m.callout.display === "ALWAYS" &&
-    m.callout.bgColor === "#fffdf8d9" && m.callout.borderWidth === 0 &&
-    m.callout.fontSize === 10 && m.callout.content)
+  "S1 markers label dispatch exclusive",
+  prodMarkers.length > 0 && prodMarkers.every((m) =>
+    (!!m.callout) !== (!!m.label) &&
+    (!m.label || (m.label.content && m.label.anchorX === -18 && m.label.anchorY === 14 &&
+      m.label.bgColor === "#fffdf8d9" && m.label.fontSize === 10)) &&
+    (!m.callout || (m.callout.display === "ALWAYS" &&
+      m.callout.bgColor === "#fffdf8d9" && m.callout.borderWidth === 0 &&
+      m.callout.fontSize === 10 && m.callout.content))
+  )
+);
+const sgIdx = visited.map((c, i) => (c.name === "新加坡" ? i : -1)).filter((i) => i >= 0);
+const jbIdx = visited.map((c, i) => (c.name === "新山" ? i : -1)).filter((i) => i >= 0);
+ok(
+  "S1 Singapore below-label Johor callout",
+  sgIdx.length === 1 && jbIdx.length === 1 &&
+    prodMarkers[sgIdx[0]].label && !prodMarkers[sgIdx[0]].callout &&
+    prodMarkers[jbIdx[0]].callout && !prodMarkers[jbIdx[0]].label
 );
 ok(
   "S1 markers halo dot skin",
@@ -347,10 +376,11 @@ ok("S1 routes length == journeys", prodRoutes.length === journeys.length);
 // ---- S2 fixture unit tests ----
 const FIX = [
   { name: "A", country: "CA", trip: 1, lat: 35, lng: 100 },
-  { name: "B", country: "JP", trip: null, lat: 20, lng: -30 }
+  { name: "B", country: "JP", trip: null, lat: 20, lng: -30 },
+  { name: "C", country: "SG", trip: 2, lat: 1.35, lng: 103.82, label: "below" }
 ];
 const FM = MD.buildMarkers ? MD.buildMarkers(FIX) : [];
-ok("S2 markers passthrough + id", FM.length === 2 && FM[0].id === 0 && FM[1].id === 1);
+ok("S2 markers passthrough + id", FM.length === 3 && FM[0].id === 0 && FM[1].id === 1 && FM[2].id === 2);
 ok("S2 marker coords", FM[0] && FM[0].latitude === 35 && FM[1].longitude === -30);
 ok(
   "S2 callout ALWAYS + content",
@@ -363,6 +393,14 @@ ok(
     FM[0].callout.borderWidth === 0 &&
     FM[0].callout.fontSize === 10 &&
     FM[1] && FM[1].callout && FM[1].callout.bgColor === "#fffdf8d9"
+);
+// 夹具分派互斥断言（字面量断言非 MD.LABEL_STYLE 引用——回滚后引用常量是
+// undefined TypeError 崩溃而非优雅红，4506ed2 同款教训，字面量更硬）
+ok(
+  "S2 label below dispatch",
+  FM[2] && FM[2].label && FM[2].label.content === "C" &&
+    FM[2].label.anchorX === -18 && FM[2].label.anchorY === 14 &&
+    FM[2].label.bgColor === "#fffdf8d9" && !FM[2].callout
 );
 const FJ = [
   { mode: "flight", from: { lat: 35, lng: 100 }, to: { lat: 20, lng: -30 } },
@@ -440,7 +478,13 @@ ok(
   "S1 polylines == glow + tracks + journeys",
   prodPolylines.length === glowTracks.length + tracks.length + journeys.length
 );
-const FIT = MD.fitView ? MD.fitView(FIX) : null;
+// fitView 独立夹具（2 城）：与 FIX 分离——markers 加城（label 分派测试城）不再
+// 牵动 fitView 几何精确断言
+const FITFIX = [
+  { name: "A", country: "CA", trip: 1, lat: 35, lng: 100 },
+  { name: "B", country: "JP", trip: null, lat: 20, lng: -30 }
+];
+const FIT = MD.fitView ? MD.fitView(FITFIX) : null;
 ok(
   "S2 fitView center midpoint",
   FIT && Math.abs(FIT.center.latitude - 27.5) < 1e-9 && Math.abs(FIT.center.longitude - 35) < 1e-9

@@ -51,6 +51,27 @@ const CALLOUT_STYLE = {
   textAlign: "center"
 };
 
+// 重叠城市对标签错位（cairn「点全显、标签分层」语义 + Google Maps 双地名错位
+// 惯例）：新加坡/新山相距 17.8km（新柔长堤都会区），首帧全国视野两标记相距
+// ~1px 完全重叠，两个 callout 恒显必然叠字。南城（新加坡）标签挪点下方——label
+// 组件 anchorX/anchorY 像素偏移（原点=marker 位置，文字盒左上角对齐）：anchorY
+// 14 = marker 半高 12 + 2px 间隙，anchorX -18 = 3 字×10px + 2×3 padding 的半宽
+// 水平居中；北城（新山）保持 callout 点上方。一上一下垂直错开，读成「一个都会
+// 区两个名字」，双导航入口保留（重叠点点击歧义靠缩放解决，与所有地图产品同款
+// 行为）。label 与 callout 同 marker 互斥（callout 优先），分派互不干扰；样式
+// 字段与 CALLOUT_STYLE 同源，标签视觉一致
+const LABEL_STYLE = {
+  color: "#2c2620",
+  bgColor: "#fffdf8d9",
+  borderWidth: 0,
+  borderRadius: 3,
+  padding: 3,
+  fontSize: 10,
+  textAlign: "center",
+  anchorX: -18,
+  anchorY: 14
+};
+
 // 大圆弧（航旅纵横同款航线形态）：两端转 3D 单位向量 slerp 均匀采样，
 // 中途点自然向高纬鼓出（如大阪→符拉迪沃斯托克弧线偏北），极区/对跖不特殊化
 const ARC_SAMPLES = 48;
@@ -86,15 +107,23 @@ function gcArc(lat1, lng1, lat2, lng2) {
 }
 
 // 城市标记：id = visited 下标（markertap 回传查城市，页面用 _visited[id] 对上）。
-// 品牌点标记（MARKER_STYLE）+ 标签式 callout 恒显城市名（CALLOUT_STYLE）
+// 标签分派：默认 callout 恒显点上方（CALLOUT_STYLE）；label === "below" 的重叠
+// 城市走 label 放点下方（LABEL_STYLE），互斥分派两标签不错位也不叠字
 function buildMarkers(visited) {
-  return (visited || []).map((c, i) => ({
-    id: i,
-    latitude: c.lat,
-    longitude: c.lng,
-    ...MARKER_STYLE,
-    callout: { content: c.name, ...CALLOUT_STYLE }
-  }));
+  return (visited || []).map((c, i) => {
+    const m = {
+      id: i,
+      latitude: c.lat,
+      longitude: c.lng,
+      ...MARKER_STYLE
+    };
+    if (c.label === "below") {
+      m.label = { content: c.name, ...LABEL_STYLE };
+    } else {
+      m.callout = { content: c.name, ...CALLOUT_STYLE };
+    }
+    return m;
+  });
 }
 
 // 航段折线：一段一条 polyline。形态按语义分——flight 大圆弧采样（航旅纵横同款，
@@ -173,4 +202,4 @@ function fitView(visited) {
   };
 }
 
-module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, CALLOUT_STYLE, FIT_PAD, gcArc, buildMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };
+module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, CALLOUT_STYLE, LABEL_STYLE, FIT_PAD, gcArc, buildMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };

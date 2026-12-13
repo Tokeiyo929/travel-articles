@@ -107,7 +107,10 @@ function buildVisited() {
       country: c.country || "",
       trip: c.trip || null,
       lat: c.lat,
-      lng: c.lng
+      lng: c.lng,
+      // 标签错位语义（"below"=标签放点下方，重叠城市对专用）原样透传，
+      // map-data.js buildMarkers 按它分派 callout/label
+      label: c.label || null
     };
   });
   console.log(`[OK] visited: ${cities.length} 城市 / ${new Set(cities.map((c) => c.country)).size} 国家`);
