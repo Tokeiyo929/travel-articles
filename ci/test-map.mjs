@@ -23,6 +23,12 @@ try {
 } catch (e) {
   MD = {};
 }
+let WG;
+try {
+  WG = require(path.join(MP, "wgs2gcj.js"));
+} catch (e) {
+  WG = {};
+}
 
 let pass = 0;
 let fail = 0;
@@ -60,6 +66,21 @@ ok(
   MD.TRACK_STYLE && MD.TRACK_STYLE.width === 1 && MD.TRACK_STYLE.dottedLine === true &&
     !("alpha" in MD.TRACK_STYLE)
 );
+// wgs2gcj：腾讯地图国内瓦片是 GCJ02 底图，国内 GPS 轨迹不转换整体悬空离街
+// （实测中位偏移 579m）。真值断言=北京天安门 WGS 39.9042,116.4074 的标准转换值
+ok("S0 wgs2gcj exports", typeof WG.wgs2gcj === "function");
+const GBJ = WG.wgs2gcj ? WG.wgs2gcj(39.9042, 116.4074) : [0, 0];
+ok(
+  "S0 wgs2gcj domestic offset",
+  Math.abs(GBJ[0] - 39.905603) < 1e-4 && Math.abs(GBJ[1] - 116.413642) < 1e-4,
+  `${GBJ[0].toFixed(6)},${GBJ[1].toFixed(6)}`
+);
+// 境外豁免三层：境外锚点圆内原样（大阪落 bbox 内，裸 bbox 会给 600m 假偏移）、
+// 中国大 bbox 外原样（莫斯科自动豁免）
+const GOS = WG.wgs2gcj ? WG.wgs2gcj(34.6937, 135.5023) : [0, 0];
+ok("S0 wgs2gcj overseas anchor exempt", GOS[0] === 34.6937 && GOS[1] === 135.5023);
+const GMS = WG.wgs2gcj ? WG.wgs2gcj(55.606, 37.288) : [0, 0];
+ok("S0 wgs2gcj out-of-bbox passthrough", GMS[0] === 55.606 && GMS[1] === 37.288);
 
 // ---- S1 data contract ----
 const DB = require(path.join(MP, "data", "articles.js"));
@@ -109,6 +130,48 @@ for (const t of tracks) {
 }
 ok("S1 tracks date/points, no city/trip", tracks.length > 0 && tOK);
 ok("S1 tracks point budget", tTotal <= TRACK_BUDGET && tTotal > 0, `${tTotal} vs ${TRACK_BUDGET}`);
+// 城际断档切段契约：相邻点距 >50km 的 GPS 断档（火车/航班日跨城）已在 build 侧
+// 切开——段内假直线零残留，城际移动由航线/车次事件层表达
+const JUMP_M = 50000;
+const dm = (a, b) => {
+  const kx = 111320 * Math.cos((((a[0] + b[0]) / 2) * Math.PI) / 180);
+  return Math.hypot((b[1] - a[1]) * kx, (b[0] - a[0]) * 110540);
+};
+let tJump = 0;
+for (const t of tracks) {
+  for (let i = 1; i < t.points.length; i++) {
+    if (dm(t.points[i - 1], t.points[i]) > JUMP_M) tJump++;
+  }
+}
+ok("S1 tracks no intercity jump inside segment", tJump === 0, `${tJump} jumps`);
+// GCJ02 贴街契约（值级对拍）：生产 tracks 必须是 materials 源（WGS84）经 wgs2gcj
+// 转换的产物——抽样点逐一命中「全源点转换值集合」（toFixed(4) 同精度）。WGS 原值
+// 与其 GCJ 转换值相距数百米，未转换的生产点不可能撞进集合，比启发式 lng 阈值硬
+const SRC_TRACKS = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "materials", "tracks", "tracks_all.json"), "utf8")
+);
+const gcjSet = new Set();
+for (const d of SRC_TRACKS.days || []) {
+  for (const p of d.points) {
+    const g = WG.wgs2gcj(p[0], p[1]);
+    gcjSet.add(g[0].toFixed(4) + "," + g[1].toFixed(4));
+  }
+}
+let linChecked = 0;
+let linHit = 0;
+let linBad = "";
+for (const t of tracks) {
+  for (const p of t.points) {
+    linChecked++; // 全量对拍（Set 查询毫秒级，抽样反而造计数口径错位）
+    if (gcjSet.has(p[0].toFixed(4) + "," + p[1].toFixed(4))) linHit++;
+    else if (!linBad) linBad = `${t.date} ${p[0]},${p[1]}`;
+  }
+}
+ok(
+  "S1 tracks GCJ lineage from WGS source",
+  linChecked > 0 && linHit === linChecked,
+  `${linHit}/${linChecked}${linBad ? " miss " + linBad : ""}`
+);
 
 // production wiring through map-data
 const prodMarkers = MD.buildMarkers ? MD.buildMarkers(visited) : [];

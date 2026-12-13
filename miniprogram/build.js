@@ -6,6 +6,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { wgs2gcj } = require("./wgs2gcj.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const SITE_BASE = "https://tokeiyo929.github.io/travel-articles/";
@@ -142,12 +143,28 @@ function buildJourneys() {
 // 同城连日）合并成一条；端点远离（换城/跨海）不合并，避免画出跨城假线
 const MERGE_M = 150;
 
+// 段内相邻点距 >JUMP_M = GPS 断档跨城（火车/航班日，实测 287 处 >50km 跳变全是
+// 城际移动）：切开后不再画出横跨地图的假直线——城际移动由航线弧/车次线事件层
+// 表达，轨迹纹理层只表达连续低速的城内行走。50km 以下不切（DP 直路抽稀点距
+// 有限，50km 级必为断档）
+const JUMP_M = 50000;
+
 // 平面近似距离（米）：150m 量级够用，无需完整 haversine；输入为扁平 [lat,lng] 对
 function distM(a, b) {
   const kx = 111320 * Math.cos((((a[0] + b[0]) / 2) * Math.PI) / 180);
   const dx = (b[1] - a[1]) * kx;
   const dy = (b[0] - a[0]) * 110540;
   return Math.sqrt(dx * dx + dy * dy);
+}
+
+// 相邻点距 >JUMP_M 处切段；切出的单点段（断档前的孤立端点）无 polyline 意义，丢弃
+function splitByJump(points) {
+  const segs = [[]];
+  for (let i = 0; i < points.length; i++) {
+    if (i > 0 && distM(points[i - 1], points[i]) > JUMP_M) segs.push([]);
+    segs[segs.length - 1].push(points[i]);
+  }
+  return segs.filter((s) => s.length >= 2);
 }
 
 function buildTracks() {
@@ -157,16 +174,35 @@ function buildTracks() {
   }
   const doc = JSON.parse(fs.readFileSync(src, "utf8"));
   const days = (doc.days || []).filter((d) => Array.isArray(d.points) && d.points.length >= 2);
-  const tracks = [];
-  for (const d of days) {
-    const prev = tracks[tracks.length - 1];
+  // WGS84 → GCJ02：腾讯地图国内瓦片底图坐标系，不转换则国内轨迹整体悬空离街
+  // （实测中位偏移 579m）；境外点在 wgs2gcj 内自动原样返回
+  const gcjDays = days.map((d) => ({
+    date: d.date,
+    points: d.points.map((p) => {
+      const g = wgs2gcj(p[0], p[1]);
+      return [+g[0].toFixed(4), +g[1].toFixed(4)];
+    })
+  }));
+  const merged = [];
+  for (const d of gcjDays) {
+    const prev = merged[merged.length - 1];
     if (prev && distM(prev.points[prev.points.length - 1], d.points[0]) <= MERGE_M) {
       prev.points = prev.points.concat(d.points);
     } else {
-      tracks.push({ date: d.date, points: d.points });
+      merged.push({ date: d.date, points: d.points });
     }
   }
-  console.log(`[OK] tracks: ${tracks.length} 段（${days.length} 天合并）/ ${tracks.reduce((s, t) => s + t.points.length, 0)} 点（Neon 全量抽稀）`);
+  // 城际断档切段：一条合并段可能含多个城内行程（同天跨城火车日），跳变处切开
+  const tracks = [];
+  for (const t of merged) {
+    for (const seg of splitByJump(t.points)) {
+      tracks.push({ date: t.date, points: seg });
+    }
+  }
+  console.log(
+    `[OK] tracks: ${tracks.length} 段（${days.length} 天合并+断档切段）/ ` +
+      `${tracks.reduce((s, t) => s + t.points.length, 0)} 点（GCJ02 城市级贴街）`
+  );
   return tracks;
 }
 
