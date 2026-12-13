@@ -148,6 +148,10 @@ Page({
     const trip = this.data.trip;
     return {
       title: trip.title,
+      // path 必须显式带当前 _tripId：微信默认 path 取页面原始 onLoad query，
+      // goNext 就地换数据后原始 query 不变——转发出去会标题新篇、落地旧篇；
+      // 朋友圈通道 onShareTimeline 的 query 已同源 _tripId，两条分享通道对称
+      path: "/pages/trip/trip?id=" + this._tripId,
       imageUrl: trip.cover
     };
   },

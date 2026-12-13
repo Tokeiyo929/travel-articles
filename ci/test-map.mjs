@@ -912,6 +912,16 @@ ok("S3 wxss map fullscreen", /\.map\s*\{[^}]*position:\s*absolute/.test(wxss.rep
 // 渐变褶皱与 home-btn 退役：浮层只留文字，无洗白底、无按钮样式
 ok("S3 wxss no fold/home-btn", !wxss.includes("linear-gradient") && !wxss.includes("home-btn"));
 
+// ---- S3 trip page wiring ----
+const tripJs = fs.readFileSync(path.join(MP, "pages", "trip", "trip.js"), "utf8");
+// 分享好友卡显式 path 契约（r21）：goNext 就地换数据后页面原始 onLoad query 不变，
+// 默认 path 落旧 id（标题新篇、落地旧篇）；朋友圈通道 query 同源 this._tripId，
+// 好友通道必须显式 path 对称
+ok(
+  "S3 trip.js share-app path follows current trip",
+  tripJs.includes('path: "/pages/trip/trip?id=" + this._tripId')
+);
+
 // ---- S4 retirement ----
 for (const f of ["map-logic.js", "map-draw.js", "map-gesture.js", "map-frame.js"]) {
   ok("S4 retired " + f, !fs.existsSync(path.join(IDX, f)));
