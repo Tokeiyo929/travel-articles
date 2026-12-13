@@ -147,7 +147,7 @@ Page({
   onMapTap(x, y) {
     if (!this._gesture || !this._visited) return;
     const v = this._gesture.view();
-    const m = draw.hitMarker({ tx: v.tx, ty: v.ty, s: v.s }, x, y, this._visited);
+    const m = draw.hitMarker({ tx: v.tx, ty: v.ty, s: v.s }, x, y, this._visited, this._areaW);
     if (m) this.openCity(m);
   },
   // 进手帖。500ms 节流：双击缩放与标记点按并存，双击第一击也点按，防 navigateTo 双跳

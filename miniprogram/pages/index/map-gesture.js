@@ -108,6 +108,11 @@ function createGesture(opts) {
   // 逐帧 lerp 到 (nx,ny,ns)；到点后吸附目标值再停（免浮点尾巴）
   function startAnim(nx, ny, ns, ph) {
     clearTimer();
+    // 无限横流归一：目标 x 取当前视野最近整周期副本（世界周期平铺，哪个副本都是
+    // 同一片地图，画面语义不变）——tx 只在整周期差内收敛，多次交互不长漂；已
+    // 在最近副本上时 wk=0 逐位不变
+    const wk = Math.round((st.tx - nx) / logic.wrapPeriod(ns));
+    if (wk) nx += wk * logic.wrapPeriod(ns);
     if (nx === st.tx && ny === st.ty && ns === st.s) {
       // 已在目标位仍补一帧：clearTimer 可能取消了待渲染的事件合帧，不补屏幕停旧帧
       st.dirty = false;
@@ -365,6 +370,10 @@ function createGesture(opts) {
       const b = logic.bounds(ns, st.d);
       st.tx = logic.clamp(z.tx, b.x[0], b.x[1]);
       st.ty = logic.clamp(z.ty, b.y[0], b.y[1]);
+      // x 归一到本机周期窗（无限横流下 tx 有界不漂）；raw 同步平移保 raw≡tx，
+      // 否则下一把拖动的基准差一整段世界宽，一落指就瞬移
+      const pd = logic.normalizeX(st.tx, logic.wrapPeriod(st.s)) - st.tx;
+      if (pd) { st.tx += pd; st.rawX += pd; }
       render();
     }
   }

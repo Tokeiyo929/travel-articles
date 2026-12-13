@@ -26,6 +26,15 @@ var TILES = {
   latTop: 83,  // 与 build.js LAT_TOP/LAT_BOTTOM 同一带（只切 83N~60S 行）
   latBottom: -60
 };
+// 街道档（z≥6）：Esri World_Street_Map 标准 xyz（y 北→南，z6 1024px/360° 起步），
+// 密度公式与地形带同式（256·2^z/360 px/°）——tileLevel 循环只把顶格从 TILES.max
+// 换成 STREET.zMax，z5→z6 自然衔接。Web Mercator 与本平面等距圆柱纬向不一致，
+// 逐瓦 16 横带重投影（loadTile 落定后一次性画进 256×256 离屏，绘制侧零成本）
+var STREET = {
+  zMin: 6,     // 街道档起点：tileLevel 到 z6 起走外部源
+  zMax: 16,    // 顶格：Esri 最大级 19，16 已是街道级（s=48 dpr=3 → 需求 400px/° → z10 内）
+  slabs: 16    // 逐瓦重投影横带数（dest 纬向 16 等分，每带按中心纬度取 src 一行）
+};
 // 地图平面坐标系（唯一真源）：viewBox 1000×500 的等距圆柱平面。build.js 投影/量化、
 // map-draw 绘制、手势 bounds 全用这一组——改地图尺寸只动这里（与 index 无关的
 // build.js 侧常量漂移由 ci 门禁兜底）
@@ -82,11 +91,12 @@ function routesOpacity(s) { return 1 - band(s, FADES.routesOut[0], FADES.routesO
 
 // 瓦片档位选择（Leaflet _getZoomForOffsetTileLayer 同式）：屏幕需要的密度 = 设备
 // 像素/° = dpr·s·(MAP_W/360)（平面 1000 单位=360°，s·dpr px/单位）；取最小 z 使
-// 256·2^z/360 ≥ 需求密度，夹到 [min,max]——换档只换分辨率，地图永不隐身
+// 256·2^z/360 ≥ 需求密度，夹到 [min,max]——换档只换分辨率，地图永不隐身。
+// 顶格取 STREET.zMax：z≤5 走地形带档，z≥6 走街道档（Esri xyz 密度同式无缝衔接）
 function tileLevel(s, dpr) {
   var need = (dpr || 1) * s * MAP_W / 360;
   var z = TILES.min;
-  while (z < TILES.max && TILES.size * Math.pow(2, z) / 360 < need) z += 1;
+  while (z < STREET.zMax && TILES.size * Math.pow(2, z) / 360 < need) z += 1;
   return z;
 }
 
@@ -97,18 +107,50 @@ function tileRows(z) {
   return Math.ceil(143 * Math.pow(2, z) / 360);
 }
 
-// 当前视野可见瓦片范围：带状网格按平面矩形直接除瓦片平面尺寸（1000/2^z × 500/R），
-// 橡皮筋越界由 clamp 收进 [0,n-1]/[0,R-1]（带外行不存在，不放请求）。
-// vp=[minX,minY,maxX,maxY] 平面单位（y 向下，y=0 是 83N）；无 vp 传 null=全图
+// 当前视野可见瓦片范围：带状网格按平面矩形直接除瓦片平面尺寸（1000/2^z × 500/R）。
+// x 全局不夹（横向无限流 wrap：tx 归一后平面 x 落在 [0,MAP_W) 起、可越过 MAP_W 进
+// 下一份世界，资产列号由绘制侧 mod n 折回）；y 仍夹进 [0,R-1]（带外行不存在不放
+// 请求）。vp=[minX,minY,maxX,maxY] 平面单位（y 向下，y=0 是 83N）；无 vp 传 null=全图
 function tileRange(z, vp) {
   var n = Math.pow(2, z);
   var R = tileRows(z);
   if (!vp) return { x0: 0, x1: n - 1, y0: 0, y1: R - 1 };
   return {
-    x0: Math.min(n - 1, Math.max(0, Math.floor(vp[0] * n / MAP_W))),
-    x1: Math.min(n - 1, Math.max(0, Math.floor(vp[2] * n / MAP_W))),
+    x0: Math.floor(vp[0] * n / MAP_W),
+    x1: Math.floor(vp[2] * n / MAP_W),
     y0: Math.min(R - 1, Math.max(0, Math.floor(vp[1] * R / MAP_H))),
     y1: Math.min(R - 1, Math.max(0, Math.floor(vp[3] * R / MAP_H)))
+  };
+}
+
+// Web Mercator 纬度↔y 归一（y∈[0,1] 上北下南，标准 xyz 瓦片行号 = floor(n·yf)）：
+// 街道档逐瓦重投影用——等距圆柱平面纬向线性，Web Mercator 纬向非线性，两条纬线
+// 夹的行带两投影里不是同一条（高纬越宽），逐带中心纬度对齐
+function mercYF(lat) {
+  var r = lat * Math.PI / 180;
+  return (1 - Math.log(Math.tan(Math.PI / 4 + r / 2)) / Math.PI) / 2;
+}
+function mercLat(yf) {
+  return (2 * Math.atan(Math.exp(Math.PI * (1 - 2 * yf))) - Math.PI / 2) * 180 / Math.PI;
+}
+// 街道带界（83N~60S 同地形带，yf 单调随纬度递减）：行窗 [floor(n·yf(83)), ceil(n·yf(-60))-1]
+var STREET_Y0 = 0, STREET_Y1 = 0;
+function initStreetRows() {
+  STREET_Y0 = mercYF(TILES.latTop);
+  STREET_Y1 = mercYF(TILES.latBottom);
+}
+initStreetRows();
+// 街道档可见行范围：平面 y → 纬度（lat = latTop − y/MAP_H·143）→ mercator 行号，
+// 夹进 83N~60S 行窗（带外行不存在不放请求）。行号随纬度递减递增，vp[1]（北）→ y0
+function streetYRange(z, vp) {
+  var n = Math.pow(2, z);
+  if (!vp) return { y0: Math.floor(n * STREET_Y0), y1: Math.ceil(n * STREET_Y1) - 1 };
+  var latTop = TILES.latTop - vp[1] / MAP_H * (TILES.latTop - TILES.latBottom);
+  var latBot = TILES.latTop - vp[3] / MAP_H * (TILES.latTop - TILES.latBottom);
+  var r0 = Math.floor(n * STREET_Y0), r1 = Math.ceil(n * STREET_Y1) - 1;
+  return {
+    y0: Math.min(r1, Math.max(r0, Math.floor(n * mercYF(latTop)))),
+    y1: Math.min(r1, Math.max(r0, Math.floor(n * mercYF(latBot))))
   };
 }
 
@@ -118,16 +160,28 @@ function bboxOverlap(a, b) {
   return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
 }
 
-// 当前 scale 下的合法位移范围；内容短于视口时固定居中
-// 居中语义：ty = (areaH - mapH*s)/2 = -maxY/2（内容下移居中，非上移）
+// 当前 scale 下的合法位移范围：x 横向无限流（世界每 MAP_W 平面单位一份，wrap 后
+// 任何 tx 都合法——两侧夹到 ±Infinity 后 clamp/rubber 对 x 恒等，拖动/惯性永不撞
+// x 墙）；y 内容短于视口时固定居中（居中语义：ty = (areaH - mapH*s)/2 = -maxY/2，
+// 内容下移居中，非上移）
 function bounds(s, d) {
-  var maxX = d.mapW * s - d.areaW;
   var maxY = d.mapH * s - d.areaH;
   return {
-    x: maxX > 0 ? [-maxX, 0] : [-maxX / 2, -maxX / 2],
+    x: [-Infinity, Infinity],
     y: maxY > 0 ? [-maxY, 0] : [-maxY / 2, -maxY / 2]
   };
 }
+
+// ---- 横向无限流 wrap（Google Maps 无限平铺同思想）----
+// 世界平铺周期：s 缩放下世界宽 P=MAP_W·s px，tx 平移一整份画面逐位不变
+function wrapPeriod(s) { return MAP_W * s; }
+// tx 归一到规范窗 [−P,0)：只动数值不动画面（差整周期）；取模恒非负再减一份，
+// 让 0 落在窗内（0 视觉上与 −P 同位）。动画落定/系统中断收口用，手势中不归一
+//（中途跳变=画面瞬移；手势内漂移有界不失控）
+function normalizeX(tx, P) { return ((tx % P) + P) % P - P; }
+// x 的最近副本：把平面/屏幕坐标 x 折到参照点 ref 所在世界的那一份（x+P·round((ref−x)/P)）
+// ——缝线两侧的标记/命中/标签都消费「离视线中心最近」的副本，缝上点按不再错边
+function nearestCopyX(x, ref, P) { return x + P * Math.round((ref - x) / P); }
 
 // WebKit iOS 橡皮筋（UIScrollView 同款）：越界 x 的显示偏移 = (1 - 1/(x*c/d + 1)) * d。
 // 拖得越远单位增益越小、指数收敛上限 d（线性阻尼会拖 2000px 显示 600px，太夸张）；
@@ -291,6 +345,7 @@ module.exports = {
   FLING: FLING,
   ANIM: ANIM,
   TILES: TILES,
+  STREET: STREET,
   velocityFrom: velocityFrom,
   flingStart: flingStart,
   flingPlan: flingPlan,
@@ -302,7 +357,13 @@ module.exports = {
   tileLevel: tileLevel,
   tileRows: tileRows,
   tileRange: tileRange,
+  streetYRange: streetYRange,
+  mercYF: mercYF,
+  mercLat: mercLat,
   bounds: bounds,
+  wrapPeriod: wrapPeriod,
+  normalizeX: normalizeX,
+  nearestCopyX: nearestCopyX,
   bboxOverlap: bboxOverlap,
   rubberOffset: rubberOffset,
   rubberClamp: rubberClamp,

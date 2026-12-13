@@ -48,6 +48,9 @@ const PULSE_STEPS = 57;
 // 瓦片池（key="z/x/y"→{state,img}）只进不退，tilesGen 瓦片落定代数驱动静态缓存
 // 换代重绘。失败/未就绪瓦片跳过不占位——海色+经纬网+航线+标记永远有底，地图永不空白
 const TILE_HOST = "https://tokeiyo929.github.io/travel-articles/images/terrain/";
+// 街道档外源（Esri World_Street_Map xyz）：URL 段序是 z/y/x（Esri 惯例，与
+// 地形带 z/x_y 命名不同源不同序）；街道档只在线拉取不占仓库
+const STREET_HOST = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/";
 const TILE_IDLE = 0;   // 播种待加载
 const TILE_LOADING = 1;
 const TILE_OK = 2;     // 就绪可画
@@ -58,15 +61,46 @@ let tilesGen = 0;
 
 function tileKey(z, x, y) { return z + "/" + x + "/" + y; }
 
+// 街道瓦片重投影（loadTile 落定后一次性，绘制侧零成本）：Web Mercator 行带纬向
+// 非线性，本平面等距圆柱纬向线性——两条纬线夹的行带两投影里不是同一条。256 行
+// 均分 STREET.slabs 横带，每带取带心纬度对应的 mercator 源行整行拉伸（带心处两
+// 投影重合，带内残差减半）；离屏 256×256（atlas 同款 wx.createOffscreenCanvas），
+// 能力缺失/建图失败退原图（mercator 直拉，低纬失真小可用）
+function reprojectTile(img, z, x, y) {
+  try {
+    if (typeof wx === "undefined" || typeof wx.createOffscreenCanvas !== "function") return img;
+    const n = Math.pow(2, z);
+    const latTop = logic.mercLat(y / n);
+    const latBot = logic.mercLat((y + 1) / n);
+    const c = wx.createOffscreenCanvas({ type: "2d", width: 256, height: 256 });
+    const g = c.getContext("2d");
+    if (!g) return img;
+    const SLABS = logic.STREET.slabs || 16;
+    for (let i = 0; i < SLABS; i++) {
+      const lat = latTop + ((i + 0.5) / SLABS) * (latBot - latTop);
+      const sy = (logic.mercYF(lat) * n - y) * 256;
+      g.drawImage(img, 0, sy, 256, 1, 0, (i * 256) / SLABS, 256, 256 / SLABS);
+    }
+    return c;
+  } catch (err) {
+    return img;
+  }
+}
+
 // 播种当前档可见行列：缺条目补 IDLE 占位；越限先逐出（Map 保序=插入序，逐出最旧
 // 的非可见条目，OK 瓦片被逐出后重访走 HTTP 缓存重下，代价可接受）
 function ensureTiles(canvas, st, o, W, H) {
   const z = logic.tileLevel(st.s, o.dpr);
-  const r = logic.tileRange(z, [(-st.tx) / st.s, (-st.ty) / st.s, (W - st.tx) / st.s, (H - st.ty) / st.s]);
+  const vp = [(-st.tx) / st.s, (-st.ty) / st.s, (W - st.tx) / st.s, (H - st.ty) / st.s];
+  const r = logic.tileRange(z, vp);
+  const street = z >= logic.STREET.zMin;
+  const rows = street ? logic.streetYRange(z, vp) : r;
+  const n = Math.pow(2, z);
   const vis = new Set();
   for (let x = r.x0; x <= r.x1; x++) {
-    for (let y = r.y0; y <= r.y1; y++) {
-      const k = tileKey(z, x, y);
+    const col = ((x % n) + n) % n; // wrap 列折回资产列号（池 key 与 URL 都用 col）
+    for (let y = rows.y0; y <= rows.y1; y++) {
+      const k = tileKey(z, col, y);
       vis.add(k);
       if (!tilePool.has(k)) {
         if (tilePool.size >= TILE_POOL_MAX) {
@@ -76,7 +110,7 @@ function ensureTiles(canvas, st, o, W, H) {
         }
         tilePool.set(k, { state: TILE_IDLE, img: null });
       }
-      loadTile(canvas, z, x, y);
+      loadTile(canvas, z, col, y);
     }
   }
   return { z: z, r: r };
@@ -91,9 +125,14 @@ function loadTile(canvas, z, x, y) {
   e.state = TILE_LOADING;
   try {
     const img = canvas.createImage();
-    img.onload = () => { e.img = img; e.state = TILE_OK; tilesGen += 1; };
+    const street = z >= logic.STREET.zMin;
+    img.onload = () => {
+      e.img = street ? reprojectTile(img, z, x, y) : img;
+      e.state = TILE_OK;
+      tilesGen += 1;
+    };
     img.onerror = () => { e.state = TILE_FAILED; };
-    img.src = TILE_HOST + z + "/" + x + "_" + y + ".jpg";
+    img.src = (street ? STREET_HOST + z + "/" + y + "/" + x : TILE_HOST + z + "/" + x + "_" + y) + ".jpg";
   } catch (err) {
     e.state = TILE_FAILED;
   }
@@ -127,15 +166,27 @@ function screenToPlane(st, x, y) {
   return [(x - st.tx) / st.s, (y - st.ty) / st.s];
 }
 
+// 标记屏幕位（横向无限流）：平面位取「离视野中心最近的世界副本」（nearestCopyX，
+// 参照=视野中心平面 x）再投影——缝线两侧标记各取自己那份，永远有一份落在视口内；
+// 绘制（markerPaths/drawMarkers）/命中（hitMarker）四路同源同份，点谁开谁。
+// 视野中心平面 x 恒落在 (0, 1000] 邻域（tx 归一 [−P,0) 后左缘 ≤1000），副本选取
+// 与世界平铺画面一致
+function markerScreen(st, m, W) {
+  const cp = cityPlane(m);
+  const nx = logic.nearestCopyX(cp[0], (W / 2 - st.tx) / st.s, MAP_W);
+  return [(nx * st.s + st.tx), (cp[1] * st.s + st.ty)];
+}
+
 // 标记命中：屏幕坐标距 dot 中心 ≤ HIT_R（22px 热区同旧 .marker），返回标记或 null。
 // 全量扫描取最近者：SCALE_MAX 4→48 后新加坡/新山两点虽可分开，低倍视野下热区仍
-// 相互重叠——谁近命中谁，点哪半边开哪篇（旧倒序遍历谁后画谁赢，近端半边点不开）
-function hitMarker(st, x, y, markers) {
+// 相互重叠——谁近命中谁，点哪半边开哪篇（旧倒序遍历谁后画谁赢，近端半边点不开）。
+// W 参与最近副本选取（markerScreen 同源）：缝线两侧命中各认自己那份，与绘制同份
+function hitMarker(st, x, y, markers, W) {
   let best = null;
   let bestD2 = Infinity;
   for (let i = markers.length - 1; i >= 0; i--) {
     const m = markers[i];
-    const p = planeToScreen(st, cityPlane(m)[0], cityPlane(m)[1]);
+    const p = markerScreen(st, m, W);
     const dx = x - p[0];
     const dy = y - p[1];
     const d2 = dx * dx + dy * dy;
@@ -325,7 +376,7 @@ function markerPaths(canvas, ctx, st, W, H, markers) {
     const dots = new Map(), boxes = new Map();
     for (let i = 0; i < markers.length; i++) {
       const m = markers[i];
-      const p = planeToScreen(st, cityPlane(m)[0], cityPlane(m)[1]);
+      const p = markerScreen(st, m, W);
       const sx = p[0], sy = p[1];
       if (sx < -CULL_PAD || sx > W + CULL_PAD || sy < -CULL_PAD || sy > H + CULL_PAD) continue;
       const ring = v.mk(), core = v.mk();
@@ -391,16 +442,33 @@ function pulsePathOf(mp, m, sx, sy, step, p) {
 // 露出海色，低档先到先画高档后到覆盖（tilesGen 换代触发静态层重绘）
 function drawTiles(ctx, st, o, W, H) {
   const z = logic.tileLevel(st.s, o.dpr);
-  const r = logic.tileRange(z, [(-st.tx) / st.s, (-st.ty) / st.s, (W - st.tx) / st.s, (H - st.ty) / st.s]);
+  const vp = [(-st.tx) / st.s, (-st.ty) / st.s, (W - st.tx) / st.s, (H - st.ty) / st.s];
+  const r = logic.tileRange(z, vp);
+  const street = z >= logic.STREET.zMin;
   const n = Math.pow(2, z);
   const R = logic.tileRows(z);
   const tw = MAP_W / n;
   const th = MAP_H / R;
+  // 行列窗：地形档 tileRange（y 夹带内）；街道档 mercator 行网格（streetYRange）。
+  // x 一律不夹（wrap 负列/越带列照算），绘制位仍在绝对平面 x·tw；资产列号 col=x mod n
+  const rows = street ? logic.streetYRange(z, vp) : r;
   for (let x = r.x0; x <= r.x1; x++) {
-    for (let y = r.y0; y <= r.y1; y++) {
-      const e = tilePool.get(tileKey(z, x, y));
+    const col = ((x % n) + n) % n;
+    for (let y = rows.y0; y <= rows.y1; y++) {
+      let py, ph;
+      if (street) {
+        // 街道档纬向不均匀：mercator 行 [y/n,(y+1)/n] → 纬度 → 平面 y（(83−lat)/143·500），
+        // 每行 2 次 mercLat 三角换算（街道档可见行数个位数，代价可忽略）
+        const latN = logic.mercLat(y / n);
+        py = ((83 - latN) / 143) * MAP_H;
+        ph = ((latN - logic.mercLat((y + 1) / n)) / 143) * MAP_H;
+      } else {
+        py = y * th;
+        ph = th;
+      }
+      const e = tilePool.get(tileKey(z, col, y));
       if (!e || e.state !== TILE_OK || !e.img) continue;
-      ctx.drawImage(e.img, 0, 0, 256, 256, x * tw, y * th, tw, th);
+      ctx.drawImage(e.img, 0, 0, 256, 256, x * tw, py, tw, ph);
     }
   }
 }
@@ -758,7 +826,7 @@ function drawMarkers(ctx, st, markers, selectedName, W, H, pulse, mp, atlas) {
     plan = new Map();
     for (let p = 0; p < prio.length; p++) {
       const m = prio[p].m;
-      const scr = planeToScreen(st, cityPlane(m)[0], cityPlane(m)[1]);
+      const scr = markerScreen(st, m, W);
       const sx = scr[0], sy = scr[1];
       if (sx < -CULL_PAD || sx > W + CULL_PAD || sy < -CULL_PAD || sy > H + CULL_PAD) {
         rectAt.push(-1); // 视口外不入避让池（未绘制，不该占空间）
@@ -789,7 +857,7 @@ function drawMarkers(ctx, st, markers, selectedName, W, H, pulse, mp, atlas) {
   // 绘制一遍：原序（选中标记排最后压顶），dot 恒画，被挤掉的标签本帧跳过
   for (let i = 0; i < ordered.length; i++) {
     const m = ordered[i];
-    const p = planeToScreen(st, cityPlane(m)[0], cityPlane(m)[1]);
+    const p = markerScreen(st, m, W);
     const sx = p[0], sy = p[1];
     if (sx < -CULL_PAD || sx > W + CULL_PAD || sy < -CULL_PAD || sy > H + CULL_PAD) continue;
     // dot 波纹：墙钟时间按 2.4s 周期取相位并量化到 PULSE_STEPS 档（floor((相位×档数)
@@ -913,9 +981,23 @@ function drawStatic(ctx, W, H, st, o, ps) {
   const ro = logic.routesOpacity(st.s); // 网格+航线概览带淡出（旧 L1 同款）
   // 视口平面范围（screenToPlane 取对角两点）：航线 bbox 裁剪共用
   const vp = [(-st.tx) / st.s, (-st.ty) / st.s, (W - st.tx) / st.s, (H - st.ty) / st.s];
-  drawTiles(ctx, st, o, W, H); // 地形即底图：瓦片层紧邻海色之后（缺位露海色）
-  drawGraticule(ctx, ro, ps && ps.grat);
-  drawRoutes(ctx, ro, o.progress || null, vp, ps && ps.routes, ps && ps.eps);
+  drawTiles(ctx, st, o, W, H); // 地形即底图：瓦片层紧邻海色之后（缺位露海色；瓦片
+  // 自身按绝对平面 x 平铺天然跨缝，无需重放）
+  // 副本重放层（横向无限流）：视口跨缝时（viewport 右缘 > MAP_W）逐份平移重放
+  // 经纬网+航线——tx 归一 [−P,0) 后视口左缘 ∈ (0,1000]，至多跨出一份右副本，
+  // k 循环至多两圈。每份自己一对 save/restore（Path2D 重放在 translate 内照常），
+  // 航线 bbox 裁剪用该份自己的视窗 vpk（航线原生坐标 [0,1000] 不带 k）
+  const k0 = Math.floor(vp[0] / MAP_W);
+  const k1 = Math.floor(vp[2] / MAP_W);
+  for (let k = k0; k <= k1; k++) {
+    ctx.save();
+    ctx.translate(k * MAP_W, 0);
+    drawGraticule(ctx, ro, ps && ps.grat);
+    drawRoutes(ctx, ro, o.progress || null,
+      [vp[0] - k * MAP_W, vp[1], vp[2] - k * MAP_W, vp[3]],
+      ps && ps.routes, ps && ps.eps);
+    ctx.restore();
+  }
   ctx.restore();
 }
 

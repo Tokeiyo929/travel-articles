@@ -22,10 +22,6 @@ const MP = path.join(ROOT, "miniprogram");
 const IDX = path.join(MP, "pages", "index");
 
 const logic = require(path.join(IDX, "map-logic.js"));
-const { createGesture } = require(path.join(IDX, "map-gesture.js"));
-const draw = require(path.join(IDX, "map-draw.js"));
-const GEO = require(path.join(MP, "data", "map-geo.js"));
-const GEO_HAS_WORLD = GEO.world !== undefined; // 垫片改写前抓原值（§4 退役断言用真值）
 
 // 回滚态兼容垫片（红绿验证专用，四文件全新时一个不生效）：单独回滚某个实现文件
 // 跑门禁时，旧实现消费的已退役接口在这里降级补齐，让差距以断言红呈现而不是崩溃。
@@ -33,14 +29,28 @@ const GEO_HAS_WORLD = GEO.world !== undefined; // 垫片改写前抓原值（§4
 //   - 旧 map-draw.drawLand 消费 geo().world（矢量陆地已退役）→ 空数组=不画陆地
 //   - 旧 map-logic 无 TILES/tileLevel/tileRows/tileRange（瓦片档位纯函数门禁直调）
 //     → 恒 min 档/2 行/全图范围桩，§1/§3/§14 相关断言如期红
+//   - 旧 map-logic 无 STREET/wrap 三件套（横向无限流+街道档新增；新 map-draw
+//     顶层读 STREET.zMin）→ STREET 常量壳 + 恒无 wrap 桩（wrapPeriod→∞、
+//     normalizeX/nearestCopyX 恒等），§1/§2/§3/§14 相关断言如期红；
+//     streetYRange/mercYF/mercLat 不打桩——z=2 档不进街道路径，运行时零触达，
+//     断言处 typeof 守卫抓红（打互逆桩反而让 mercYF 逆断言假绿）
 if (typeof logic.terrainAlpha !== "function") logic.terrainAlpha = function () { return 0; };
-if (typeof draw.geo === "function" && draw.geo().world === undefined) draw.geo().world = [];
 if (!logic.TILES) {
   logic.TILES = { min: 2, max: 5, size: 256, latTop: 83, latBottom: -60 };
   logic.tileLevel = function () { return logic.TILES.min; };
   logic.tileRows = function () { return 2; };
   logic.tileRange = function (z) { return { x0: 0, x1: Math.pow(2, z) - 1, y0: 0, y1: logic.tileRows() - 1 }; };
 }
+if (!logic.STREET) logic.STREET = { zMin: 6, zMax: 16, slabs: [] };
+if (typeof logic.wrapPeriod !== "function") logic.wrapPeriod = function () { return Infinity; };
+if (typeof logic.normalizeX !== "function") logic.normalizeX = function (x) { return x; };
+if (typeof logic.nearestCopyX !== "function") logic.nearestCopyX = function (x) { return x; };
+
+const { createGesture } = require(path.join(IDX, "map-gesture.js"));
+const draw = require(path.join(IDX, "map-draw.js"));
+const GEO = require(path.join(MP, "data", "map-geo.js"));
+const GEO_HAS_WORLD = GEO.world !== undefined; // 垫片改写前抓原值（§4 退役断言用真值）
+if (typeof draw.geo === "function" && draw.geo().world === undefined) draw.geo().world = [];
 
 let pass = 0, fail = 0;
 function ok(name, cond, detail) {
@@ -78,11 +88,20 @@ sec("1 map-logic 纯函数");
 
   const D = { mapW: logic.MAP_W, mapH: logic.MAP_H, areaW: 375, areaH: 667 };
   const b1 = logic.bounds(1, D);
-  ok("bounds s=1 x 界 [-625,0]", b1.x[0] === -(logic.MAP_W - 375) && b1.x[1] === 0, JSON.stringify(b1.x));
+  ok("bounds s=1 x 无界（横向无限流，拖动惯性永不撞 x 墙）",
+    b1.x[0] === -Infinity && b1.x[1] === Infinity, JSON.stringify(b1.x));
   ok("bounds 内容矮于视口 y 居中（正 ty 下移）", b1.y[0] === (667 - 500) / 2 && b1.y[0] === b1.y[1], JSON.stringify(b1.y));
   const b2 = logic.bounds(2, D);
-  ok("bounds s=2 双轴界", b2.x[0] === -(logic.MAP_W * 2 - 375) && b2.y[0] === -(logic.MAP_H * 2 - 667)
-    && b2.x[1] === 0 && b2.y[1] === 0);
+  ok("bounds s=2 x 无界+y 界", b2.x[0] === -Infinity && b2.x[1] === Infinity
+    && b2.y[0] === -(logic.MAP_H * 2 - 667) && b2.y[1] === 0);
+  ok("wrap 三件套（周期/归一窗 [−P,0)/最近副本）", (() => {
+    const P = logic.wrapPeriod(2);                       // 1000·2 = 2000
+    return P === logic.MAP_W * 2
+      && logic.normalizeX(0, P) === -P && logic.normalizeX(-0.5, P) === -0.5
+      && logic.normalizeX(-P - 0.5, P) === -0.5 && logic.normalizeX(P + 0.5, P) === -P + 0.5
+      && logic.nearestCopyX(-1950, -100, P) === 50       // 缝线右侧点折回参照所在那份
+      && logic.nearestCopyX(50, -1950, P) === -1950;
+  })());
 
   ok("bboxOverlap 相交/分离/邻接（touch 即算）", logic.bboxOverlap([0, 0, 10, 10], [5, 5, 20, 20])
     && !logic.bboxOverlap([0, 0, 10, 10], [11, 11, 20, 20])
@@ -182,25 +201,45 @@ sec("1 map-logic 纯函数");
   }
 
   {
-    // 瓦片金字塔档位（2026-12 地形瓦片改造）：带状等距圆柱 xyz 网格，z2 4×2 / z3 8×4 / z4 16×7 / z5 32×13
+    // 瓦片金字塔档位（2026-12 地形瓦片改造 + 街道档）：带状等距圆柱 xyz 网格，
+    // z2 4×2 / z3 8×4 / z4 16×7 / z5 32×13 走地形带，z6~16 走街道档（Esri xyz）
     ok("TILES 带状网格参数", !!logic.TILES && logic.TILES.min === 2 && logic.TILES.max === 5
       && logic.TILES.size === 256 && logic.TILES.latTop === 83 && logic.TILES.latBottom === -60);
+    ok("STREET 街道档参数", !!logic.STREET && logic.STREET.zMin === 6 && logic.STREET.zMax === 16
+      && typeof logic.streetYRange === "function"); // 守卫：回滚垫片 STREET 壳不假绿
     ok("tileRows 带行数（143° 精确均分无碎行）", typeof logic.tileRows === "function"
       && logic.tileRows(2) === 2 && logic.tileRows(3) === 4 && logic.tileRows(4) === 7 && logic.tileRows(5) === 13);
     ok("tileLevel 密度换档（dpr·s·1000/360 需求密度，最小 z 覆盖）", typeof logic.tileLevel === "function"
       && logic.tileLevel(1, 1) === 2 && logic.tileLevel(2, 1) === 3 && logic.tileLevel(3, 1) === 4
-      && logic.tileLevel(4.45, 1) === 5 && logic.tileLevel(48, 1) === 5);
+      && logic.tileLevel(4.45, 1) === 5 && logic.tileLevel(8.1, 1) === 5
+      && logic.tileLevel(8.3, 1) === 6 && logic.tileLevel(48, 1) === 8);
     ok("tileLevel dpr 参与/低档保底", typeof logic.tileLevel === "function"
       && logic.tileLevel(1, 2) === 3 && logic.tileLevel(1, 3) === 4 && logic.tileLevel(0.5, 1) === 2);
+    ok("mercYF↔mercLat 互逆（Web Mercator y 归一）", typeof logic.mercYF === "function" && typeof logic.mercLat === "function"
+      && near(logic.mercLat(logic.mercYF(83)), 83, 1e-9)
+      && near(logic.mercLat(logic.mercYF(0)), 0, 1e-9) && near(logic.mercLat(logic.mercYF(-60)), -60, 1e-9));
+    ok("streetYRange null=整带行窗（83N~60S mercator 行号）", typeof logic.streetYRange === "function"
+      && (() => { const r = logic.streetYRange(6, null); return r.y0 === Math.floor(64 * logic.mercYF(83))
+        && r.y1 === Math.ceil(64 * logic.mercYF(-60)) - 1; })());
+    ok("streetYRange 视野→行窗夹带内（平面 y→纬度→行号，北=y0）", typeof logic.streetYRange === "function"
+      && (() => {
+        const full = logic.streetYRange(8, null);
+        const a = logic.streetYRange(8, [0, 0, 1000, 500]);   // 全视野 → 全带行窗
+        const b = logic.streetYRange(8, [0, 250, 1000, 252]); // 平面中带（11.5°N）2 单位细条 → 恰跨 1 个行界（2 行）
+        const c = logic.streetYRange(8, [0, 0, 1000, 2]);     // 83N 顶缘 0.4% 高 → 4 行（mercator 高纬带变宽）
+        return a.y0 === full.y0 && a.y1 === full.y1
+          && full.y0 <= b.y0 && b.y1 <= full.y1 && b.y1 === b.y0 + 1
+          && c.y0 === full.y0 && c.y1 === c.y0 + 3;
+      })());
     ok("tileRange null=全图", typeof logic.tileRange === "function"
       && (() => { const r = logic.tileRange(2, null); return r.x0 === 0 && r.x1 === 3 && r.y0 === 0 && r.y1 === 1; })());
-    ok("tileRange 视野裁剪+越界夹取+深放大收窄", typeof logic.tileRange === "function"
+    ok("tileRange x 不夹（wrap 负列/越 MAP_W 列照算）+y 夹带内", typeof logic.tileRange === "function"
       && (() => {
-        const a = logic.tileRange(3, [0, 0, 1000, 500]);   // 全视野 → 全图 8×4
-        const b = logic.tileRange(2, [-100, -100, 1100, 600]); // 橡皮筋越界 → 夹进 [0,3]×[0,1]
+        const a = logic.tileRange(3, [0, 0, 1000, 500]);       // 全视野 → col 0..8（右缘含下一份世界 col0）
+        const b = logic.tileRange(2, [-100, -100, 1100, 600]); // x 越界不夹 -1..4，y 夹回带内 0..1
         const c = logic.tileRange(5, [500, 250, 502, 252]);    // 顶格深放大只跨 1×1
-        return a.x0 === 0 && a.x1 === 7 && a.y0 === 0 && a.y1 === 3
-          && b.x0 === 0 && b.x1 === 3 && b.y0 === 0 && b.y1 === 1
+        return a.x0 === 0 && a.x1 === 8 && a.y0 === 0 && a.y1 === 3
+          && b.x0 === -1 && b.x1 === 4 && b.y0 === 0 && b.y1 === 1
           && c.x0 === 16 && c.x1 === 16 && c.y0 === 6 && c.y1 === 6;
       })());
   }
@@ -325,8 +364,8 @@ sec("2 map-gesture 沙盒手势");
     ok("顶格双击进 dbl 动画", r.phases.filter((p) => p === "dbl").length === 7);
     pump(30);
     const v2 = r.g.view();
-    ok("顶格双击一键回初始视野", near(v2.s, v0.s0, 1e-9) && near(v2.tx, v0.tx, 1e-9)
-      && near(v2.ty, v0.ty, 1e-9), JSON.stringify(v2));
+    ok("顶格双击一键回初始视野（tx 对齐最近世界副本）", near(v2.s, v0.s0, 1e-9) && near(v2.ty, v0.ty, 1e-9)
+      && near(logic.nearestCopyX(v2.tx, v0.tx, logic.wrapPeriod(v0.s0)), v0.tx, 1e-9), JSON.stringify(v2));
   }
 
   // 惯性滑行：闭式规划（flingPlan 为 oracle）末帧吸附 plan.dx；中途帧单调前进
@@ -376,7 +415,8 @@ sec("2 map-gesture 沙盒手势");
     ok("停住松手停在拖动位置", near(r.g.view().tx, v0.tx + 120, 1e-9), JSON.stringify(r.g.view()));
   }
 
-  // 出界橡皮筋：拖出显示阻尼 < raw；松手 settle 收敛回界；touchcancel 立即钳回
+  // 横向无限流：x 无界无橡皮筋，拖出视口恒等跟手；松手 settle 无墙可收（tx 保持
+  // 跨周期值不动画）；归一收口只在 touchcancel（见下一块）
   {
     const r = rig();
     r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
@@ -384,24 +424,26 @@ sec("2 map-gesture 沙盒手势");
     r.g.touchmove(ev(T + 10, [mkF(200, 300, 0)]));
     r.g.touchmove(ev(T + 70, [mkF(200, 300, 0)])); // 停顿 60ms：release 剪窗后单样本 → 测速归零
     const vd = r.g.view();
-    ok("橡皮筋显示在界外且小于 raw", vd.tx < logic.bounds(v0.s0, D).x[0] && vd.tx > v0.tx - 800,
+    ok("x 拖出视口恒等跟手（无限流无橡皮筋）", vd.tx === v0.tx - 800 && vd.s === v0.s0,
       JSON.stringify(vd));
     r.g.touchend(ev(T + 70, [mkF(200, 300, 0)], [mkF(200, 300, 0)]));
     pump(30);
-    ok("settle 收敛回左界", r.g.view().tx === logic.bounds(v0.s0, D).x[0], JSON.stringify(r.g.view()));
-    ok("settle 相位触发", r.phases.includes("settle"));
+    ok("settle 无 x 墙（tx 保持跨周期值不回弹）", r.g.view().tx === v0.tx - 800 && r.g.view().s === v0.s0,
+      JSON.stringify(r.g.view()));
+    ok("settle 已在目标位无相位无动画", r.phases.length === 0, JSON.stringify(r.phases));
   }
   {
     const r = rig();
     r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
     r.g.touchstart(ev(T, [mkF(100, 300, 0)]));
-    r.g.touchmove(ev(T + 10, [mkF(600, 300, 0)])); // raw = v0.tx + 500，右出界
+    r.g.touchmove(ev(T + 10, [mkF(600, 300, 0)])); // tx = v0.tx + 500，越过 tx=0 缝线
     r.g.touchcancel(ev(T + 10, [mkF(600, 300, 0)], [mkF(600, 300, 0)]));
     const v = r.g.view();
-    ok("touchcancel 立即钳回不动画", v.tx === logic.bounds(v0.s0, D).x[1] && v.s === v0.s0
+    ok("touchcancel 归一进本机周期窗 [-P,0)（无动画无相位）",
+      v.tx === logic.normalizeX(v0.tx + 500, logic.wrapPeriod(v0.s0)) && v.s === v0.s0
       && r.phases.length === 0, JSON.stringify(v));
     pump(5);
-    ok("取消后无残留帧", r.g.view().tx === logic.bounds(v0.s0, D).x[1]);
+    ok("取消后无残留帧", r.g.view().tx === logic.normalizeX(v0.tx + 500, logic.wrapPeriod(v0.s0)));
   }
 
   // home()：动画帧驱动回 configure 注入的初值
@@ -705,7 +747,7 @@ sec("3 map-draw mock ctx");
   const first = (calls, name) => calls.findIndex((c) => c[0] === name);
   const propSeq = (calls, k) => calls.filter((c) => c[0] === ":" + k).map((c) => c[1]);
 
-  // 基础帧序：清屏→海面→save/translate/scale→瓦片→经纬网→航线→restore→标记。
+  // 基础帧序：清屏→海面→save/translate/scale→瓦片→[副本层 save→经纬网→航线→restore]→restore→标记。
   // 瓦片经 tilesForTest 注入 z3 档：基础帧 dpr=1 s=1.334 → tileLevel=3（need=3.706，
   // z3 密度 5.689≥need），视锥 [359.45,0,640.55,500] → tileRange x2..5/y0..3 共 16 张，
   // tw=th=125（8×4 档世界 1000×500 精确均分）
@@ -736,11 +778,11 @@ sec("3 map-draw mock ctx");
           && c[8] === 125 && c[9] === 125;
       }));
     const sI = first(calls, "save");
-    ok("瓦片在 transform 内、先于网格先于航线",
+    ok("瓦片在 transform 内、先于网格先于航线（副本重放层多一对 save/restore）",
       first(calls, "drawImage") > sI
       && first(calls, "drawImage") < first(calls, "setLineDash")
       && first(calls, "setLineDash") < first(calls, "quadraticCurveTo")
-      && count(calls, "restore") === 3);
+      && count(calls, "restore") === 4);
     // 空标记列表：末帧即最外层 restore（标记层只可能出现在 restore 之后）
     ok("空标记末帧=最外层 restore", calls[calls.length - 1][0] === "restore");
     ok("标记录色（海面 + 白经纬网）", calls[1][1] === "#b0cde0"
@@ -758,7 +800,7 @@ sec("3 map-draw mock ctx");
   }
 
   // 分带淡出（FADES.routesOut=[2.3,2.8]）：s=3 概览层全退——无网格虚线、无航线曲线、
-  // 无端点圆 arc，transform 只剩 save/restore 一对；tileLevel 换档 z4（16×7），
+  // 无端点圆 arc，transform 只剩外层变换+副本重放两对 save/restore；tileLevel 换档 z4（16×7），
   // 视锥 [159.83,0,284.83,222.33] → tileRange x2..4/y0..3 共 12 张（need=8.33，
   // z4 密度 11.38≥need），地形底图不随航线淡出、换档不隐身
   {
@@ -771,7 +813,8 @@ sec("3 map-draw mock ctx");
     ok("深放大概览层全退", count(calls, "quadraticCurveTo") === 0 && count(calls, "arc") === 0
       && count(calls, "setLineDash") === 0 && count(calls, "globalAlpha") === 0);
     ok("深放大瓦片仍在（z4 视锥恰 12 张）", count(calls, "drawImage") === 12);
-    ok("深放大只剩瓦片层 save/restore", count(calls, "save") === 1 && count(calls, "restore") === 1);
+    ok("深放大只剩瓦片层+副本重放 save/restore（外层变换+副本层各一对）",
+      count(calls, "save") === 2 && count(calls, "restore") === 2);
     if (typeof draw.tilesForTest === "function") draw.tilesForTest(new Map(), 0);
   }
 
@@ -857,7 +900,8 @@ sec("3 map-draw mock ctx");
       && near(ft[2], sp[0] - 34 - 39 + 9, 1e-9), JSON.stringify([sp, ft && ft[2]]));
   }
 
-  // 坐标换算往返 + 命中测试（22px 热区，倒序优先）
+  // 坐标换算往返 + 命中测试（22px 热区，全量扫描取最近者；hitMarker 带 W 走
+  // cityWrap 最近副本——绘制与命中同源同份）
   {
     const st = { tx: -479.5, ty: 0, s: 1.334 };
     const p = draw.planeToScreen(st, 300, 200);
@@ -865,10 +909,15 @@ sec("3 map-draw mock ctx");
     ok("plane↔screen 往返", near(rt[0], 300, 1e-9) && near(rt[1], 200, 1e-9));
     const hit = { name: "A", x: 50, y: 50, side: "right", trip: "" };
     const hsp = draw.planeToScreen(st, 500, 250);
-    ok("命中半径内返回标记", draw.hitMarker(st, hsp[0], hsp[1], [hit]) === hit);
-    ok("半径外不命中", draw.hitMarker(st, hsp[0] + draw.HIT_R + 1, hsp[1], [hit]) === null);
-    const b = { name: "B", x: 50, y: 50, side: "right", trip: "trip9" };
-    ok("重叠标记后画者优先", draw.hitMarker(st, hsp[0], hsp[1], [hit, b]) === b);
+    ok("命中半径内返回标记", draw.hitMarker(st, hsp[0], hsp[1], [hit], 375) === hit);
+    ok("半径外不命中", draw.hitMarker(st, hsp[0] + draw.HIT_R + 1, hsp[1], [hit], 375) === null);
+    // 重叠热区取最近者（点哪半边开哪篇）：x=50.5 比 x=51.5 离命中点近 10 平面单位
+    //（≈13.3px），两者都在 22px 热区内，两种数组序命中同一个——与数组序无关
+    const nM = { name: "N", x: 50.5, y: 50, side: "right", trip: "" };
+    const fM = { name: "F", x: 51.5, y: 50, side: "right", trip: "trip9" };
+    ok("重叠标记取最近者（与数组序无关）",
+      draw.hitMarker(st, hsp[0], hsp[1], [fM, nM], 375) === nM
+      && draw.hitMarker(st, hsp[0], hsp[1], [nM, fM], 375) === nM);
   }
 
   // 标签避让接进 drawMarkers（maplibre collision boxer）：邻近城市标签框相交时
@@ -2185,20 +2234,23 @@ sec("14 瓦片金字塔地形");
   // z=2（n=4，R=2，tw=th=250）下 V14 视野可见行列：x0=1,x1=3 / y0=0,y1=1
   const VISK = ["2/1/0", "2/2/0", "2/3/0", "2/1/1", "2/2/1", "2/3/1"];
 
-  // 14.1 带状网格纯函数（TILES 契约/tileLevel 换档/tileRows 行数/tileRange 裁剪）：
-  // 换档只换分辨率——tileLevel 取最小 z 使 256·2^z/360 ≥ dpr·s·MAP_W/360，夹 [2,5]
-  ok("14.1 TILES 契约 + tileLevel 换档（2.84px/° 起步、dpr 计入、顶格夹 5）",
+  // 14.1 带状网格纯函数（TILES/STREET 契约/tileLevel 换档/tileRows 行数/tileRange 裁剪）：
+  // 换档只换分辨率——tileLevel 取最小 z 使 256·2^z/360 ≥ dpr·s·MAP_W/360，
+  // z≤5 走地形带、z≥6 走街道档（Esri），顶格夹 STREET.zMax=16
+  ok("14.1 TILES 契约 + tileLevel 换档（2.84px/° 起步、dpr 计入、顶格街道档 z8、zMax 夹 16）",
     logic.TILES.min === 2 && logic.TILES.max === 5 && logic.TILES.size === 256
       && logic.TILES.latTop === 83 && logic.TILES.latBottom === -60
+      && logic.STREET.zMin === 6 && logic.STREET.zMax === 16
       && logic.tileLevel(0.5, 1) === 2 && logic.tileLevel(1, 1) === 2
       && logic.tileLevel(2, 1) === 3 && logic.tileLevel(5, 1) === 5
-      && logic.tileLevel(48, 1) === 5 && logic.tileLevel(1, 3) === 4);
-  ok("14.1b tileRows 带状行数（143°带精确均分）+ tileRange 全图/视窗/夹界",
+      && logic.tileLevel(8.3, 1) === 6 && logic.tileLevel(48, 1) === 8
+      && logic.tileLevel(10000, 1) === 16 && logic.tileLevel(1, 3) === 4);
+  ok("14.1b tileRows 带状行数（143°带精确均分）+ tileRange 全图/x 不夹/y 夹界",
     logic.tileRows(2) === 2 && logic.tileRows(3) === 4
       && logic.tileRows(4) === 7 && logic.tileRows(5) === 13
       && JSON.stringify(logic.tileRange(2, null)) === JSON.stringify({ x0: 0, x1: 3, y0: 0, y1: 1 })
       && JSON.stringify(logic.tileRange(4, [0, 0, 250, 250])) === JSON.stringify({ x0: 0, x1: 4, y0: 0, y1: 3 })
-      && JSON.stringify(logic.tileRange(4, [-100, 700, 200, 900])) === JSON.stringify({ x0: 0, x1: 3, y0: 6, y1: 6 }));
+      && JSON.stringify(logic.tileRange(4, [-100, 700, 200, 900])) === JSON.stringify({ x0: -2, x1: 3, y0: 6, y1: 6 }));
 
   // 14.2 无 createImage 画布（老基础库/门禁裸画布）：可见行列照常播种进池但停
   // 在 IDLE，零请求零贴图——海色+经纬网+航线照画，地图永不空白
