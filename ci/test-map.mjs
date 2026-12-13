@@ -296,6 +296,28 @@ ok(
   "S1 trips articles body per id",
   (DB.trips || []).every((t) => Array.isArray((DB.articles || {})[t.id]?.blocks) && DB.articles[t.id].blocks.length > 5)
 );
+// r76: miniprogram 产物零 diff 门（站页 rebuild-as-source 的对称面）：站页侧 CI
+// rebuild-site 以 md 为源重生成并提交（产物即源，漂移无处藏）；小程序侧 articles.js
+// 是 build.js 一次性提交的产物、无常驻复跑对账——build.js 逻辑改动没重跑或产物被
+// 手改后，md↔blocks 同步族（r68-r72）与三源 id（r20）读的都是提交版旧产物，照绿。
+// 复跑 build.js 与提交产物字节级对账，漂移即红。已验证确定性：build.js 全具名
+// readFileSync 无 readdirSync，同输入跑两次 byte 全等。finally 恢复提交版——绿跑
+// 零污染，红跑也不落手改（后续断言照读提交版）。
+{
+  const artPath = path.join(MP, "data", "articles.js");
+  const artBefore = fs.readFileSync(artPath, "utf8");
+  let artAfter = null;
+  let buildErr = null;
+  try {
+    require("child_process").execFileSync(process.execPath, [path.join(MP, "build.js")], { stdio: "ignore" });
+    artAfter = fs.readFileSync(artPath, "utf8");
+  } catch (e) {
+    buildErr = String((e && e.message) || e).slice(0, 200);
+  } finally {
+    fs.writeFileSync(artPath, artBefore);
+  }
+  ok("S1 articles.js rebuild zero diff", !buildErr && artBefore === artAfter, buildErr || "rebuild diverges from committed articles.js");
+}
 // 正文纯文本契约（r23）：渲染层 text 组件直插（rich-text 退役），正文字段残留
 // HTML 标签或 & 实体会被当源码文本渲染——产物全部 x/alt/cap 必须纯文本
 let bodyPlain = true;
