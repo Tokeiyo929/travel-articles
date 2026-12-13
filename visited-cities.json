@@ -19,7 +19,8 @@
       "country": "日本",
       "lat": 34.6937,
       "lng": 135.5023,
-      "trip": 3
+      "trip": 3,
+      "label": "below"
     },
     {
       "name": "东京",

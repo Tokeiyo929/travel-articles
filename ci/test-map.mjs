@@ -514,6 +514,18 @@ ok(
     prodMarkers[sgIdx[0]].label && !prodMarkers[sgIdx[0]].callout &&
     prodMarkers[jbIdx[0]].callout && !prodMarkers[jbIdx[0]].label
 );
+// 东京/大阪重叠城市对避让（新加坡/新山先例同款）：两城 4.147° 经度差，首帧视口
+// px/°≈8.07（probe-region 实测 scale 3.62 口径，7d00083 同源）≈33px < 两标签半宽
+// 和 60px（「东京 · 3天」「大阪 · 1天」各 30，halfOf 同款算法）——callout 恒显
+// 必叠字（真渲染截图实锤），大阪 1 天弱侧退下方
+const tkIdx = visited.map((c, i) => (c.name === "东京" ? i : -1)).filter((i) => i >= 0);
+const osIdx = visited.map((c, i) => (c.name === "大阪" ? i : -1)).filter((i) => i >= 0);
+ok(
+  "S1 Osaka below-label Tokyo callout",
+  tkIdx.length === 1 && osIdx.length === 1 &&
+    prodMarkers[osIdx[0]].label && !prodMarkers[osIdx[0]].callout &&
+    prodMarkers[tkIdx[0]].callout && !prodMarkers[tkIdx[0]].label
+);
 // 新加坡 4 天顶档 32px：label anchorY = 32/2+2 = 18（顶档下 32 天封顶值恒定，
 // 未来再加行程不变）；anchorX = -35 = 「新加坡 · 4天」半宽（4 CJK×10 + 4 ASCII×6
 // + 2×3 padding，/2）——天数后缀让文字变长，anchorX 错位标签会偏出标记点
