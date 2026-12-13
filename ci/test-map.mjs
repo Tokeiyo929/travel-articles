@@ -1658,14 +1658,21 @@ ok("S3 site html class tokens covered by css", htmlClassBad.length === 0, htmlCl
 // 空态「加载失败」，主页主功能静默死，编译期无感（html 引用面 r33 照绿——
 // trips-config.json 不在 html href/src 里）。只取 fetch('X') 单引号静态字面量；
 // trip.js fetch(mdFile) 变量动态目标由 r50 data-markdown 自引用契约咬，此处
-// 豁免防双红（跨故障恰 1 纪律）。相对 ROOT 解析（js 与 html 同目录部署）
+// 豁免防双红（跨故障恰 1 纪律）。相对 ROOT 解析（js 与 html 同目录部署）。
+// r81 深化：原正则 fetch\(' 只认单引号——双引号 fetch("x")/反引号 fetch(`x`)
+// 形态无人咬（r79 清单化深化同款：当前两文件双/反引号 0 处面干净，深化锁未来
+// 形态，净 +0 不改行为）。含 ${} 的模板串动态目标仍豁免（字面量面）；
+// 引号转义形态（串内含另一种引号）不咬（静态面无转义解析，0 处）
 const fetchBad = [];
 for (const jf of ["index.js", "trip.js"]) {
   const src = fs.readFileSync(path.join(ROOT, jf), "utf8");
-  for (const m of src.matchAll(/fetch\('([^']+)'/g)) {
-    const target = m[1].split("#")[0].split("?")[0];
+  const fetchLiterals = [];
+  for (const m of src.matchAll(/fetch\((['"])([^'"]+)\1/g)) fetchLiterals.push(m[2]);
+  for (const m of src.matchAll(/fetch\(`([^`]+)`/g)) if (!m[1].includes("${")) fetchLiterals.push(m[1]);
+  for (const target0 of fetchLiterals) {
+    const target = target0.split("#")[0].split("?")[0];
     if (!target || /^[a-z]+:|^\/\//.test(target)) continue;
-    if (fetchBad.length === 0 && !fs.existsSync(path.join(ROOT, target))) fetchBad.push(`${jf} fetch('${m[1]}') not on disk`);
+    if (fetchBad.length === 0 && !fs.existsSync(path.join(ROOT, target))) fetchBad.push(`${jf} fetch('${target0}') not on disk`);
   }
 }
 ok("S3 site js fetch targets exist on disk", fetchBad.length === 0, fetchBad.join(","));
