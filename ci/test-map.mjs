@@ -1628,6 +1628,26 @@ for (const m of [...tripJsSrc.matchAll(/className\s*=\s*'([^']+)'/g), ...tripJsS
 }
 ok("S3 site js class tokens covered by css", jsClassBad.length === 0, jsClassBad.join(","));
 
+// r78: 站页 html 静态标记 class token ↔ css 选择器对账（r75 同族换轨道——js 动态
+// 侧已闭，html 静态侧无人咬）。index.html 导航/hero/统计行与 tripN.html 错误态
+// UI（loading-indicator/error-container 等）由模板/手写静态标记产出——重构改
+// html 类名后对应 css 规则失配，静态区块/错误态样式静默裸奔，编译期无感。vendor
+// fontawesome 豁免正则与 r75 同款；tripN.html 七页模板同构逐页咬。js 动态 token
+// 由 r75 咬不重叠（js/html 侧 token 集合零交集取证）；id 面由 r49 dom id 咬
+const htmlClassBad = [];
+for (const hf of ["index.html", "trip1.html", "trip2.html", "trip3.html", "trip4.html", "trip5.html", "trip6.html", "trip7.html"]) {
+  const htxt = fs.readFileSync(path.join(ROOT, hf), "utf8");
+  const cssTxt = hf === "index.html" ? idxCssTxt : tripCssTxt;
+  const cssLabel = hf === "index.html" ? "index.css" : "trip.css";
+  for (const m of htxt.matchAll(/class="([^"]+)"/g)) {
+    for (const tok of m[1].split(/\s+/).filter(Boolean)) {
+      if (/^(fas|far|fal|fad|fab|fa-[a-z0-9-]+)$/.test(tok)) continue;
+      if (htmlClassBad.length === 0 && !new RegExp(`\\.${tok}\\b`).test(cssTxt)) htmlClassBad.push(`${hf} .${tok} not in ${cssLabel}`);
+    }
+  }
+}
+ok("S3 site html class tokens covered by css", htmlClassBad.length === 0, htmlClassBad.join(","));
+
 // ---- S3/S4 css url targets (r56) ----
 // CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
 // 磁盘实存，css 文件内部 url() 无人咬——vendor/fontawesome/all.min.css 引
