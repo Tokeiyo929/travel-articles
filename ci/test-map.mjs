@@ -275,6 +275,27 @@ const ART_BYTES = fs.statSync(path.join(MP, "data", "articles.js")).size;
 const TRACK_PTS = (DB.tracks || []).reduce((n, t) => n + (t.points || t.polyline || []).length, 0);
 ok("S1 budget articles bytes <= 524288", ART_BYTES <= 524288, String(ART_BYTES));
 ok("S1 budget track points <= 12000", TRACK_PTS <= 12000, String(TRACK_PTS));
+// 三源对账门禁（r20）：trips-config.json / articles.js 产物 / tripN.md 三个数据源
+// id 集合一致。build.js 单向消费 config 生成产物，config 改了忘跑 build（产物漂
+// config）或反向补了 md 没进 config（孤儿文章=补录了没进小程序）三源漂移无入口
+// 发现——此前只靠 r18 手动一次性对账，无常驻守卫。数值排序（trip10.md 字符序会
+// 假漂移）；md 缺失、产物 articles[id] 正文失联均由集合不等自然捕获
+const numIds = (arr) => arr.map(Number).sort((a, b) => a - b);
+const CFG_IDS = numIds((JSON.parse(fs.readFileSync(path.join(ROOT, "trips-config.json"), "utf8")).trips || []).map((t) => t.id));
+const JS_IDS = numIds((DB.trips || []).map((t) => t.id));
+const MD_IDS = numIds(
+  fs
+    .readdirSync(ROOT)
+    .filter((f) => /^trip\d+\.md$/.test(f))
+    .map((f) => f.match(/^trip(\d+)\.md$/)[1])
+);
+ok("S1 trips three-source ids", JSON.stringify(CFG_IDS) === JSON.stringify(JS_IDS) && JSON.stringify(CFG_IDS) === JSON.stringify(MD_IDS), `cfg[${CFG_IDS}] js[${JS_IDS}] md[${MD_IDS}]`);
+// 产物正文完整性：articles[id] 是结构化对象（blocks[] 段落数组），断每篇正文
+// 块数下限（现 ~15 块/篇，>5 防空壳——buildTrip 崩了产空 blocks 也会红）
+ok(
+  "S1 trips articles body per id",
+  (DB.trips || []).every((t) => Array.isArray((DB.articles || {})[t.id]?.blocks) && DB.articles[t.id].blocks.length > 5)
+);
 const visited = DB.visited || [];
 ok("S1 visited >= 7 cities", visited.length >= 7, String(visited.length));
 let vOK = true;
