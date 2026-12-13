@@ -1988,6 +1988,40 @@ else
   }
 ok("S3 index trip-card assembly", cardBad === "", cardBad);
 
+// r91: 站页 index.js fetch 失败 catch→emptyTip 错误反馈行为级对账（站页首页错误
+// 路径唯一用户可见出口）。catch 块是 trips.json 加载失败时唯一用户可见反馈：
+// emptyTip.hidden = false 删后错误时提示不显（用户白屏不知出错）、'手帖列表加载
+// 失败：' 前缀丢后文案裸 err.message（用户不知是列表加载挂了）——编译期无感
+// （r82 只咬 escapeHtml 转义、r83 只咬 charset/sanitize 守卫、r84 只咬排序、
+// r88 只咬 stat-places、r90 只咬卡片装配——错误反馈路径唯本断言咬）。行为级：
+// 提取 catch 块体（} catch (err) { 起点锚 1 次唯一、err.message 后 [^;]*; 到
+// 行尾收口——行尾等价变体（; / ); / 模板串尾）全容纳；收口锚不可换
+// console.error(err);：console 行是 catch 块首行（43/44），懒惰 match 首行即
+// 收口致提取体只剩一行；err.message 收口体含 console.error+hidden+textContent
+// 三行完整，eval 改装为函数（参数名 emptyTip 与函数体引用同名——r87 误命名教训，
+// console.error 行替换为 ; 静音 node 噪音不涉行为对账对象、剥尾分号、
+// 包 (emptyTip, err) =>），gate 内实跑：mock tip {hidden:true} + err，断言 hidden 显 +
+// 文案=前缀+message 全串，任一漂移报文带 got 直指，提取失败/eval 异常 try/catch
+// 转 catchTipBad 直指。
+let catchTipBad = "";
+const catchSeg = idxSrc.match(/\} catch \(err\) \{[\s\S]*?err\.message[^;]*;/);
+if (!catchSeg) catchTipBad = "catch 错误反馈块未匹配";
+else
+  try {
+    const catchFn = eval(
+      "((emptyTip, err) => {" +
+        catchSeg[0].slice(15).replace("console.error(err);", ";").replace(/;$/, "") +
+      "})"
+    );
+    const tip = { hidden: true, textContent: "" };
+    catchFn(tip, new Error("boom"));
+    if (tip.hidden !== false) catchTipBad = "hidden 未显: " + JSON.stringify(tip);
+    else if (tip.textContent !== "手帖列表加载失败：boom") catchTipBad = "文案漂移: " + JSON.stringify(tip.textContent);
+  } catch (e) {
+    catchTipBad = `catch 错误反馈 eval 异常: ${e.message}`;
+  }
+ok("S3 index catch emptyTip feedback", catchTipBad === "", catchTipBad);
+
 // ---- S3/S4 css url targets (r56) ----
 // CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
 // 磁盘实存，css 文件内部 url() 无人咬——vendor/fontawesome/all.min.css 引
