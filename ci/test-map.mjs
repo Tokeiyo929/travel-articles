@@ -1061,6 +1061,14 @@ ok(
   "S3 index.html no inline script/style",
   !/<style[\s>]/.test(indexHtml) && !/<script(?![^>]*\bsrc=)[^>]*>/.test(indexHtml)
 );
+// r57: style=" 属性形态零存在（全站 html + 生成器模板）——CSP style-src 'self'
+// 不含 'unsafe-inline' 时 style 属性必被拦（样式静默丢失编译期无感），r30 守卫
+// 只咬 index.html 的 <style> 标签形态；trip 页与 create_trip.py（产物内联的
+// 源头）在内联属性形态上无人咬
+const inlineAttrBad = sitePages.filter(
+  (f) => /style="/.test(fs.readFileSync(path.join(ROOT, f), "utf8"))
+);
+ok("S3 site pages no inline style attr", inlineAttrBad.length === 0, inlineAttrBad.join(","));
 // 外部资产存在+被引用（r30 抽取产物）：引用断了或文件没进库，首页 CSS/脚本裸奔
 ok(
   "S3 index.html external assets exist+referenced",
@@ -1278,6 +1286,20 @@ for (const cf of ["index.css", "trip.css", "vendor/fontawesome/all.min.css"])
   collectCssUrls(cssUrlBad, cf, path.join(ROOT, cf), path.dirname(path.join(ROOT, cf)));
 ok("S3 css url targets exist on disk", cssUrlBad.length === 0, cssUrlBad.join(","));
 
+// r57: CSS var() 使用⊆定义（站页 index.css/trip.css 各自独立对账）——var 未定义
+// 时该声明整条无效、渲染静默空（回退值缺省形态编译期无感）；var(--X) 引用跨文件
+// （vendor）不在面内，fontawesome 自带 :root 自洽不属本站契约。剥块注释再提取
+// （定义字面落在注释里不提取）
+const varBad = [];
+const scanCssVars = (label, cssPath) => {
+  const css = fs.readFileSync(cssPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const use = new Set([...css.matchAll(/var\(--([A-Za-z][A-Za-z0-9-]*)/g)].map((m) => m[1]));
+  const def = new Set([...css.matchAll(/--([A-Za-z][A-Za-z0-9-]*)\s*:/g)].map((m) => m[1]));
+  for (const v of use) if (!def.has(v)) varBad.push(`${label} var(--${v}) undefined`);
+};
+for (const cf of ["index.css", "trip.css"]) scanCssVars(cf, path.join(ROOT, cf));
+ok("S3 css vars use subset of def", varBad.length === 0, varBad.join(","));
+
 const wxssUrlBad = [];
 const scanWxss = [[path.join(MP, "app.wxss"), "app.wxss"]];
 for (const d of fs.readdirSync(path.join(MP, "pages"), { withFileTypes: true }))
@@ -1288,6 +1310,20 @@ for (const [wf, label] of scanWxss) {
   collectCssUrls(wxssUrlBad, `miniprogram/${label}`, wf, path.dirname(wf));
 }
 ok("S4 wxss url targets exist on disk", wxssUrlBad.length === 0, wxssUrlBad.join(","));
+
+// r57: 小程序 wxss var 使用⊆定义并集——page{} 变量跨文件继承（页面 wxss 可用
+// app.wxss page 定义），故对账面是 app.wxss∪pages wxss 定义并集；零使用现状只是
+// 面干净不是豁免。剥块注释再提取（站页 scanCssVars 同款正则）
+const mpVarUse = new Set();
+const mpVarDef = new Set();
+for (const [wf] of scanWxss) {
+  if (!fs.existsSync(wf)) continue;
+  const css = fs.readFileSync(wf, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const m of css.matchAll(/var\(--([A-Za-z][A-Za-z0-9-]*)/g)) mpVarUse.add(m[1]);
+  for (const m of css.matchAll(/--([A-Za-z][A-Za-z0-9-]*)\s*:/g)) mpVarDef.add(m[1]);
+}
+const mpVarBad = [...mpVarUse].filter((v) => !mpVarDef.has(v));
+ok("S4 wxss vars use subset of def", mpVarBad.length === 0, mpVarBad.map((v) => `var(--${v}) undefined`).join(","));
 
 // ---- S3 404 page (r34) ----
 // GitHub Pages 项目站的未匹配路径由 404.html 接管：缺省时 GitHub 默认 404 页
