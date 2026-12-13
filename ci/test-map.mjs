@@ -1563,6 +1563,29 @@ for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.md$/.test(f))) {
 }
 ok("S3 site assets all exist on disk", assetBad.length === 0, assetBad.join(","));
 
+// r75: 站页 js 动态 DOM 类名 ↔ css 选择器对账（渲染样式分裂面，r15 渲染假绿同族
+// 教训）。index.js 模板串 class="a b c" 与 trip.js className/classList.add 字面量
+// 生成 DOM 类名——重构改类名（stamp→cover-stamp）后对应 css 规则失配，卡片邮戳/
+// 灯箱静默裸奔，编译期无感。豁免 fas/far/fal/fab/fad 与 fa-* 前缀（vendor
+// fontawesome 图标类，vendor 实存另有断言链）。复合选择器（.trip-cover .stamp /
+// .lightbox.open）全文搜 \.token\b 即中，行首 grep 会漏
+const jsClassBad = [];
+const idxCssTxt = fs.readFileSync(path.join(ROOT, "index.css"), "utf8");
+const tripCssTxt = fs.readFileSync(path.join(ROOT, "trip.css"), "utf8");
+for (const m of [...fs.readFileSync(path.join(ROOT, "index.js"), "utf8").matchAll(/class="([^"]+)"/g)]) {
+  for (const tok of m[1].split(/\s+/).filter(Boolean)) {
+    if (/^(fas|far|fal|fad|fab|fa-[a-z0-9-]+)$/.test(tok)) continue;
+    if (jsClassBad.length === 0 && !new RegExp(`\\.${tok}\\b`).test(idxCssTxt)) jsClassBad.push(`index.js .${tok} not in index.css`);
+  }
+}
+const tripJsSrc = fs.readFileSync(path.join(ROOT, "trip.js"), "utf8");
+for (const m of [...tripJsSrc.matchAll(/className\s*=\s*'([^']+)'/g), ...tripJsSrc.matchAll(/classList\.add\('([^']+)'\)/g)]) {
+  const tok = (m[1] || "").trim();
+  if (!tok || /\$\{/.test(tok)) continue;
+  if (jsClassBad.length === 0 && !new RegExp(`\\.${tok}\\b`).test(tripCssTxt)) jsClassBad.push(`trip.js .${tok} not in trip.css`);
+}
+ok("S3 site js class tokens covered by css", jsClassBad.length === 0, jsClassBad.join(","));
+
 // ---- S3/S4 css url targets (r56) ----
 // CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
 // 磁盘实存，css 文件内部 url() 无人咬——vendor/fontawesome/all.min.css 引
