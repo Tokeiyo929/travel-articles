@@ -1,0 +1,92 @@
+/* index.html 内联样式抽取（r30 CSP 收紧：style-src 'self' 不容内联面）。
+   内容为原 <style> 块逐字搬移（仅去块内缩进），渲染等价由真渲染截图对拍背书 */
+:root {
+    --paper: #f8f4ec;
+    --ink: #2c2620;
+    --ink-soft: #6b6257;
+    --accent: #a4452c;
+    --line: #e2d9c8;
+    --card: #fffdf8;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, Georgia, serif;
+    line-height: 1.8;
+    -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+/* 顶栏 */
+.site-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    padding: 28px 0 20px; border-bottom: 3px double var(--line);
+}
+.site-title { font-size: 1.5rem; letter-spacing: 0.35em; font-weight: 700; }
+.site-title a { color: var(--ink); text-decoration: none; }
+.site-nav a { color: var(--ink-soft); text-decoration: none; font-size: 0.92rem; margin-left: 22px; letter-spacing: 0.12em; }
+.site-nav a:hover { color: var(--accent); }
+
+/* 头图区 */
+.hero { padding: 64px 0 48px; }
+.hero .kicker {
+    font-size: 0.85rem; letter-spacing: 0.4em; color: var(--accent);
+    margin-bottom: 14px;
+}
+.hero h1 { font-size: clamp(2rem, 5vw, 3rem); font-weight: 700; letter-spacing: 0.08em; }
+.hero p { margin-top: 16px; color: var(--ink-soft); max-width: 640px; font-size: 1.02rem; }
+.hero .stat-row { margin-top: 26px; display: flex; gap: 34px; font-size: 0.9rem; color: var(--ink-soft); }
+.hero .stat-row b { color: var(--ink); font-size: 1.15rem; font-weight: 700; }
+
+/* 游记卡片 */
+.section-label {
+    display: flex; align-items: center; gap: 14px;
+    margin: 26px 0 22px; font-size: 0.85rem; letter-spacing: 0.3em; color: var(--ink-soft);
+}
+.section-label::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+.trip-list { display: grid; gap: 34px; padding-bottom: 72px; }
+.trip-card {
+    background: var(--card); border: 1px solid var(--line);
+    display: grid; grid-template-columns: 380px 1fr; overflow: hidden;
+    transition: box-shadow .25s ease, transform .25s ease;
+}
+.trip-card:hover { box-shadow: 0 14px 34px rgba(60, 45, 25, 0.12); transform: translateY(-2px); }
+.trip-cover { position: relative; min-height: 250px; overflow: hidden; }
+.trip-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.trip-cover .stamp {
+    position: absolute; top: 14px; left: 14px;
+    background: rgba(44, 38, 32, 0.78); color: #f4ede1;
+    font-size: 0.78rem; letter-spacing: 0.18em; padding: 5px 12px;
+}
+.trip-body { padding: 30px 32px; display: flex; flex-direction: column; }
+.trip-body h2 { font-size: 1.42rem; line-height: 1.5; }
+.trip-body h2 a { color: var(--ink); text-decoration: none; }
+.trip-body h2 a:hover { color: var(--accent); }
+.trip-meta { margin-top: 10px; font-size: 0.86rem; color: var(--ink-soft); letter-spacing: 0.06em; }
+.trip-meta i { margin-right: 6px; color: var(--accent); }
+.trip-excerpt { margin-top: 14px; color: var(--ink-soft); font-size: 0.98rem; flex: 1; }
+.spot-tags { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px; }
+.spot-tags span {
+    font-size: 0.78rem; color: var(--accent); border: 1px solid currentColor;
+    padding: 2px 10px; letter-spacing: 0.08em; opacity: 0.85;
+}
+.read-more { margin-top: 18px; font-size: 0.9rem; color: var(--accent); text-decoration: none; letter-spacing: 0.1em; }
+.read-more:hover { text-decoration: underline; }
+
+footer {
+    border-top: 3px double var(--line); padding: 26px 0 40px;
+    text-align: center; color: var(--ink-soft); font-size: 0.85rem; letter-spacing: 0.1em;
+}
+
+.empty-tip { color: var(--ink-soft); padding: 40px 0 80px; text-align: center; }
+
+@media (max-width: 760px) {
+    .trip-card { grid-template-columns: 1fr; }
+    .trip-cover { min-height: 210px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .trip-card { transition: none; }
+}

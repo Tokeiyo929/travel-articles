@@ -974,6 +974,55 @@ ok(
     goHomeBody.includes("wx.reLaunch")
 );
 
+// ---- S3 site page wiring (index.html, r30) ----
+// 首页 CSP 与 trip 页模板同源对账（r30）：首页原先 script/style 带 'unsafe-inline'
+// （内联 <style>/<script> 逼出来的宽授权），trip 页模板已收紧到 'self'——同一站点
+// 两种授权面是漂移态，对账断言把两形态钉在同一 CSP 上
+const indexHtml = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+const tplSrc = fs.readFileSync(path.join(ROOT, "create_trip.py"), "utf8");
+const cspOf = (s) => (s.match(/Content-Security-Policy"\s+content="([^"]+)"/) || [])[1] || "";
+ok(
+  "S3 index.html CSP parity with trip template",
+  cspOf(indexHtml) !== "" && cspOf(indexHtml) === cspOf(tplSrc)
+);
+// 全站页 no-unsafe-inline：index.html 对账只守首页侧，模板/已生成 trip 页单独
+// 加宽（两处同时加宽保 parity）仍会漏——三个面都直查
+const sitePages = ["index.html", "create_trip.py"].concat(
+  fs.readdirSync(ROOT).filter((f) => /^trip\d+\.html$/.test(f))
+);
+const unsafePages = sitePages.filter(
+  (f) => fs.readFileSync(path.join(ROOT, f), "utf8").includes("'unsafe-inline'")
+);
+ok("S3 site pages no unsafe-inline", unsafePages.length === 0, unsafePages.join(","));
+// 内联面退役守卫（r30）：script-src/style-src 'self' 生效前提是零内联面——
+// 无 src 的 <script> 或 <style> 块回潮即红（CSP 面守授权，本条守实现形态）
+ok(
+  "S3 index.html no inline script/style",
+  !/<style[\s>]/.test(indexHtml) && !/<script(?![^>]*\bsrc=)[^>]*>/.test(indexHtml)
+);
+// 外部资产存在+被引用（r30 抽取产物）：引用断了或文件没进库，首页 CSS/脚本裸奔
+ok(
+  "S3 index.html external assets exist+referenced",
+  /<link rel="stylesheet" href="index\.css">/.test(indexHtml) &&
+    /<script defer src="index\.js"><\/script>/.test(indexHtml) &&
+    fs.existsSync(path.join(ROOT, "index.css")) &&
+    fs.existsSync(path.join(ROOT, "index.js"))
+);
+// 抽取内容契约：index.js 保留 loadTrips/fetch/四个 DOM id 接线，index.css 保留
+// 主题变量与卡片骨架——抽取丢内容（或空文件占位）即红
+const idxJs = fs.existsSync(path.join(ROOT, "index.js"))
+  ? fs.readFileSync(path.join(ROOT, "index.js"), "utf8")
+  : "";
+const idxCss = fs.existsSync(path.join(ROOT, "index.css"))
+  ? fs.readFileSync(path.join(ROOT, "index.css"), "utf8")
+  : "";
+ok(
+  "S3 index.js/css content contract",
+  idxJs.includes("loadTrips") && idxJs.includes("trips-config.json") &&
+    ["trip-list", "empty-tip", "stat-trips", "stat-places"].every((id) => idxJs.includes(id)) &&
+    idxCss.includes("--paper") && idxCss.includes(".trip-card")
+);
+
 // ---- S4 retirement ----
 for (const f of ["map-logic.js", "map-draw.js", "map-gesture.js", "map-frame.js"]) {
   ok("S4 retired " + f, !fs.existsSync(path.join(IDX, f)));
