@@ -114,6 +114,19 @@ ok(
     MD.LABEL_STYLE.textAlign === MD.CALLOUT_STYLE.textAlign &&
     MD.LABEL_STYLE.color === MD.CALLOUT_STYLE.color
 );
+// 标签文字/半宽契约（cairn label dates 同款：点旁文字可读「住多久」）：labelText
+// 城市名+天数后缀（days 缺位退纯城名）；labelHalfWidth CJK 10/ASCII 6 + padding
+// 取半——「新加坡」3 字 = (30+6)/2 = 18 与 LABEL_STYLE 基线一致，「新加坡 · 4天」
+// = (4×10+4×6+6)/2 = 35；anchorX 错了 below 标签会偏出标记点
+ok(
+  "S0 labelText/labelHalfWidth contract",
+  typeof MD.labelText === "function" && typeof MD.labelHalfWidth === "function" &&
+    MD.labelText({ name: "河内", days: 4 }) === "河内 · 4天" &&
+    MD.labelText({ name: "B" }) === "B" &&
+    MD.labelHalfWidth("新加坡") === 18 &&
+    MD.labelHalfWidth("新加坡 · 4天") === 35 &&
+    MD.labelHalfWidth("") === 3
+);
 // 城市点分级契约（cairn "sized by the days you were there"）：≥4→32 / 2-3→28 /
 // 1→24，缺省/非数兜底 24；24px 是触达下限（16px 教训），分级只增不减
 ok(
@@ -339,17 +352,32 @@ ok(
   JSON.stringify(visited.map((c) => c.days))
 );
 // 标签分派互斥（callout/label 同 marker 互斥）：每个 marker 恰有其一，样式字段
-// 各自正确；label anchorY 跟尺寸走（marker 半高 + 2px 间隙）；重叠城市对专断言
-// （生产数据单点：新加坡 below-label、新山 callout）
+// 各自正确；label anchorY 跟尺寸走（marker 半高 + 2px 间隙）、anchorX 跟文字宽
+// 走（-半宽水平居中，独立字面量对拍非 MD.labelHalfWidth 引用——4506ed2 同款
+// 教训，回滚后引用 undefined TypeError 崩溃而非优雅红，独立实现也防 tautology）；
+// 重叠城市对专断言（生产数据单点：新加坡 below-label、新山 callout）
+const halfOf = (t) => {
+  let w = 0;
+  for (const ch of t) w += ch.codePointAt(0) >= 0x2e80 ? 10 : 6;
+  return Math.round((w + 6) / 2);
+};
 ok(
   "S1 markers label dispatch exclusive",
   prodMarkers.length > 0 && prodMarkers.every((m) =>
     (!!m.callout) !== (!!m.label) &&
-    (!m.label || (m.label.content && m.label.anchorX === -18 && m.label.anchorY === m.width / 2 + 2 &&
+    (!m.label || (m.label.content && m.label.anchorX === -halfOf(m.label.content) && m.label.anchorY === m.width / 2 + 2 &&
       m.label.bgColor === "#fffdf8d9" && m.label.fontSize === 10)) &&
     (!m.callout || (m.callout.display === "ALWAYS" &&
       m.callout.bgColor === "#fffdf8d9" && m.callout.borderWidth === 0 &&
       m.callout.fontSize === 10 && m.callout.content))
+  )
+);
+// 标签文字带天数后缀（cairn label dates 同款）：全量生产 markers 的标签文字 =
+// 「城名 · N天」——文字出口与点尺寸分级同一份天数，漏后缀=文字层静默退回纯城名
+ok(
+  "S1 markers label text with days",
+  prodMarkers.length === visited.length && prodMarkers.every((m, i) =>
+    (m.callout || m.label).content === `${visited[i].name} · ${visited[i].days}天`
   )
 );
 const sgIdx = visited.map((c, i) => (c.name === "新加坡" ? i : -1)).filter((i) => i >= 0);
@@ -361,11 +389,13 @@ ok(
     prodMarkers[jbIdx[0]].callout && !prodMarkers[jbIdx[0]].label
 );
 // 新加坡 4 天顶档 32px：label anchorY = 32/2+2 = 18（顶档下 32 天封顶值恒定，
-// 未来再加行程不变）
+// 未来再加行程不变）；anchorX = -35 = 「新加坡 · 4天」半宽（4 CJK×10 + 4 ASCII×6
+// + 2×3 padding，/2）——天数后缀让文字变长，anchorX 错位标签会偏出标记点
 ok(
-  "S1 Singapore top-tier 32px label anchorY 18",
+  "S1 Singapore top-tier 32px label anchorY 18 anchorX -35",
   sgIdx.length === 1 && prodMarkers[sgIdx[0]].width === 32 && prodMarkers[sgIdx[0]].height === 32 &&
-    prodMarkers[sgIdx[0]].label.anchorY === 18
+    prodMarkers[sgIdx[0]].label.anchorY === 18 && prodMarkers[sgIdx[0]].label.anchorX === -35 &&
+    prodMarkers[sgIdx[0]].label.content === "新加坡 · 4天"
 );
 // 标记尺寸分级（cairn sized by days）：width===height 且落三档集合；对拍用独立
 // 字面量档位逻辑（非 MD.sizeForDays 引用——回滚后引用是 undefined TypeError
@@ -435,7 +465,8 @@ ok(
 );
 ok(
   "S2 callout ALWAYS + content",
-  FM[0] && FM[0].callout && FM[0].callout.display === "ALWAYS" && FM[0].callout.content === "A"
+  FM[0] && FM[0].callout && FM[0].callout.display === "ALWAYS" && FM[0].callout.content === "A · 1天" &&
+    FM[1] && FM[1].callout && FM[1].callout.content === "B"
 );
 ok(
   "S2 callout cairn label style",
@@ -446,11 +477,12 @@ ok(
     FM[1] && FM[1].callout && FM[1].callout.bgColor === "#fffdf8d9"
 );
 // 夹具分派互斥断言（字面量断言非 MD.LABEL_STYLE 引用——回滚后引用常量是
-// undefined TypeError 崩溃而非优雅红，4506ed2 同款教训，字面量更硬）
+// undefined TypeError 崩溃而非优雅红，4506ed2 同款教训，字面量更硬）：C · 5天
+// = 1 ASCII×6 + 空格·空格·5 4×6 + 天 10 + padding 6 = 46，半宽 23 → anchorX -23
 ok(
   "S2 label below dispatch",
-  FM[2] && FM[2].label && FM[2].label.content === "C" &&
-    FM[2].label.anchorX === -18 && FM[2].label.anchorY === 18 &&
+  FM[2] && FM[2].label && FM[2].label.content === "C · 5天" &&
+    FM[2].label.anchorX === -23 && FM[2].label.anchorY === 18 &&
     FM[2].label.bgColor === "#fffdf8d9" && !FM[2].callout
 );
 const FJ = [

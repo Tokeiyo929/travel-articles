@@ -73,8 +73,9 @@ const CALLOUT_STYLE = {
 // 惯例）：新加坡/新山相距 17.8km（新柔长堤都会区），首帧全国视野两标记相距
 // ~1px 完全重叠，两个 callout 恒显必然叠字。南城（新加坡）标签挪点下方——label
 // 组件 anchorX/anchorY 像素偏移（原点=marker 位置，文字盒左上角对齐）：anchorY
-// 14 = marker 半高 12 + 2px 间隙，anchorX -18 = 3 字×10px + 2×3 padding 的半宽
-// 水平居中；北城（新山）保持 callout 点上方。一上一下垂直错开，读成「一个都会
+// = marker 半高 + 2px 间隙（按实际尺寸覆写），anchorX = -文字半宽（labelHalfWidth
+// 按内容算，天数后缀让文字长度随城市变化）；北城（新山）保持 callout 点上方
+// （callout 由组件自动水平居中，不走 anchorX）。一上一下垂直错开，读成「一个都会
 // 区两个名字」，双导航入口保留（重叠点点击歧义靠缩放解决，与所有地图产品同款
 // 行为）。label 与 callout 同 marker 互斥（callout 优先），分派互不干扰；样式
 // 字段与 CALLOUT_STYLE 同源，标签视觉一致
@@ -89,6 +90,25 @@ const LABEL_STYLE = {
   anchorX: -18,
   anchorY: 14
 };
+
+// 标签文字（cairn label dates 同款：点旁文字可读「住多久」）：城市名 + 停留天数
+// 后缀——尺寸分级只在点大小里编码「住过 vs 路过」，文字出口让语义直接可读；
+// days 缺位（夹具）退纯城名
+function labelText(c) {
+  return c && c.days ? `${c.name} · ${c.days}天` : (c && c.name) || "";
+}
+
+// 文字半宽估算（px，fontSize 10）：CJK 每字 10、ASCII/半角 6，加左右 padding 后
+// 取半——label 的 anchorX 是文字盒左上角相对标记点的偏移，水平居中需 -半宽
+// （「新加坡」3 字 = (3×10+6)/2 = 18，与 LABEL_STYLE 基线值一致；天数后缀让
+// 宽度跟着内容走）。callout 由组件自动居中，不用这里
+function labelHalfWidth(text) {
+  let w = 0;
+  for (const ch of String(text || "")) {
+    w += ch.codePointAt(0) >= 0x2e80 ? 10 : 6;
+  }
+  return Math.round((w + LABEL_STYLE.padding * 2) / 2);
+}
 
 // 大圆弧（航旅纵横同款航线形态）：两端转 3D 单位向量 slerp 均匀采样，
 // 中途点自然向高纬鼓出（如大阪→符拉迪沃斯托克弧线偏北），极区/对跖不特殊化
@@ -125,10 +145,12 @@ function gcArc(lat1, lng1, lat2, lng2) {
 }
 
 // 城市标记：id = visited 下标（markertap 回传查城市，页面用 _visited[id] 对上）。
-// 尺寸按停留天数分级（sizeForDays）；标签分派：默认 callout 恒显点上方
-// （CALLOUT_STYLE）；label === "below" 的重叠城市走 label 放点下方（LABEL_STYLE），
-// 互斥分派两标签不错位也不叠字。label 的 anchorY 跟尺寸走（半高 + 2px 间隙：
-// 24px 点=14、32px 点=18），LABEL_STYLE 里是 24px 基线值，这里按实际尺寸覆写
+// 尺寸按停留天数分级（sizeForDays）；标签文字带天数后缀（labelText，cairn label
+// dates 同款）；标签分派：默认 callout 恒显点上方（CALLOUT_STYLE），label ===
+// "below" 的重叠城市走 label 放点下方（LABEL_STYLE），互斥分派两标签不错位也不
+// 叠字。label 的 anchorY 跟尺寸走（半高 + 2px 间隙：24px 点=14、32px 点=18）、
+// anchorX 跟文字宽走（-labelHalfWidth 水平居中），LABEL_STYLE 里是 24px/3 字基线
+// 值，这里按实际尺寸与内容覆写
 function buildMarkers(visited) {
   return (visited || []).map((c, i) => {
     const size = sizeForDays(c.days);
@@ -140,10 +162,11 @@ function buildMarkers(visited) {
       width: size,
       height: size
     };
+    const text = labelText(c);
     if (c.label === "below") {
-      m.label = { content: c.name, ...LABEL_STYLE, anchorY: size / 2 + 2 };
+      m.label = { content: text, ...LABEL_STYLE, anchorY: size / 2 + 2, anchorX: -labelHalfWidth(text) };
     } else {
-      m.callout = { content: c.name, ...CALLOUT_STYLE };
+      m.callout = { content: text, ...CALLOUT_STYLE };
     }
     return m;
   });
@@ -225,4 +248,4 @@ function fitView(visited) {
   };
 }
 
-module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, CALLOUT_STYLE, LABEL_STYLE, SIZE_TIERS, sizeForDays, FIT_PAD, gcArc, buildMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };
+module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, CALLOUT_STYLE, LABEL_STYLE, SIZE_TIERS, sizeForDays, labelText, labelHalfWidth, FIT_PAD, gcArc, buildMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };
