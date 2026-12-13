@@ -1334,6 +1334,52 @@ try {
   psBad = `onPageScroll eval 异常: ${e.message}`;
 }
 ok("S3 mp trip onPageScroll backtop", psBad === "", psBad);
+// r101: mp trip.js goHome 双分支导航行为级对账（品牌名回首页唯一入口，r46
+// goHome 三 token includes 字面之上的运行时兑现）。动机——两分支任一漂移直接
+// 挂回流：栈判边界漂/条件坍缩（>1 恒真化）则分享卡冷启动落地栈长 1 的用户点品牌
+// 名走 navigateBack（单页栈返回=死退出，注释明言"两种来源都能逛地图"）、
+// reLaunch url 丢则 reLaunch:undefined 弹不到地图、navigateBack 调用丢则正常
+// 流用户点品牌名无任何反应——编译期无感（r46 字面只咬三 token 存在性：恒真化
+// 改写后三 token 俱在、wx.reLaunch({}) 剩调用无 url、navigateBack 死调后字面
+// 仅剩 reLaunch 分支仍在——分支行为唯本断言咬）。取证——grep 既有断言面（纪
+// 律）：1406 goHome includes 三 token 字面（撤，恰本断言所兑现的字面层）、
+// 1377 r21 share path 字面（撤）、1392 r26 ghost 三清（撤）、2718 r46 路由字
+// 符串对账（撤）、2954 onLoad 兜底 reLaunch 注释（撤）；主体取证——失效态四
+// 形态单行实测产出确定性（>1 条件坍缩 || true→冷启动态误 back、url 丢→
+// undefined 显形、navigateBack 死调 if(false)→首态空串、负控括号包裹→行为
+// 等价——死出口三变体均保 r46 字面三 token 在场，独占面靠红条数=1 实锤），
+// 红绿走人为失效态。机
+// 制——ci/test-map.mjs 新增 S3 mp trip goHome dual-branch（紧贴 r100
+// onPageScroll 段同族，复用 mpTripSrc）：indexOf 收口（头 "goHome() {" split
+// 计数=1 唯一性先证、到首个 Page 方法收口无正则零反斜杠——r99/r100 同款），
+// eval 改装为 function(getCurrentPages, wx)（两自由变量全走参数遮蔽），mock
+// wx 记录 navigateBack/reLaunch 调用（url 进记录串），gate 内实跑两态（栈长
+// 2→back、栈长 1→reLaunch:/pages/index/index，navs join 竖线全串比对），任
+// 一漂移报文带 got 直指，提取失败/eval 异常 try/catch 转 ghBad 直指。
+let ghBad = "";
+try {
+  const ghH = "goHome() {";
+  if (mpTripSrc.split(ghH).length - 1 !== 1) { ghBad = "goHome 收口不唯一"; }
+  else {
+    const ghi = mpTripSrc.indexOf(ghH);
+    const ghj = mpTripSrc.indexOf("\n  },", ghi);
+    if (ghj < 0) ghBad = "goHome 未收口";
+    else {
+      const ghFn = eval("(function (getCurrentPages, wx) {" + mpTripSrc.slice(ghi + ghH.length, ghj) + "})");
+      const ghRun = (n) => {
+        const wx = { navs: [], navigateBack: function () { this.navs.push("back"); }, reLaunch: function (o) { this.navs.push("reLaunch:" + o.url); } };
+        ghFn.call({}, () => [{}, {}, {}].slice(0, n), wx);
+        return wx.navs.join(",");
+      };
+      const ghGot = [ghRun(2), ghRun(1)].join("|");
+      if (ghGot !== 'back|reLaunch:/pages/index/index')
+        ghBad = "品牌名回流漂移: " + ghGot;
+    }
+  }
+} catch (e) {
+  ghBad = `goHome eval 异常: ${e.message}`;
+}
+ok("S3 mp trip goHome dual-branch", ghBad === "", ghBad);
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
