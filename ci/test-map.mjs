@@ -1822,6 +1822,25 @@ for (const id of Object.keys(DB.articles || {}))
   });
 ok("S4 db block media urls exist on disk", mpMediaBad.length === 0, mpMediaBad.join(", "));
 
+// r62: 小程序数据双正则 id 对账——articles 键集 ⊆ trips[].id（next 链可达面）与
+// visited[].trip → articles 键（地图点按导航端点）。trip.js next 按 trips 数组序
+// 环形 +1 后 loadTrip 直取 DB.articles[id]（onLoad 兜底 reLaunch 只护冷启动
+// query，goNext 链路无守卫——trips→articles 单向已由 S1 body-per-id 咬住，此处
+// 不重复）；反向幽灵键（articles 有正文、trips 无位次）三源 id 对账只读 trips
+// 数组照绿——正文永不被 next 链走到（死内容编译期无感）。visited[].trip 是
+// onMarkerTap navigateTo 的 id 源头，指向不存在键 → 落 trip 页 onLoad 兜底
+// reLaunch 弹回地图（toast 报「打开手帖」实却弹回，交互死角）。trip 值缺位是
+// 「手帖未至」常态不咬，非空才对账
+const mpIdBad = [];
+const mpTripIds = (DB.trips || []).map((t) => String(t.id));
+const mpArtKeys = Object.keys(DB.articles || {});
+for (const a of mpArtKeys) if (!mpTripIds.includes(a)) mpIdBad.push(`articles 键 ${a} 不在 trips 序`);
+for (const c of DB.visited || []) {
+  const vt = c.trip == null ? "" : String(c.trip);
+  if (vt && !(vt in (DB.articles || {}))) mpIdBad.push(`visited[${c.name || "?"}].trip ${vt} 无 articles 键`);
+}
+ok("S4 db trips/articles/visited trip id correspondence", mpIdBad.length === 0, mpIdBad.join(", "));
+
 // ---- S5 站页 DOM id 契约（r49）：wxml 根字段洞（r43）的站页同构静默面 ----
 // trip.js/index.js getElementById 引用 id 在对应 HTML 不存在 → null 解引用运行时
 // 炸，站页无编译器咬（删 HTML 元素忘改 JS / 改 JS 变量名忘改 HTML 双向同族）。
