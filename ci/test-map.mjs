@@ -1402,6 +1402,32 @@ for (const m of appCss.matchAll(/\.([A-Za-z_][A-Za-z0-9_-]*)/g))
   if (!usedAll.has(m[1])) deadCss.push(`app.wxss .${m[1]}`);
 ok("S4 wxss dead rule inventory", deadCss.length === 0, deadCss.join(","));
 
+// 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
+// 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
+// 双向咬：js 侧每条 "/pages/X/X" 字面量要求在 app.json pages 注册（删页/改名忘改
+// 路由方向）；app.json 注册页要求 .js/.wxml 磁盘实存（幽灵注册方向，.json/.wxss
+// 平台允许缺省）。字面量级：页面段必须紧邻引号起手（注释裸提路由不在扫描面），
+// query 拼接态只取页面段；经变量拼接构造的路由会假红，本库路由全为字面量前缀。
+const appJson = JSON.parse(fs.readFileSync(path.join(MP, "app.json"), "utf8"));
+const routeBad = [];
+const scanJs = [path.join(MP, "app.js")];
+for (const d of fs.readdirSync(path.join(MP, "pages"), { withFileTypes: true }))
+  if (d.isDirectory()) scanJs.push(path.join(MP, "pages", d.name, d.name + ".js"));
+for (const f of scanJs) {
+  if (!fs.existsSync(f)) continue;
+  const rel = path.relative(MP, f);
+  // app.json 注册名无前导斜杠、js 字面量带，比较前归一化剥斜杠（首版漏剥全量假红）
+  for (const m of fs.readFileSync(f, "utf8").matchAll(/(['"`])(\/pages\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+)/g))
+    if (!appJson.pages.includes(m[2].replace(/^\//, ""))) routeBad.push(`${rel} ${m[2]}`);
+}
+ok("S4 route string inventory", routeBad.length === 0, routeBad.join(","));
+
+const ghostPages = [];
+for (const p of appJson.pages)
+  for (const ext of ["js", "wxml"])
+    if (!fs.existsSync(path.join(MP, p + "." + ext))) ghostPages.push(`${p}.${ext}`);
+ok("S4 app.json page files inventory", ghostPages.length === 0, ghostPages.join(","));
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
