@@ -4,6 +4,7 @@
 // 自动化窗口先手动起（配方同 shot.mjs 头注释）：cli.bat auto --project ... --auto-port 9420
 // 用法：node ci/probe-region.mjs
 import automator from "miniprogram-automator";
+import fs from "node:fs";
 
 const mini = await automator.connect({ wsEndpoint: "ws://127.0.0.1:9420" });
 try {
@@ -24,6 +25,12 @@ try {
     if (d._dbg) region = d._dbg;
   }
   console.log("region:", JSON.stringify(region));
+  // 落盘给下游真渲染对账消费（probe_marker_census.py 的投影锚点，单源不复制数字）
+  if (region) fs.writeFileSync("ci/out/region.json", JSON.stringify(region));
+  // 页面装配好的 markers 一并落盘（id/lat/lng/尺寸/标签文字）——普查的点名单源就是
+  // 渲染层真实装配，python 侧不复刻 buildMarkers/transitCities（复刻即两套真相）
+  const md = await page.data();
+  fs.writeFileSync("ci/out/markers.json", JSON.stringify(md.markers || []));
   // 顺带取 scale（可选失败）
   await mini.evaluate(() => {
     wx.createMapContext("map").getScale({
