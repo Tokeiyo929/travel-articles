@@ -214,14 +214,16 @@ function transitCities(journeys, visited) {
 }
 
 // 经停微点标记：id = visited.length 起的连续整数（与 visited 的 0..n-1 不冲突，
-// markertap 对 transit id 查 _visited 落空静默返回）；无 callout/label——微点
-// 只是航线端点锚，不加文字保持全页 declutter 语义
+// markertap 对 transit id 查 _visited 落空后按 id-base 查 _transit 点按出城名）；
+// 无 callout/label——微点默认只是航线端点锚，不加文字保持全页 declutter 语义
+//（城名渐进披露：点按才见名字，与 Google Maps POI 小点同款交互）
 function buildTransitMarkers(journeys, visited) {
   const base = (visited || []).length;
   return transitCities(journeys, visited).map((e, k) => ({
     id: base + k,
     latitude: e.lat,
     longitude: e.lng,
+    name: e.name,
     ...TRANSIT_STYLE
   }));
 }

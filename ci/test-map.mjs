@@ -202,7 +202,8 @@ ok(
   );
 }
 // buildTransitMarkers id 基线契约：id 从 visited.length 起连续（与 visited 的
-// 0..n-1 不冲突，markertap 查 _visited 落空静默返回）；无 callout/label 字段
+// 0..n-1 不冲突，markertap 查 _visited 落空后按 id-base 查 _transit 点名）；
+// name 随点走（渐进披露点名数据源）；无 callout/label 字段
 {
   const TM = MD.buildTransitMarkers
     ? MD.buildTransitMarkers(
@@ -213,6 +214,7 @@ ok(
   ok(
     "S0 buildTransitMarkers id base contract",
     TM.length === 2 && TM[0].id === 1 && TM[1].id === 2 &&
+      TM[0].name === "X" && TM[1].name === "Y" &&
       TM.every((m) => m.icon === "/assets/transit-dot.png" && m.width === 12 && m.height === 12 &&
         m.anchor.x === 0.5 && m.anchor.y === 0.5 && !m.callout && !m.label)
   );
@@ -407,16 +409,25 @@ ok(
 // 经停微点生产数据对拍（数量快照钉住端点集——新 journey 落地门禁红一次逼一次
 // 人工复核）：当前 24 个端点名，金边/新加坡/河内与 visited 同名 0km、海参崴与
 // 符拉迪沃斯托克 2.9km 同城异写，四者被 40km 半径剔除后恰 20 个；id 从
-// visited.length 起连续（markertap 落 _visited 之外静默返回的语义前提），12px
-// 微点皮肤、无 callout/label
+// visited.length 起连续（markertap 落 _visited 之外按 id-base 查 _transit 的语义
+// 前提），12px 微点皮肤、无 callout/label；name 全量在位（点名数据源不可缺位——
+// name 缺位则点按 toast 出「undefined · 经停」）
 const prodTransit = MD.buildTransitMarkers ? MD.buildTransitMarkers(journeys, visited) : [];
 ok(
   "S1 transit markers count & ids",
   prodTransit.length === 20 &&
     prodTransit.every((m, k) => m.id === visited.length + k &&
       m.icon === "/assets/transit-dot.png" && m.width === 12 && m.height === 12 &&
-      m.anchor.x === 0.5 && m.anchor.y === 0.5 && !m.callout && !m.label),
+      m.anchor.x === 0.5 && m.anchor.y === 0.5 && !m.callout && !m.label && !!m.name),
   String(prodTransit.length)
+);
+// 点名抽核：莫斯科/伊斯坦布尔/迪拜/雅加达四处包络外经停城的名字必须真实在位
+// （20 个 name 里找得到这四处，防端点数据被静默换名后点名失效）
+ok(
+  "S1 transit names spot check",
+  ["莫斯科", "伊斯坦布尔", "迪拜", "雅加达"].every((n) =>
+    prodTransit.some((m) => m.name === n)
+  )
 );
 // 端点全覆盖（本轮动机的反向断言）：每个 journeys 端点城市要么落 visited 半径内
 // （到访光晕点已覆盖），要么恰有一个微点坐标精确重合——「弧线飞进画面无点可落」
@@ -748,6 +759,15 @@ ok(
   "S3 js transit wiring",
   js.includes("buildTransitMarkers") &&
     /markers:\s*buildMarkers\(visited\)\.concat\(buildTransitMarkers\(/.test(js)
+);
+// 微点点名接线（渐进披露）：onLoad 建 _transit id→城名索引（与 markers 装配
+// 同源同份），onMarkerTap 查 _visited 落空后按 id-visited.length 查 _transit
+// 出「城名 · 经停」toast——撤任一侧则微点回退死点（点了零反馈的交互死角）
+ok(
+  "S3 js transit tap toast wiring",
+  /this\._transit\s*=\s*buildTransitMarkers\(/.test(js) &&
+    /_transit\s*\|\|\s*\[\]\)\[id\s*-\s*this\._visited\.length\]/.test(js) &&
+    js.includes("· 经停")
 );
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays

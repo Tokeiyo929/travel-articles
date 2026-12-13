@@ -23,6 +23,8 @@ Page({
     // 莫斯科/迪拜段与 61°N 弧顶、雅加达弧都在 visited 城市包络之外，只并城市点
     // 则航段被屏边裁断）
     const fit = fitView(visited, DB.journeys || []);
+    // 经停微点点名（id→城名索引，markertap 渐进披露用）：与 markers 装配同源同份
+    this._transit = buildTransitMarkers(DB.journeys || [], visited);
     // 窗口信息一次取齐（getSystemInfoSync 已废弃，官方迁移指南推荐 getWindowInfo）；
     // 极老基础库保底走 getSystemInfoSync
     let win;
@@ -51,13 +53,18 @@ Page({
       centerLng: fit.center.longitude
     });
   },
-  // 标记点按：markerId 即 visited 下标。500ms 节流：双击缩放与标记点按并存，
-  // 双击第一击也点按，防 navigateTo 双跳
+  // 标记点按：markerId 即 visited 下标；visited 落空后按 transit 基线查微点——
+  // 经停城不开手帖但点名给反馈（渐进披露，Google Maps POI 小点同款），死点
+  // 是交互死角。500ms 节流：双击缩放与标记点按并存，双击第一击也点按，防双跳
   onMarkerTap(e) {
     if (!this._visited) return;
     const id = e && e.detail && e.detail.markerId != null ? e.detail.markerId : e.markerId;
     const m = this._visited[id];
-    if (!m) return;
+    if (!m) {
+      const t = (this._transit || [])[id - this._visited.length];
+      if (t) wx.showToast({ title: `${t.name} · 经停`, icon: "none" });
+      return;
+    }
     const now = Date.now();
     if (this._lastOpen && now - this._lastOpen < 500) return;
     this._lastOpen = now;
