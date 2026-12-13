@@ -1477,6 +1477,28 @@ try {
   if (gsGot !== '[{"galCur.2":1}]|[]') gsBad = "轮播序漂移: " + gsGot;
 } catch (e) { gsBad = "onGalSwipe 异常: " + e.message; }
 ok("S3 mp trip onGalSwipe carousel", gsBad === "", gsBad);
+// mp trip.js onShareTimeline 朋友圈分享行为级对账（r106）：朋友圈卡唯一出口三件套（title 吃 trip.title→卡标题、query 吃 "id="+_tripId→冷落地参数、imageUrl 吃 trip.cover→卡图），r21 转发通道 path 字面之上的朋友圈对称通道兑现、r103 onLoad 兜底链的入参供给端。
+// 动机——三件任一漂移直接挂朋友圈冷落地：query 换源 "id=1" 则 goNext 换篇后朋友圈分享永远落第一篇（源注释明言"朋友圈通道 onShareTimeline 的 query 已同源 _tripId，两条分享通道对称"——与转发通道 path 漂移同构的错落）、title 换源则卡片标题显形内部 id、imageUrl 换源则卡图错——编译期无感（r21 只咬转发 path 字面、1521 行仅注释、onShareTimeline gate 零断言，唯本断言咬）。
+// 取证——grep 既有断言面（[[gate-new-assertion-must-grep-existing]] 纪律）：1525 r21 path 字面（撤——转发通道且锚不动 path 行）、1161/1166 r97 _tripId（撤——loadTrip 消费侧）、1521 注释（撤——非断言）；主体取证——失效态三形态单行实测产出确定性（query 换源→"id=1"、title 换源→"bad"、imageUrl 换源→"T1"、负控括号包裹→行为等价），红绿走人为失效态。
+// 机制——ci/test-map.mjs 新增 S3 mp trip onShareTimeline（紧贴 r105 onGalSwipe 段同族，复用 mpTripSrc）：头 onShareTimeline() { split 计数=1 唯一性先证、indexOf("\n  }") 收口（Page 末位方法无逗号——"\n  }" 不匹配体 return 的四空格 "};", r99 加强版），eval 改装为 function ()（无自由变量，ctx 由 fn.call 绑定 mock——data.trip 三字段+_tripId "t9"），gate 内单态全串比对 {"title":"T1","query":"id=t9","imageUrl":"c1.jpg"}（JSON 书写序确定），任一漂移报文带 got 直指，提取失败/eval 异常 try/catch 转 stBad 直指。
+// 红绿验证——绿基线 217/0（r105 216 +1 恰本断言）。
+// 死出口——A query 换源：query: "id=" + this._tripId→query: "id=1"（node 探针锚 1 次唯一——带 query: 前缀避开转发通道 path 子串，r21 字面不撞）恰 1 红直指（216 pass / 1 fail 计数取证；独占面实锤：r21 path/r97 消费侧全绿不咬朋友圈；「朋友圈分享漂移: {"title":"T1","query":"id=1","imageUrl":"c1.jpg"}」直指——与单行实测同串，换篇后朋友圈恒落第一篇）；B title 换源：title: trip.title→title: trip.id（体切片内替换——文件级 2 次 onShareAppMessage 共用，r101/r102 教训预检替换同位切片内）恰 1 红直指（「朋友圈分享漂移: {"title":"bad",...}」直指）；C imageUrl 换源：imageUrl: trip.cover→imageUrl: trip.title（体切片内替换——文件级 2 次共用）恰 1 红直指（「朋友圈分享漂移: {..."imageUrl":"T1"}」直指）；负控 D 等价改写：query: "id=" + this._tripId→query: ("id=" + this._tripId)（括号包裹纯语法等价，带 query: 前缀锚唯一）恒 217/0——等价重构不假红（行为级对账纪律防字面锚脆断，r82~r105 同款）。
+// 三出口红条数各恰 1（gate 216 pass / 1 fail 计数取证），四出口还原均 217/0，探针零残留（git status 只剩门禁、trip.js checkout 零 diff、restore clean）。
+// 等价性——纯门禁层：ci/test-map.mjs +26，README/trip*.md/trip*.html/articles.js/trips-config/visited-cities/index.js/index.css/trip.css/miniprogram 其余零涉，不上传微信（无产品变化）；站页断言随 push 上 Pages，ci 在 r36 触发面首跑应 rebuild 零 diff。
+const stH = "onShareTimeline() {";
+let stBad = "";
+try {
+  if (mpTripSrc.split(stH).length - 1 !== 1) throw new Error("onShareTimeline 头不唯一");
+  const stI = mpTripSrc.indexOf(stH);
+  const stJ = mpTripSrc.indexOf("\n  }", stI);
+  if (stJ < 0) throw new Error("onShareTimeline 收口未匹配");
+  const stBody = mpTripSrc.slice(stI + stH.length, stJ);
+  const stF = eval("(function () {" + stBody + "})");
+  const c = { data: { trip: { title: "T1", cover: "c1.jpg", id: "bad" } }, _tripId: "t9" };
+  const stGot = JSON.stringify(stF.call(c));
+  if (stGot !== '{"title":"T1","query":"id=t9","imageUrl":"c1.jpg"}') stBad = "朋友圈分享漂移: " + stGot;
+} catch (e) { stBad = "onShareTimeline 异常: " + e.message; }
+ok("S3 mp trip onShareTimeline", stBad === "", stBad);
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
