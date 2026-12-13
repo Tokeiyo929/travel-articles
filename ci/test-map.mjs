@@ -952,6 +952,27 @@ ok(
   /class="para" user-select/.test(tripWxml.replace(/\r?\n/g, " ")) &&
     /class="li-x" user-select/.test(tripWxml.replace(/\r?\n/g, " "))
 );
+// 切篇幽灵状态契约（r26）：goNext 就地换数据不重载页面，loadTrip 的 setData 必须
+// 三表同步清空——playing 残留=切篇后上篇视频幽灵续播、imgFail 残留=新篇误显旧图
+// 失败占位、galCur 残留=图集页码错乱。函数体级断言（data 初始值同字段不算），
+// 手滑重构删掉任一清空即红
+const loadTripBody = (tripJs.match(/loadTrip\(id\)\s*\{[\s\S]*?\n  \},/) || [""])[0];
+ok(
+  "S3 trip.js loadTrip swap resets ghost state",
+  loadTripBody.includes("playing: {}") &&
+    loadTripBody.includes("imgFail: {}") &&
+    loadTripBody.includes("galCur: {}")
+);
+// 品牌名回首页双分支契约（r26）：分享卡冷启动落地栈里没有首页（栈长 1），单走
+// navigateBack 是回流断点（用户看完一篇只能退出重开）——栈内有首页走返回、
+// 冷启动 reLaunch，两分支缺一即红
+const goHomeBody = (tripJs.match(/goHome\(\)\s*\{[\s\S]*?\n  \},/) || [""])[0];
+ok(
+  "S3 trip.js goHome dual-branch fallback",
+  goHomeBody.includes("getCurrentPages().length > 1") &&
+    goHomeBody.includes("wx.navigateBack") &&
+    goHomeBody.includes("wx.reLaunch")
+);
 
 // ---- S4 retirement ----
 for (const f of ["map-logic.js", "map-draw.js", "map-gesture.js", "map-frame.js"]) {
