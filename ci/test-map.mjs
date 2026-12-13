@@ -1383,6 +1383,26 @@ ok("S3 md front-matter key inventory", fmtKeysBad.length === 0, fmtKeysBad.join(
   }
   ok("S3 config articles spots sync", spotsBad.length === 0, spotsBad.join(","));
 }
+// r77: trips-config location 国家前缀 ↔ 产物 visited country 词汇集对账（跨端同义
+// 计数器词汇分裂面）。动机——站页 index.js stat-places「N 个地方」由 location 自由
+// 文本 split('·')[0] 推导（国家级计数：日本·大阪/东京两篇合并为一个前缀）、小程序
+// index.js countryCount「N 个国家」由产物 visited country 结构化字段推导——r66/r67
+// 只咬 location 全串 cfg↔js byte 全等（串一致照绿）、r63 只咬 config↔md，前缀词汇
+// 与 visited 词汇无人咬：新手帖国家前缀拼写漂移（「安南 · 河内」vs visited「越南」）
+// 后三面串一致全绿、跨端国家计数静默分裂（站页 7 vs 小程序 6），编译期无感。反向
+// （visited 有国无帖）是设计内合法态（index.js markertap 落 m.trip 空出「手帖未至」
+// toast，站页 stat-places 按帖推导天然滞后），只锁 published→vocabulary 单方向。
+// 机制——每篇 location 国家前缀（与站页 index.js 同公式 split('·')[0].trim()）∈
+// Set(visited.country)，空前缀咬
+{
+  const countrySet = new Set(visited.map((c) => c.country).filter(Boolean));
+  const prefixBad = [];
+  for (const t of cfgTrips) {
+    const p = (t.location || "").split("·")[0].trim();
+    if (!p || !countrySet.has(p)) prefixBad.push(`trip${t.id} prefix「${p}」∉visited`);
+  }
+  ok("S3 trip location country prefix in visited vocabulary", prefixBad.length === 0, prefixBad.join(","));
+}
 // r68: tripN.md 正文图序 ↔ articles.js blocks 图序同源对账（正文图两表面分裂面）。
 // 站页正文由 md 渲染、小程序正文由 blocks 渲染——r48 只咬 blocks basename↔磁盘实存、
 // r51/r59 只咬各侧磁盘实存——同篇正文图只改一侧（换图/增删/换序）后站页正文与小程序
