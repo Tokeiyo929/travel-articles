@@ -1326,6 +1326,32 @@ for (const d of fs.readdirSync(path.join(MP, "pages"), { withFileTypes: true }))
 }
 ok("S4 wxml event handler inventory", bindBad.length === 0, bindBad.join(","));
 
+// wxml 根字段绑定对账（r43）：{{X}} 引用 page.js data/setData 里不存在的字段
+// 时静默渲染 undefined，编译器不报错（wx:key r40 / 事件绑定 r42 同层第三洞：
+// 改字段名忘改 wxml 的空渲染面）。提取 {{}} 内标识符，排除成员访问（. 后缀，
+// item.imgs.length 的 imgs/length 不是根字段）、wx:for 作用域变量（item/im/
+// index）与关键字，剩余 token 视为根字段，要求同名 page.js 存在 \bX\s*: 字
+// 面量（data 初始键与 setData 键同形态）。字面量级：字段经计算键注入会假红，
+// 本库无此形态。
+const SCOPES = new Set(["item", "im", "index", "true", "false"]);
+const fieldBad = [];
+for (const d of fs.readdirSync(path.join(MP, "pages"), { withFileTypes: true })) {
+  if (!d.isDirectory()) continue;
+  const wxml = path.join(MP, "pages", d.name, d.name + ".wxml");
+  if (!fs.existsSync(wxml)) continue;
+  const js = fs.readFileSync(path.join(MP, "pages", d.name, d.name + ".js"), "utf8");
+  const ids = new Set();
+  for (const m of fs.readFileSync(wxml, "utf8").matchAll(/\{\{([\s\S]+?)\}\}/g))
+    // 先剥字符串字面量：item.t === 'h1' 的 'h1' 是块类型比较值，不是数据字段
+    // （首版不剥 5 假红实锤：h1/p/img/video/li 全部来自这类比较串）
+    for (const t of m[1].replace(/'[^']*'|"[^"]*"/g, " ").matchAll(/(?<![\w.])[a-zA-Z_]\w*/g)) ids.add(t[0]);
+  for (const id of ids) {
+    if (SCOPES.has(id)) continue;
+    if (!new RegExp("\\b" + id + "\\s*:").test(js)) fieldBad.push(`${d.name}.wxml {{${id}}}`);
+  }
+}
+ok("S4 wxml root field inventory", fieldBad.length === 0, fieldBad.join(","));
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
