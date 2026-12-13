@@ -9,15 +9,12 @@
 const MODE_COLOR = { flight: "#a4452c", train: "#5b6470" };
 // 足迹轨迹：暖灰虚线，垫在航线下面（航线是「计划」，轨迹是「实际走过」）。
 // 分层语法（derive/Strava 热力图同款）：轨迹是纹理层——细线+半透明退成底纹，
-// 航线是事件层——粗线高饱和；三层同宽是「看不清」的根因
-const TRACK_COLOR = "#9c8a72";
-const TRACK_STYLE = { width: 1, alpha: 0.45, dottedLine: true };
-// 缩放联动 declutter：GPS 轨迹只在城市级视野有意义，低缩放（全国）只留
-// 航线网+城市点（开源地图生态标准做法）。scale≥8 进城市级，轨迹浮现
-const TRACK_SCALE = 8;
-function shouldShowTracks(scale) {
-  return scale >= TRACK_SCALE;
-}
+// 航线是事件层——粗线高饱和；三层同宽是「看不清」的根因。
+// polyline 没有独立 alpha 属性，半透明写进 color 的 8 位十六进制：
+// 0x80 = 128/255 ≈ 0.5。轨迹恒显（缩放档位联动已退役——regionchange+getScale
+// 真机链路不稳导致轨迹整层不可见，纹理层样式本身就是去乱手段）
+const TRACK_COLOR = "#9c8a7280";
+const TRACK_STYLE = { width: 1, dottedLine: true };
 
 // 大圆弧（航旅纵横同款航线形态）：两端转 3D 单位向量 slerp 均匀采样，
 // 中途点自然向高纬鼓出（如大阪→符拉迪沃斯托克弧线偏北），极区/对跖不特殊化
@@ -76,8 +73,8 @@ function buildMarkers(visited) {
 }
 
 // 航段折线：一段一条 polyline。形态按语义分——flight 大圆弧采样（航旅纵横同款，
-// 中途向高纬鼓出）；train 贴地走，两点直连实线（京沪高铁画成弧线是形态错误），
-// 颜色按交通方式，arrowLine 保留方向感
+// 中途向高纬鼓出）；train 贴地走，两点直连实线（京沪高铁画成弧线是形态错误）。
+// 不带 arrowLine：弧线 49 采样点上沿段画箭头会挤成毛毛虫，航旅纵横本就是干净弧线
 function buildRoutes(journeys) {
   return (journeys || []).map((j) => ({
     points: j.mode === "train"
@@ -87,20 +84,18 @@ function buildRoutes(journeys) {
         ]
       : gcArc(j.from.lat, j.from.lng, j.to.lat, j.to.lng),
     color: MODE_COLOR[j.mode] || MODE_COLOR.flight,
-    width: 3,
-    arrowLine: true
+    width: 3
   }));
 }
 
 // 足迹轨迹：trackpoints 全天 GPS 记录（build.js 已 DP 抽稀，扁平 [lat,lng] 对），
-// 纹理层样式（TRACK_STYLE：细线半透明虚线），一天（或连续同地多日合并）一段
-// polyline；这里按下标转 {latitude,longitude}
+// 纹理层样式（TRACK_STYLE：细线虚线，半透明已写进 TRACK_COLOR），一天（或连续
+// 同地多日合并）一段 polyline；这里按下标转 {latitude,longitude}
 function buildTrackLines(tracks) {
   return (tracks || []).map((t) => ({
     points: (t.points || []).map((p) => ({ latitude: p[0], longitude: p[1] })),
     color: TRACK_COLOR,
     width: TRACK_STYLE.width,
-    alpha: TRACK_STYLE.alpha,
     dottedLine: TRACK_STYLE.dottedLine,
     arrowLine: false
   }));
@@ -125,4 +120,4 @@ function fitView(visited) {
   };
 }
 
-module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, TRACK_SCALE, gcArc, shouldShowTracks, buildMarkers, buildRoutes, buildTrackLines, buildPolylines, fitView };
+module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, gcArc, buildMarkers, buildRoutes, buildTrackLines, buildPolylines, fitView };

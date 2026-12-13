@@ -48,13 +48,18 @@ ok(
   "S0 MODE_COLOR contract",
   MD.MODE_COLOR && MD.MODE_COLOR.flight === "#a4452c" && MD.MODE_COLOR.train === "#5b6470"
 );
-ok("S0 TRACK_COLOR contract", typeof MD.TRACK_COLOR === "string" && /^#[0-9a-f]{6}$/i.test(MD.TRACK_COLOR));
+// polyline 无独立 alpha 属性：半透明写进 color 的 8 位十六进制（#RRGGBBAA），
+// 0x80 = 128/255 ≈ 0.5 纹理层半透明
+ok(
+  "S0 TRACK_COLOR contract (8-digit alpha texture)",
+  typeof MD.TRACK_COLOR === "string" && /^#[0-9a-f]{8}$/i.test(MD.TRACK_COLOR) &&
+    Math.abs(parseInt(MD.TRACK_COLOR.slice(7), 16) / 255 - 0.5) < 0.02
+);
 ok(
   "S0 TRACK_STYLE contract (texture layer)",
-  MD.TRACK_STYLE && MD.TRACK_STYLE.width === 1 && MD.TRACK_STYLE.alpha === 0.45 && MD.TRACK_STYLE.dottedLine === true
+  MD.TRACK_STYLE && MD.TRACK_STYLE.width === 1 && MD.TRACK_STYLE.dottedLine === true &&
+    !("alpha" in MD.TRACK_STYLE)
 );
-ok("S0 TRACK_SCALE contract", MD.TRACK_SCALE === 8);
-ok("S0 map-data exports shouldShowTracks", typeof MD.shouldShowTracks === "function");
 
 // ---- S1 data contract ----
 const DB = require(path.join(MP, "data", "articles.js"));
@@ -162,15 +167,10 @@ ok(
   MD.gcArc && MD.gcArc(1, 2, 1, 2).length === 2 && MD.gcArc(1, 2, 1, 2)[0].latitude === 1
 );
 ok("S2 route colors by mode", FR[0] && FR[0].color === "#a4452c" && FR[1] && FR[1].color === "#5b6470" && FR[2] && FR[2].color === "#a4452c");
-ok("S2 route width/arrow", FR.length === 3 && FR.every((r) => r.width === 3 && r.arrowLine === true));
-// 缩放档位：scale≥8 轨迹浮现，低于退场（undefined/非数值同样退场）
-ok(
-  "S2 shouldShowTracks bands",
-  typeof MD.shouldShowTracks === "function" &&
-    MD.shouldShowTracks(7) === false && MD.shouldShowTracks(8) === true && MD.shouldShowTracks(12) === true &&
-    MD.shouldShowTracks(undefined) === false && MD.shouldShowTracks(NaN) === false
-);
-// 轨迹线：纹理层（细线半透明虚线）、扁平 [lat,lng] 对按下标转 {latitude,longitude}、不上箭头
+// 航线不带箭头：49 采样点上 arrowLine 沿段画箭头挤成毛毛虫（航旅纵横本就是干净弧线）
+ok("S2 route width no arrow", FR.length === 3 && FR.every((r) => r.width === 3 && !r.arrowLine));
+// 轨迹线：纹理层（细线半透明虚线——半透明写进 TRACK_COLOR 8 位色，无独立 alpha 属性）、
+// 扁平 [lat,lng] 对按下标转 {latitude,longitude}、不上箭头
 const FT = [
   { date: "2024-01-01", points: [[1, 2], [3, 4]] }
 ];
@@ -178,17 +178,18 @@ const FTs = MD.buildTrackLines ? MD.buildTrackLines(FT) : [];
 ok(
   "S2 trackLine style",
   FTs.length === 1 && FTs[0].dottedLine === true && FTs[0].arrowLine === false && FTs[0].width === 1 &&
-    FTs[0].alpha === 0.45 && FTs[0].color === MD.TRACK_COLOR
+    FTs[0].color === MD.TRACK_COLOR && !("alpha" in FTs[0])
 );
 ok(
   "S2 trackLine coords passthrough",
   FTs[0] && FTs[0].points[0].latitude === 1 && FTs[0].points[0].longitude === 2 && FTs[0].points[1].latitude === 3
 );
-// 装配序：轨迹垫底在前，航线弧在上
+// 装配序：轨迹垫底在前，航线在上（航线事件层 width 3、无箭头）
 const FP = MD.buildPolylines ? MD.buildPolylines(FJ, FT) : [];
 ok(
   "S2 polylines order tracks-under-routes",
-  FP.length === 4 && FP[0].dottedLine === true && FP[0].arrowLine === false && FP[3].arrowLine === true
+  FP.length === 4 && FP[0].dottedLine === true && FP[0].arrowLine === false &&
+    FP[3].width === 3 && !FP[3].arrowLine
 );
 // 生产数据装配量数
 const prodTracks = MD.buildTrackLines ? MD.buildTrackLines(tracks) : [];
@@ -208,8 +209,8 @@ const wxml = fs.readFileSync(path.join(IDX, "index.wxml"), "utf8");
 const wxss = fs.readFileSync(path.join(IDX, "index.wxss"), "utf8");
 ok("S3 js requires map-data", js.includes('require("./map-data.js")'));
 ok(
-  "S3 js assembles markers/routes/tracks/includePoints",
-  js.includes("buildMarkers(visited)") && js.includes("buildRoutes(") && js.includes("buildTrackLines(") &&
+  "S3 js assembles markers/polylines/includePoints",
+  js.includes("buildMarkers(visited)") && js.includes("buildPolylines(") &&
     js.includes("DB.tracks") && js.includes("includePoints")
 );
 ok(
@@ -217,25 +218,25 @@ ok(
   js.includes("onMarkerTap") && js.includes("markerId") && js.includes("/pages/trip/trip?id=")
 );
 ok("S3 js no canvas engine", !/map-logic|map-draw|map-gesture|map-frame|createGesture|drawFrame|renderMap/.test(js));
-// 回到足迹退役：onHomeTap 零残留；createMapContext 仅限缩放档位 getScale（回到足迹的
-// includePoints 复位调用不得回流）
+// 回到足迹退役：onHomeTap 零残留；createMapContext 随「回到足迹」一并退役不得回流
 ok("S3 js no home-btn glue", !js.includes("onHomeTap"));
+// 缩放档位联动退役：regionchange/getScale/shouldShowTracks/createMapContext 零残留——
+// 真机链路不稳导致轨迹整层不可见，纹理层恒显（半透明 8 位色）取代缩放 declutter
 ok(
-  "S3 js regionchange wiring",
-  js.includes("onRegionChange") && js.includes('e.type !== "end"') && js.includes("getScale") &&
-    js.includes("shouldShowTracks") && js.includes("_trackOn") &&
-    /wx\.createMapContext\("map", this\)/.test(js)
+  "S3 js no regionchange glue",
+  !js.includes("onRegionChange") && !js.includes("getScale") &&
+    !js.includes("shouldShowTracks") && !js.includes("createMapContext")
 );
-ok("S3 js first frame routes-only", js.includes("routes: this._routes"));
+ok("S3 js first frame full polylines", /routes:\s*buildPolylines\(/.test(js));
 ok("S3 wxml native map", wxml.includes("<map") && wxml.includes('id="map"'));
 ok(
   "S3 wxml map attrs",
   wxml.includes("markers=") &&
     wxml.includes("polyline=") &&
     wxml.includes("include-points=") &&
-    wxml.includes("bindmarkertap") &&
-    wxml.includes("bindregionchange")
+    wxml.includes("bindmarkertap")
 );
+ok("S3 wxml no regionchange", !wxml.includes("regionchange"));
 ok("S3 wxml no canvas/catch", !wxml.includes("<canvas") && !/catch:touch/.test(wxml));
 ok("S3 wxml no home-btn", !wxml.includes("home-btn"));
 ok("S3 wxss map fullscreen", /\.map\s*\{[^}]*position:\s*absolute/.test(wxss.replace(/\r?\n/g, " ")));
