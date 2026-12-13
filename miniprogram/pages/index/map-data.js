@@ -72,10 +72,11 @@ const CALLOUT_STYLE = {
 // 重叠城市对标签错位（cairn「点全显、标签分层」语义 + Google Maps 双地名错位
 // 惯例）：新加坡/新山相距 17.8km（新柔长堤都会区），首帧全国视野两标记相距
 // ~1px 完全重叠，两个 callout 恒显必然叠字。南城（新加坡）标签挪点下方——label
-// 组件 anchorX/anchorY 像素偏移（原点=marker 位置，文字盒左上角对齐）：anchorY
-// = marker 半高 + 2px 间隙（按实际尺寸覆写），anchorX = -文字半宽（labelHalfWidth
-// 按内容算，天数后缀让文字长度随城市变化）；北城（新山）保持 callout 点上方
-// （callout 由组件自动水平居中，不走 anchorX）。一上一下垂直错开，读成「一个都会
+// 组件 anchorX/anchorY 像素偏移（真渲染探针定案的混合轴语义）：anchorX 偏移
+// 文字盒「中心」（0 = 盒居中于点下；按「-半宽」写会整体左推一个半宽、盒左缘出
+// 视口，新加坡左缘裁字根因），anchorY 偏移文字盒「顶」（= marker 半高 + 2px
+// 间隙，按实际尺寸覆写）；北城（新山）保持 callout 点上方（callout 由组件自动
+// 水平居中，不走 anchorX）。一上一下垂直错开，读成「一个都会
 // 区两个名字」，双导航入口保留（重叠点点击歧义靠缩放解决，与所有地图产品同款
 // 行为）。label 与 callout 同 marker 互斥（callout 优先），分派互不干扰；样式
 // 字段与 CALLOUT_STYLE 同源，标签视觉一致
@@ -87,7 +88,7 @@ const LABEL_STYLE = {
   padding: 3,
   fontSize: 10,
   textAlign: "center",
-  anchorX: -18,
+  anchorX: 0,
   anchorY: 14
 };
 
@@ -96,18 +97,6 @@ const LABEL_STYLE = {
 // days 缺位（夹具）退纯城名
 function labelText(c) {
   return c && c.days ? `${c.name} · ${c.days}天` : (c && c.name) || "";
-}
-
-// 文字半宽估算（px，fontSize 10）：CJK 每字 10、ASCII/半角 6，加左右 padding 后
-// 取半——label 的 anchorX 是文字盒左上角相对标记点的偏移，水平居中需 -半宽
-// （「新加坡」3 字 = (3×10+6)/2 = 18，与 LABEL_STYLE 基线值一致；天数后缀让
-// 宽度跟着内容走）。callout 由组件自动居中，不用这里
-function labelHalfWidth(text) {
-  let w = 0;
-  for (const ch of String(text || "")) {
-    w += ch.codePointAt(0) >= 0x2e80 ? 10 : 6;
-  }
-  return Math.round((w + LABEL_STYLE.padding * 2) / 2);
 }
 
 // 大圆弧（航旅纵横同款航线形态）：两端转 3D 单位向量 slerp 均匀采样，
@@ -148,9 +137,8 @@ function gcArc(lat1, lng1, lat2, lng2) {
 // 尺寸按停留天数分级（sizeForDays）；标签文字带天数后缀（labelText，cairn label
 // dates 同款）；标签分派：默认 callout 恒显点上方（CALLOUT_STYLE），label ===
 // "below" 的重叠城市走 label 放点下方（LABEL_STYLE），互斥分派两标签不错位也不
-// 叠字。label 的 anchorY 跟尺寸走（半高 + 2px 间隙：24px 点=14、32px 点=18）、
-// anchorX 跟文字宽走（-labelHalfWidth 水平居中），LABEL_STYLE 里是 24px/3 字基线
-// 值，这里按实际尺寸与内容覆写
+// 叠字。label 的 anchorY 跟尺寸走（半高 + 2px 间隙：24px 点=14、32px 点=18，盒
+// 顶偏移语义），anchorX 恒 LABEL_STYLE 的 0 盒中心居中，不随文字宽变
 function buildMarkers(visited) {
   return (visited || []).map((c, i) => {
     const size = sizeForDays(c.days);
@@ -164,7 +152,7 @@ function buildMarkers(visited) {
     };
     const text = labelText(c);
     if (c.label === "below") {
-      m.label = { content: text, ...LABEL_STYLE, anchorY: size / 2 + 2, anchorX: -labelHalfWidth(text) };
+      m.label = { content: text, ...LABEL_STYLE, anchorY: size / 2 + 2 };
     } else {
       m.callout = { content: text, ...CALLOUT_STYLE };
     }
@@ -348,4 +336,4 @@ function fitView(visited, journeys, windowWidth) {
   };
 }
 
-module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, TRANSIT_STYLE, TRANSIT_VISIT_RADIUS_KM, CALLOUT_STYLE, LABEL_STYLE, SIZE_TIERS, sizeForDays, labelText, labelHalfWidth, FIT_PAD, gcArc, cityDistanceKm, transitCities, journeySegmentAtLine, buildMarkers, buildTransitMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };
+module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, TRANSIT_STYLE, TRANSIT_VISIT_RADIUS_KM, CALLOUT_STYLE, LABEL_STYLE, SIZE_TIERS, sizeForDays, labelText, FIT_PAD, gcArc, cityDistanceKm, transitCities, journeySegmentAtLine, buildMarkers, buildTransitMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };
