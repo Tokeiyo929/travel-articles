@@ -2022,6 +2022,40 @@ else
   }
 ok("S3 index catch emptyTip feedback", catchTipBad === "", catchTipBad);
 
+// r92: 站页 trip.js showError 错误反馈三件套行为级对账（trip 详情页错误路径唯
+// 一用户可见出口，r91 首页 emptyTip 的姊妹面、对象独立）。trip 页 md 加载失败
+// 时 showError 是唯一用户可见反馈：loading.hidden = true 删后遮罩不撤（转圈不
+// 停看似还在加载）、errorContainer.hidden = false 删后错误提示不显（用户不知出
+// 错）、errorMessage.textContent = error.message 丢参/改写后文案空或裸对象——
+// 编译期无感（r87 只咬 front-matter 剥离、r85 只咬 wrapFigures 图包、r86 只咬
+// 标题降级、r83 只咬 sanitize 守卫——错误反馈三件套唯本断言咬）。行为级：提取
+// showError 函数体（r85 wrapFn 同款 match 到 \n    }，1 次唯一），eval 改装为
+// 函数（四参数名 loading/errorContainer/errorMessage/error 与函数体引用同名
+// ——r87/r91 误命名教训一步到位，剥 function 头与尾闭括号），gate 内实跑：
+// mock 三件套 + err，断言 loading 撤 + error 显 + 文案=error.message 全串，任
+// 一漂移报文带 got 直指，提取失败/eval 异常 try/catch 转 showErrBad 直指。
+let showErrBad = "";
+const showErrSeg = tripSrc.match(/function showError\(error\) \{[\s\S]*?\n    \}/);
+if (!showErrSeg) showErrBad = "showError 函数未匹配";
+else
+  try {
+    const showErrFn = eval(
+      "((loading, errorContainer, errorMessage, error) => {" +
+        showErrSeg[0].replace("function showError(error) {", "").replace(/\n    \}$/, "") +
+      "})"
+    );
+    const loading = { hidden: false };
+    const errorContainer = { hidden: true };
+    const errorMessage = { textContent: "" };
+    showErrFn(loading, errorContainer, errorMessage, new Error("boom"));
+    if (loading.hidden !== true) showErrBad = "loading 未撤: " + JSON.stringify(loading);
+    else if (errorContainer.hidden !== false) showErrBad = "error 提示未显: " + JSON.stringify(errorContainer);
+    else if (errorMessage.textContent !== "boom") showErrBad = "文案漂移: " + JSON.stringify(errorMessage.textContent);
+  } catch (e) {
+    showErrBad = `showError eval 异常: ${e.message}`;
+  }
+ok("S3 trip showError feedback", showErrBad === "", showErrBad);
+
 // ---- S3/S4 css url targets (r56) ----
 // CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
 // 磁盘实存，css 文件内部 url() 无人咬——vendor/fontawesome/all.min.css 引
