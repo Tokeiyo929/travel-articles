@@ -12,7 +12,7 @@
 
   <!-- 渲染块流 sections（loadTrip 派生）：相邻 img 合并 gallery section；
        imgFail/playing 挂载表按块 index 寻址，media 挂点一律 data-idx=blockIdx -->
-  <block wx:for="{{sections}}" wx:key="index">
+  <block wx:for="{{sections}}" wx:key="blockIdx">
     <view wx:if="{{item.t === 'h1'}}" class="h1">
       <view class="h1-bar"></view>
       <text class="h1-x">{{item.x}}</text>

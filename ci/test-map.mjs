@@ -1270,6 +1270,25 @@ function walk(dir) {
 walk(MP);
 ok("S4 zero residual engine references", residual.length === 0, residual.join(","));
 
+// wxml wx:key 对账（r40）：wx:key 引用 item 上不存在的属性时微信渲染期忽略 key
+// 并打 console warning（列表 diff 退化为默认序），编译器不报错、页面照常渲染——
+// r40 实锤 trip.wxml 外层 wx:key="index" 而块只有 blockIdx（trip.js toSections
+// 注入），内层 gallery 早已用对。静态对账：每个 wx:key="X"（*this 除外）必须在
+// 同名 page.js 里出现 X: 属性字面量。字面量级：属性经展开/计算键注入会假红，
+// 本库现无此形态。
+const keyBad = [];
+for (const d of fs.readdirSync(path.join(MP, "pages"), { withFileTypes: true })) {
+  if (!d.isDirectory()) continue;
+  const wxml = path.join(MP, "pages", d.name, d.name + ".wxml");
+  if (!fs.existsSync(wxml)) continue;
+  const js = fs.readFileSync(path.join(MP, "pages", d.name, d.name + ".js"), "utf8");
+  for (const m of fs.readFileSync(wxml, "utf8").matchAll(/wx:key="([^"]+)"/g)) {
+    if (m[1] === "*this") continue;
+    if (!new RegExp("\\b" + m[1] + "\\s*:").test(js)) keyBad.push(`${d.name}.wxml wx:key="${m[1]}"`);
+  }
+}
+ok("S4 wxml wx:key property inventory", keyBad.length === 0, keyBad.join(","));
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
