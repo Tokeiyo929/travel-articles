@@ -1123,6 +1123,36 @@ ok(
   robotsTxt ? "content mismatch" : "file missing"
 );
 
+// ---- S3 site page asset wiring (r33) ----
+// 页面壳引用实存守卫：index.html/trip*.html 引用的本地 css/js/favicon/数据 md、
+// 以及 md 正文引用的本地图片，任何一个改名或漏入库，此前的门禁全绿但线上批量
+// 404——favicon/vendor 三件/index.css+js 都是纯手工面（无生成器背书），改名后
+// 没有任何一层会拦。绝对 URL（og/canonical）与 data: 已排除，只对账本地路径
+const assetBad = [];
+const localRef = (u) => u && !/^(https?:|data:|#|mailto:)/.test(u);
+// 带页名的页内锚点（index.html#about）：剥离 fragment 后对账路径本身
+const stripFragment = (u) => u.split("#")[0];
+for (const page of ["index.html", ...socialTripPages]) {
+  const html = fs.readFileSync(path.join(ROOT, page), "utf8");
+  const refs = [...html.matchAll(/(?:href|src)="([^"]+)"/g)]
+    .map((m) => m[1]).filter(localRef).map(stripFragment).filter(Boolean);
+  for (const r of [...new Set(refs)]) {
+    if (!fs.existsSync(path.join(ROOT, r))) assetBad.push(`${page} -> ${r}`);
+  }
+  // data-markdown 是 trip.js 运行时 fetch 的数据源，html 属性引用单独提取
+  const mdRef = (html.match(/data-markdown="([^"]+)"/) || [])[1];
+  if (mdRef && !fs.existsSync(path.join(ROOT, mdRef))) assetBad.push(`${page} -> ${mdRef}`);
+}
+// md 正文图片实存：trip.js 渲染出的 img 路径相对站根，md 改图名无门禁会拦
+for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.md$/.test(f))) {
+  const refs = [...fs.readFileSync(path.join(ROOT, f), "utf8").matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)]
+    .map((m) => m[1]).filter((u) => !/^(https?:|data:)/.test(u));
+  for (const r of [...new Set(refs)]) {
+    if (!fs.existsSync(path.join(ROOT, r))) assetBad.push(`${f} -> ${r}`);
+  }
+}
+ok("S3 site assets all exist on disk", assetBad.length === 0, assetBad.join(","));
+
 // ---- S4 retirement ----
 for (const f of ["map-logic.js", "map-draw.js", "map-gesture.js", "map-frame.js"]) {
   ok("S4 retired " + f, !fs.existsSync(path.join(IDX, f)));
