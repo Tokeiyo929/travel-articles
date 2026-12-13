@@ -14,14 +14,9 @@ const OUT_DIR = path.join(__dirname, "data");
 
 const abs = (p) => (p.startsWith("http") ? p : SITE_BASE + p.replace(/^\//, ""));
 
-function escapeHtml(s) {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-// 正文里唯一内联格式是 **粗体**，转成 rich-text 可渲染的 <strong>
-function inlineHtml(text) {
-  return escapeHtml(text).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-}
+// 正文渲染层是 text 组件直插（rich-text 已退役），正文字段全部纯文本原样透传：
+// **粗体**/HTML 标签不再转换（转出 <strong> 会被当源码渲染进正文）——语料层
+// 需要强调时用段落句式表达；门禁 S1 articles body text-only 守产物无 <>&
 
 function parseFrontMatter(text) {
   const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
@@ -60,7 +55,7 @@ function parseBlocks(body) {
     } else if (line.startsWith("- ")) {
       blocks.push({ t: "li", lead: "", x: line.slice(2).trim() });
     } else {
-      blocks.push({ t: "p", x: inlineHtml(line) });
+      blocks.push({ t: "p", x: line });
     }
   }
   return blocks;

@@ -296,6 +296,29 @@ ok(
   "S1 trips articles body per id",
   (DB.trips || []).every((t) => Array.isArray((DB.articles || {})[t.id]?.blocks) && DB.articles[t.id].blocks.length > 5)
 );
+// 正文纯文本契约（r23）：渲染层 text 组件直插（rich-text 退役），正文字段残留
+// HTML 标签或 & 实体会被当源码文本渲染——产物全部 x/alt/cap 必须纯文本
+let bodyPlain = true;
+for (const t of DB.trips || []) {
+  for (const b of ((DB.articles || {})[t.id] || {}).blocks || []) {
+    for (const v of [b.x, b.alt, b.cap]) {
+      if (typeof v === "string" && /[<&>]/.test(v)) bodyPlain = false;
+    }
+  }
+}
+ok("S1 articles body text-only", bodyPlain);
+// 媒体对账（r23）：产物 VIDEO_RE/IMG_RE 解析出的 video/img 块数必须与 md 源
+// 字面计数相等——正则漂移时媒体静默退化成 p 块（HTML 源码进正文），对账断言
+// 把两侧钉死；单侧计数差直指是哪类媒体哪一侧漂移
+let mdVideo = 0, mdImg = 0;
+for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.md$/.test(f))) {
+  const txt = fs.readFileSync(path.join(ROOT, f), "utf8");
+  mdVideo += (txt.match(/<figure><video/g) || []).length;
+  mdImg += (txt.match(/^!\[/gm) || []).length;
+}
+const jsVideo = (DB.trips || []).reduce((s, t) => s + ((DB.articles[t.id] || {}).blocks || []).filter((b) => b.t === "video").length, 0);
+const jsImg = (DB.trips || []).reduce((s, t) => s + ((DB.articles[t.id] || {}).blocks || []).filter((b) => b.t === "img").length, 0);
+ok("S1 articles media parity", mdVideo === jsVideo && mdImg === jsImg, `md v${mdVideo}/i${mdImg} js v${jsVideo}/i${jsImg}`);
 const visited = DB.visited || [];
 ok("S1 visited >= 7 cities", visited.length >= 7, String(visited.length));
 let vOK = true;
