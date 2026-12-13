@@ -119,9 +119,9 @@ sec("1 map-logic 纯函数");
   ok("pinchAnchor 起手地图点锁定新中心", near((120 - pa.tx) / 4, 314.84, 1e-9) && near((300 - pa.ty) / 4, 224.9, 1e-9));
 
   const s0v = 1.334;
-  ok("dblTapTarget 阶梯放大（每击 ×2）", logic.dblTapTarget(1.334, s0v, 48) === 2.668 && logic.dblTapTarget(2.668, s0v, 48) === 5.336);
-  ok("dblTapTarget 越阶封顶 maxS 不越阶", logic.dblTapTarget(30, s0v, 48) === 48);
-  ok("dblTapTarget 已到 maxS 回 s0", logic.dblTapTarget(48, s0v, 48) === s0v);
+  ok("dblTapTarget 阶梯放大（每击 ×2）", logic.dblTapTarget(1.334, s0v, 4096) === 2.668 && logic.dblTapTarget(2.668, s0v, 4096) === 5.336);
+  ok("dblTapTarget 越阶封顶 maxS 不越阶", logic.dblTapTarget(2048, s0v, 4096) === 4096);
+  ok("dblTapTarget 已到 maxS 回 s0", logic.dblTapTarget(4096, s0v, 4096) === s0v);
   ok("dblTapTarget 小上限封顶", logic.dblTapTarget(1.334, 1.334, 1.5) === 1.5);
   ok("tapDragFactor 128px=1 档", Math.abs(logic.tapDragFactor(128) - 2) < 1e-12
     && logic.tapDragFactor(0) === 1 && Math.abs(logic.tapDragFactor(-128) - 0.5) < 1e-12
@@ -345,9 +345,10 @@ sec("2 map-gesture 沙盒手势");
     ok("双击点位锚定不漂移",
       near((200 - v.tx) / v.s, (200 - pre.tx) / pre.s, 1e-9)
       && near((350 - v.ty) / v.s, (350 - pre.ty) / pre.s, 1e-9));
-    // 阶梯连点：每击 ×2 封顶 SCALE_MAX——2.668→5.336→10.672→21.344→42.688→48（5 对到顶）
+    // 阶梯连点：每击 ×2 封顶 SCALE_MAX——2.668×2^11=5464 ≥ 4096（11 对到顶，×2 阶梯
+    // 跨 10 个 z 档），第 11 击 min(5464,4096) 钳在顶格；第 12 击起 s 已=maxS 回 s0
     let t = 1600;
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 11; i++) {
       r.g.touchstart(ev(t, [mkF(200, 350, 0)]));
       r.g.touchend(ev(t, [mkF(200, 350, 0)], [mkF(200, 350, 0)]));
       r.g.touchstart(ev(t + 100, [mkF(200, 350, 0)]));
@@ -361,7 +362,7 @@ sec("2 map-gesture 沙盒手势");
     r.g.touchend(ev(t, [mkF(200, 350, 0)], [mkF(200, 350, 0)]));
     r.g.touchstart(ev(t + 100, [mkF(200, 350, 0)]));
     r.g.touchend(ev(t + 100, [mkF(200, 350, 0)], [mkF(200, 350, 0)]));
-    ok("顶格双击进 dbl 动画", r.phases.filter((p) => p === "dbl").length === 7);
+    ok("顶格双击进 dbl 动画", r.phases.filter((p) => p === "dbl").length === 13);
     pump(30);
     const v2 = r.g.view();
     ok("顶格双击一键回初始视野（tx 对齐最近世界副本）", near(v2.s, v0.s0, 1e-9) && near(v2.ty, v0.ty, 1e-9)
@@ -483,10 +484,10 @@ sec("2 map-gesture 沙盒手势");
     const r = rig();
     r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
     r.g.touchstart(ev(T, [mkF(150, 300, 0), mkF(210, 300, 1)]));
-    r.g.touchmove(ev(T + 10, [mkF(-1120, 300, 0), mkF(1480, 300, 1)])); // d1=2600 → s 显示 ≈ 57.8 越过 maxS=48
-    ok("捏合出界显示橡皮筋", r.g.view().s > logic.SCALE_MAX && r.g.view().s < v0.s0 * (2600 / 60),
+    r.g.touchmove(ev(T + 10, [mkF(-92920, 300, 0), mkF(93280, 300, 1)])); // d1=186200 → s 显示 ≈ 4140 越过 maxS=4096
+    ok("捏合出界显示橡皮筋", r.g.view().s > logic.SCALE_MAX && r.g.view().s < v0.s0 * (186200 / 60),
       JSON.stringify(r.g.view()));
-    r.g.touchend(ev(T + 10, [], [mkF(-1120, 300, 0), mkF(1480, 300, 1)]));
+    r.g.touchend(ev(T + 10, [], [mkF(-92920, 300, 0), mkF(93280, 300, 1)]));
     pump(40);
     ok("捏合松手钳回 maxS", r.g.view().s === logic.SCALE_MAX, JSON.stringify(r.g.view()));
   }
@@ -599,10 +600,10 @@ sec("2 map-gesture 沙盒手势");
     r.g.touchstart(ev(T, [mkF(187.5, 333.5, 0)]));
     r.g.touchend(ev(T, [mkF(187.5, 333.5, 0)], [mkF(187.5, 333.5, 0)]));
     r.g.touchstart(ev(T + 100, [mkF(187.5, 333.5, 0)])); // 窗内同点位 → dz 待命
-    r.g.touchmove(ev(T + 120, [mkF(187.5, 1229.5, 0)])); // dy=896 → k=2^7 → 显示 s≈170 超上限
+    r.g.touchmove(ev(T + 120, [mkF(187.5, 1869.5, 0)])); // dy=1536 → k=2^12 → 显示 s≈5464 超上限
     const rubber = r.g.view();
     ok("dz 橡皮筋显示超 maxS", rubber.s > logic.SCALE_MAX, JSON.stringify(rubber));
-    r.g.touchend(ev(T + 120, [mkF(187.5, 1229.5, 0)], [mkF(187.5, 1229.5, 0)]));
+    r.g.touchend(ev(T + 120, [mkF(187.5, 1869.5, 0)], [mkF(187.5, 1869.5, 0)]));
     pump(20); // 无测速样本 → settle 收界
     const v = r.g.view();
     ok("dz 松手收界回 maxS", v.s === logic.SCALE_MAX, JSON.stringify(v));
@@ -619,8 +620,8 @@ sec("2 map-gesture 沙盒手势");
     r.g.touchstart(ev(T, [mkF(187.5, 333.5, 0)]));
     r.g.touchend(ev(T, [mkF(187.5, 333.5, 0)], [mkF(187.5, 333.5, 0)]));
     r.g.touchstart(ev(T + 100, [mkF(187.5, 333.5, 0)]));
-    r.g.touchmove(ev(T + 120, [mkF(187.5, 1229.5, 0)]));
-    r.g.touchcancel(ev(T + 130, [mkF(187.5, 1229.5, 0)], [mkF(187.5, 1229.5, 0)]));
+    r.g.touchmove(ev(T + 120, [mkF(187.5, 1869.5, 0)]));
+    r.g.touchcancel(ev(T + 130, [mkF(187.5, 1869.5, 0)], [mkF(187.5, 1869.5, 0)]));
     const v = r.g.view();
     ok("touchcancel 收界回 maxS", v.s === logic.SCALE_MAX, JSON.stringify(v));
     ok("touchcancel 不走动画", r.phases.length === 0, JSON.stringify(r.phases));
@@ -631,13 +632,13 @@ sec("2 map-gesture 沙盒手势");
   {
     const r = rig();
     r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
-    // 双指起手：中心即视口中心，指距 100；一把撑到 3900 → 显示 s 约 52 越过 maxS=48
+    // 双指起手：中心即视口中心，指距 100；一把撑到 309000 → 显示 s 约 4122 越过 maxS=4096
     r.g.touchstart(ev(T, [mkF(137.5, 333.5, 0), mkF(237.5, 333.5, 0)]));
-    r.g.touchmove(ev(T + 16, [mkF(-1762.5, 333.5, 0), mkF(2137.5, 333.5, 0)]));
+    r.g.touchmove(ev(T + 16, [mkF(-154312.5, 333.5, 0), mkF(154687.5, 333.5, 0)]));
     const rubber = r.g.view();
     ok("end-pinch 橡皮筋显示超 maxS", rubber.s > logic.SCALE_MAX, JSON.stringify(rubber));
     const planeC = (187.5 - rubber.tx) / rubber.s; // 捏合中心下被锁定的地图点
-    r.g.touchend(ev(T + 32, [], [mkF(-1762.5, 333.5, 0), mkF(2137.5, 333.5, 0)]));
+    r.g.touchend(ev(T + 32, [], [mkF(-154312.5, 333.5, 0), mkF(154687.5, 333.5, 0)]));
     pump(1); // 收界动画首帧：锚定插值（tx/s 同因子线性插值恒保锁）当帧即成立
     const v1 = r.g.view();
     ok("end-pinch 动画首帧捏合中心不漂", near((187.5 - v1.tx) / v1.s, planeC, 1e-9), JSON.stringify(v1));
@@ -655,10 +656,10 @@ sec("2 map-gesture 沙盒手势");
     const r = rig();
     r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
     r.g.touchstart(ev(T, [mkF(137.5, 333.5, 0), mkF(237.5, 333.5, 0)]));
-    r.g.touchmove(ev(T + 16, [mkF(-1762.5, 333.5, 0), mkF(2137.5, 333.5, 0)]));
+    r.g.touchmove(ev(T + 16, [mkF(-154312.5, 333.5, 0), mkF(154687.5, 333.5, 0)]));
     const rubber = r.g.view();
     const planeC = (187.5 - rubber.tx) / rubber.s;
-    r.g.touchcancel(ev(T + 20, [], [mkF(-1762.5, 333.5, 0), mkF(2137.5, 333.5, 0)]));
+    r.g.touchcancel(ev(T + 20, [], [mkF(-154312.5, 333.5, 0), mkF(154687.5, 333.5, 0)]));
     const v = r.g.view();
     ok("cancel 捏合收界回 maxS 不走动画", v.s === logic.SCALE_MAX && r.phases.length === 0, JSON.stringify(v));
     ok("cancel 捏合收界捏合中心不漂", near((187.5 - v.tx) / v.s, planeC, 1e-9), JSON.stringify(v));
@@ -2359,6 +2360,66 @@ sec("14 瓦片金字塔地形");
       && ["0", "1", "2", "3", "4", "5"].every((i) => !evPool.has("9/" + i + "/0"))
       && evPool.has("9/6/0") && evPool.has("9/319/0")
       && VISK.every((k) => evPool.has(k)) && evC.__imgs.length === 6);
+
+  // 14.8 换档垫底（Leaflet 保持旧层过渡同题）：s=3 → z=4 档，12 张可见瓦片全 LOADING
+  // → 父档 z=3（6 张全 OK）垫底先顶上，父档有覆盖不劳子档（z=5 跳过）、当前档零贴图
+  const uPool = new Map();
+  const U3 = ["3/1/0", "3/1/1", "3/1/2", "3/2/0", "3/2/1", "3/2/2"]; // z=3 窗（x0=1,x1=2 / y0=0,y1=2），绘制序 x 外 y 内
+  U3.forEach((k) => uPool.set(k, { state: 2, img: { tag: k } }));
+  inj(uPool, 0);
+  const uC = tileCanvas(true);
+  const uR = recCtx();
+  draw.drawFrame(uR.ctx, 375, 667, { tx: -662.5, ty: -333.5, s: 3 }, [], { canvas: uC });
+  const td8 = tileDraws(uR.calls);
+  ok("14.8 缺位垫底：z=4 全 LOADING → 父档 z=3 六张垫底（img 同源、参数 x·125/y·125、当前档零贴图）",
+    uC.__imgs.length === 12 && td8.length === 6
+      && td8.every((d, i) => d[1].tag === U3[i])
+      && td8[0][6] === 125 && td8[0][7] === 0 && td8[0][8] === 125 && td8[0][9] === 125
+      && td8[1][7] === 125 && td8[3][6] === 250);
+
+  // 14.8b 父档出界 → 子档垫底：s=1（z=2）缺位、父档 z=1 < TILES.min 跳过 →
+  // 子档 z=3（16 张全 OK）垫底——缩小时子档仍在池且更清晰
+  const cPool = new Map();
+  const C3 = [];
+  for (let x = 3; x <= 6; x++) { for (let y = 0; y <= 3; y++) C3.push("3/" + x + "/" + y); } // z=3 窗 x0=3,x1=6 / y0=0,y1=3（y 夹带内）
+  C3.forEach((k) => cPool.set(k, { state: 2, img: { tag: k } }));
+  inj(cPool, 0);
+  const cC = tileCanvas(true);
+  const cR = recCtx();
+  draw.drawFrame(cR.ctx, 375, 667, V14, [], { canvas: cC });
+  const td8b = tileDraws(cR.calls);
+  ok("14.8b 父档出界跳过 → 子档 z=3 十六张垫底（img 同源、当前档零贴图）",
+    cC.__imgs.length === 6 && td8b.length === 16
+      && td8b.every((d, i) => d[1].tag === C3[i]));
+
+  // 14.8c 全就绪零垫底：当前档 6 张全 OK（池内命中零播种）→ 缺位探测 false，
+  // 垫底分支整段不进——池里备好的 z=1 父档瓦片一笔不落
+  const rPool = new Map();
+  VISK.forEach((k) => rPool.set(k, { state: 2, img: { tag: k } }));
+  rPool.set("1/0/0", { state: 2, img: { tag: "1/0/0" } });
+  inj(rPool, 0);
+  const rC = tileCanvas(true);
+  const rR = recCtx();
+  draw.drawFrame(rR.ctx, 375, 667, V14, [], { canvas: rC });
+  const td8c = tileDraws(rR.calls);
+  ok("14.8c 全就绪零垫底：只画当前档 6 张、z=1 备瓦不落、池命中零播种",
+    rC.__imgs.length === 0 && td8c.length === 6
+      && td8c.every((d) => d[1].tag !== "1/0/0")
+      && td8c.map((d) => d[1].tag).sort().join() === VISK.slice().sort().join());
+
+  // 14.9 逐出邻档保护：z−1/z+1 是垫底候选不作逐出对象——池满时插在最前的邻档
+  // 瓦片（z=1/z=3）被豁免，逐出落在其后最旧的 z=9 上，池恒 320
+  const epPool = new Map();
+  epPool.set("1/0/0", { state: 2, img: { tag: "p" } });
+  epPool.set("3/0/0", { state: 2, img: { tag: "c" } });
+  for (let i = 0; i < 318; i++) epPool.set("9/" + i + "/0", { state: 0, img: null });
+  inj(epPool, 0);
+  const epC = tileCanvas(true);
+  draw.drawFrame(recCtx().ctx, 375, 667, V14, [], { canvas: epC });
+  ok("14.9 逐出邻档保护：z=1/z=3 垫底候选豁免、逐出最旧 z=9×6、池恒 320",
+    epPool.size === 320 && epPool.has("1/0/0") && epPool.has("3/0/0")
+      && ["0", "1", "2", "3", "4", "5"].every((i) => !epPool.has("9/" + i + "/0"))
+      && VISK.every((k) => epPool.has(k)) && epC.__imgs.length === 6);
   inj(new Map(), 0); // 段末复位防跨节污染
 }
 

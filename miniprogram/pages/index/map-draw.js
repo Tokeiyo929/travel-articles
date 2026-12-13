@@ -105,7 +105,10 @@ function ensureTiles(canvas, st, o, W, H) {
       if (!tilePool.has(k)) {
         if (tilePool.size >= TILE_POOL_MAX) {
           for (const old of tilePool.keys()) {
-            if (!vis.has(old)) { tilePool.delete(old); break; }
+            // 换档垫底的邻档瓦片（z−1/z+1，nextUnderlay 的候选）不作逐出候选——
+            // 逐出下一个不可见邻档瓦片，下一帧垫底层重新探缺、池重种，底图来回闪
+            const oz = +old.slice(0, old.indexOf("/"));
+            if (!vis.has(old) && oz !== z - 1 && oz !== z + 1) { tilePool.delete(old); break; }
           }
         }
         tilePool.set(k, { state: TILE_IDLE, img: null });
@@ -443,6 +446,26 @@ function pulsePathOf(mp, m, sx, sy, step, p) {
 function drawTiles(ctx, st, o, W, H) {
   const z = logic.tileLevel(st.s, o.dpr);
   const vp = [(-st.tx) / st.s, (-st.ty) / st.s, (W - st.tx) / st.s, (H - st.ty) / st.s];
+  // 换档垫底（Leaflet 保持旧层过渡同题）：当前档可见瓦片任一非 OK（加载中/失败）
+  // 就用相邻档已就绪瓦片垫底，旧档图先顶上避免露海色，落定后当前档整层覆盖。
+  // 纯函数无跨帧态——每帧重探，全就绪帧零垫底开销（只多一遍池 get）
+  if (tilesMissing(z, vp)) {
+    let under = false;
+    // 先父后子：放大时子档（z+1）池中常为空，父档兜住；缩小时子档仍在池中且
+    // 更清晰，父档有覆盖就不劳子档（两档都零就绪则垫底层为空，帧流与旧退路同构）
+    if (z - 1 >= logic.TILES.min && z - 1 <= logic.STREET.zMax) {
+      under = drawTilesLevel(ctx, st, vp, z - 1) > 0;
+    }
+    if (!under && z + 1 >= logic.TILES.min && z + 1 <= logic.STREET.zMax) {
+      drawTilesLevel(ctx, st, vp, z + 1);
+    }
+  }
+  drawTilesLevel(ctx, st, vp, z);
+}
+
+// 单档瓦片绘制：drawTiles 原逻辑参数化 z（当前档与邻档垫底共用同一份行列窗/
+// 平面矩形/绘制序），返回本档画出的 OK 瓦片数（垫底档选择用 >0 判覆盖）
+function drawTilesLevel(ctx, st, vp, z) {
   const r = logic.tileRange(z, vp);
   const street = z >= logic.STREET.zMin;
   const n = Math.pow(2, z);
@@ -452,6 +475,7 @@ function drawTiles(ctx, st, o, W, H) {
   // 行列窗：地形档 tileRange（y 夹带内）；街道档 mercator 行网格（streetYRange）。
   // x 一律不夹（wrap 负列/越带列照算），绘制位仍在绝对平面 x·tw；资产列号 col=x mod n
   const rows = street ? logic.streetYRange(z, vp) : r;
+  let drew = 0;
   for (let x = r.x0; x <= r.x1; x++) {
     const col = ((x % n) + n) % n;
     for (let y = rows.y0; y <= rows.y1; y++) {
@@ -469,8 +493,27 @@ function drawTiles(ctx, st, o, W, H) {
       const e = tilePool.get(tileKey(z, col, y));
       if (!e || e.state !== TILE_OK || !e.img) continue;
       ctx.drawImage(e.img, 0, 0, 256, 256, x * tw, py, tw, ph);
+      drew += 1;
     }
   }
+  return drew;
+}
+
+// 当前档可见瓦片缺位探测（垫底开关）：行列窗与 drawTilesLevel 同源，池条目非 OK
+// （IDLE/LOADING/FAILED）即缺位。视口全出带/窗空时循环零迭代返回 false（无缺无垫）
+function tilesMissing(z, vp) {
+  const r = logic.tileRange(z, vp);
+  const street = z >= logic.STREET.zMin;
+  const n = Math.pow(2, z);
+  const rows = street ? logic.streetYRange(z, vp) : r;
+  for (let x = r.x0; x <= r.x1; x++) {
+    const col = ((x % n) + n) % n;
+    for (let y = rows.y0; y <= rows.y1; y++) {
+      const e = tilePool.get(tileKey(z, col, y));
+      if (!e || e.state !== TILE_OK) return true;
+    }
+  }
+  return false;
 }
 
 // 经纬网几何（单源）：路径式对象只需 moveTo/lineTo——ctx 与 Path2D 同构，构建与
