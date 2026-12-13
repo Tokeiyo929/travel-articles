@@ -1287,6 +1287,22 @@ ok("S3 md front-matter key inventory", fmtKeysBad.length === 0, fmtKeysBad.join(
   }
   ok("S3 config md front-matter value sync", syncBad.length === 0, syncBad.join(","));
 }
+// r65: trips-config ↔ articles.js 卡片 cover 值面同源对账（第三源归一分裂面）。
+// 站页卡片 cover 由 config 驱动、小程序 trip 页 hero 由 articles.js trips[].cover
+// 驱动——两侧形态不同是常态（articles 带 SITE_BASE 绝对 URL / config 相对路径），
+// r51/r59 只咬两侧各自磁盘实存、r48 只咬 blocks basename、r63 只咬 config↔md——
+// 同篇手帖换封面只改一侧后站页卡片与小程序 hero 静默不同图，编译期无感。剥 BASE
+// 归一 byte 全等；空值咬（丢 cover 也是分裂）
+{
+  const coverBad = [];
+  for (const t of cfgTrips) {
+    const art = DB.trips.find((a) => String(a.id) === String(t.id));
+    const a = ((art && art.cover) || "").replace(SITE_BASE + "/", "");
+    const c = t.cover || "";
+    if (!a || !c || a !== c) coverBad.push(`trip${t.id} cover cfg≠js`);
+  }
+  ok("S3 config articles cover sync", coverBad.length === 0, coverBad.join(","));
+}
 // robots.txt：全放行 + 声明 sitemap 绝对地址（相对声明对跨域爬虫无效）
 const robotsTxt = fs.existsSync(path.join(ROOT, "robots.txt"))
   ? fs.readFileSync(path.join(ROOT, "robots.txt"), "utf8") : "";
