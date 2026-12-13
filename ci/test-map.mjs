@@ -1451,6 +1451,32 @@ try {
   if (pfGot !== '{"n":1,"cur":"g2","current":"g2","urls":["g1","g2"]}|{"n":0,"cur":null,"current":null,"urls":null}') pfBad = "大图预览漂移: " + pfGot;
 } catch (e) { pfBad = "previewFig 异常: " + e.message; }
 ok("S3 mp trip previewFig preview", pfBad === "", pfBad);
+// mp trip.js onGalSwipe 轮播序行为级对账（r105）：图集滑动回显唯一写入三件套（gidx 守卫静默→键定位→值吃真页码），r97 ghost 三清/r99 挂载表家族的写入侧兄弟面。
+// 动机——三件任一漂移直接挂轮播序回显：守卫删则空 gidx 滑动写脏键 galCur.undefined（JSON 路径错乱）、键前缀丢则数字键写顶层（wxml swiper 回显断链）、值换源 e.detail.source（字符串"touch"）则回显序错乱——编译期无感（r97 只咬 loadTrip 内 ghost 三清、r99 只咬 media-mount 四方法，onGalSwipe 写入侧唯本断言咬）。
+// 取证——grep 既有断言面（[[gate-new-assertion-must-grep-existing]] 纪律）：r97 galCur 三清（撤——装载侧）、r99 media-mount（撤——另四方法）、onGalSwipe gate 零引用（撤）；主体取证——失效态三形态单行实测产出确定性（守卫删→态2 写 undefined 键、键前缀丢→态1 写顶层、值换源→态1 写"touch"、负控括号包裹→行为等价），红绿走人为失效态。
+// 机制——ci/test-map.mjs 新增 S3 mp trip onGalSwipe carousel（紧贴 r104 previewFig 段同族，复用 mpTripSrc）：头 onGalSwipe(e) { split 计数=1 唯一性先证、indexOf 收口（无正则零反斜杠，r99 加强版），eval 改装为 function (e)（ctx 由 fn.call 绑定 mock——setData 记录键值序列），gate 内实跑两态（gidx=2 current=1 写 ["galCur.2"]:1、空 dataset 守卫静默零写），got join 竖线全串比对 [{"galCur.2":1}]|[]，任一漂移报文带 got 直指，提取失败/eval 异常 try/catch 转 gsBad 直指。
+// 红绿验证——绿基线 216/0（r104 215 +1 恰本断言）。
+// 死出口——A 守卫删：if (gi === undefined || gi === null) return; 空替（node 探针锚 1 次唯一）恰 1 红直指（独占面实锤：r97 装载侧/r99 四方法全绿不咬写入；「轮播序漂移: [{"galCur.2":1}]|[{"galCur.undefined":1}]」直指——态2 脏键泄漏）；B 键前缀丢：["galCur." + gi]: e.detail.current→[gi]: e.detail.current（锚 1 次唯一）恰 1 红直指（「轮播序漂移: [{"2":1}]|[]」直指——回显断链）；C 值换源：e.detail.current→e.detail.source（锚 1 次唯一）恰 1 红直指（「轮播序漂移: [{"galCur.2":"touch"}]|[]」直指——字符串页码）；负控 D 等价改写：e.detail.current→(e.detail.current)（括号包裹纯语法等价）恒 216/0——等价重构不假红（行为级对账纪律防字面锚脆断，r82~r104 同款）。
+// 三出口红条数各恰 1（gate 215 pass / 1 fail 计数取证），四出口还原均 216/0，探针零残留（git status 只剩门禁、trip.js checkout 零 diff、restore clean）。
+// 等价性——纯门禁层：ci/test-map.mjs +25，README/trip*.md/trip*.html/articles.js/trips-config/visited-cities/index.js/index.css/trip.css/miniprogram 其余零涉，不上传微信（无产品变化）；站页断言随 push 上 Pages，ci 在 r36 触发面首跑应 rebuild 零 diff。
+const gsH = "onGalSwipe(e) {";
+let gsBad = "";
+try {
+  if (mpTripSrc.split(gsH).length - 1 !== 1) throw new Error("onGalSwipe 头不唯一");
+  const gsI = mpTripSrc.indexOf(gsH);
+  const gsJ = mpTripSrc.indexOf("\n  },", gsI);
+  if (gsJ < 0) throw new Error("onGalSwipe 收口未匹配");
+  const gsBody = mpTripSrc.slice(gsI + gsH.length, gsJ);
+  const gsF = eval("(function (e) {" + gsBody + "})");
+  const gsRun = (gidx) => {
+    const c = { sets: [], data: {}, setData(o) { this.sets.push(o); for (const k of Object.keys(o)) this.data[k] = o[k]; } };
+    gsF.call(c, { currentTarget: { dataset: gidx === null ? {} : { gidx } }, detail: { current: 1, source: "touch" } });
+    return JSON.stringify(c.sets);
+  };
+  const gsGot = [gsRun(2), gsRun(null)].join("|");
+  if (gsGot !== '[{"galCur.2":1}]|[]') gsBad = "轮播序漂移: " + gsGot;
+} catch (e) { gsBad = "onGalSwipe 异常: " + e.message; }
+ok("S3 mp trip onGalSwipe carousel", gsBad === "", gsBad);
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
