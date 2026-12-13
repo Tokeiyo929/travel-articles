@@ -2056,6 +2056,44 @@ else
   }
 ok("S3 trip showError feedback", showErrBad === "", showErrBad);
 
+// r93: 站页 trip.js 图片 lazy 加载 + 裂图 alt 行为级对账（trip 页正文中图片唯
+// 一装配点，r85 wrapFigures 生成的 <img> 的运行时消费轮次兑现）。正文图片装配
+// 后三连：img.loading = 'lazy' 删后首屏外图片全量加载（性能退化）、addEventListener
+// error 监听删后裂图无任何处理、回调体 img.alt = '图片加载失败' 丢参后裂图无用户
+// 可见提示（alt 空/保留原图注，用户看到的是无意义的裂图图标）——编译期无感（r83
+// 只咬 sanitize 静态守卫、r85 只咬 wrapFigures 图包、r86 只咬标题降级、r87 只咬
+// front-matter、r92 只咬 showError——图片 lazy/裂图路径唯本断言咬）。行为级：提取
+// forEach(img => { 回调体（match 到 \n            }); 唯一收口，\(?img\)? 宽容等价
+// 括号变体防负控假红），eval 改装为函数（参数名 img 与回调体引用同名——r87/r91
+// 误命名教训一步到位，剥 .forEach(img => { 前缀与尾 });），gate 内实跑：mock img
+// 记录 addEventListener 调用，断言 loading='lazy' + error 监听恰 1 次 + once:true
+// + 触发回调后 alt='图片加载失败' 全串，任一漂移报文带 got 直指，提取失败/eval 异
+// 常 try/catch 转 imgLazyBad 直指。
+let imgLazyBad = "";
+const imgLazySeg = tripSrc.match(/\.forEach\(\(?img\)? => \{[\s\S]*?\n            \}\);/);
+if (!imgLazySeg) imgLazyBad = "img forEach 未匹配";
+else
+  try {
+    const imgLazyFn = eval(
+      "((img) => {" +
+        imgLazySeg[0].replace(/\.forEach\(\(?img\)? => \{/, "").replace(/\n            \}\);$/, "") +
+      "})"
+    );
+    const registered = [];
+    const mockImg = { loading: "", alt: "原图注", addEventListener: (ev, cb, opts) => registered.push([ev, cb, opts]) };
+    imgLazyFn(mockImg);
+    if (mockImg.loading !== "lazy") imgLazyBad = "loading 未设: " + JSON.stringify(mockImg.loading);
+    else if (registered.length !== 1 || registered[0][0] !== "error") imgLazyBad = "error 监听未注册: " + JSON.stringify(registered);
+    else if (!registered[0][2] || registered[0][2].once !== true) imgLazyBad = "once 丢失: " + JSON.stringify(registered[0][2]);
+    else {
+      registered[0][1]();
+      if (mockImg.alt !== "图片加载失败") imgLazyBad = "裂图 alt 未置: " + JSON.stringify(mockImg.alt);
+    }
+  } catch (e) {
+    imgLazyBad = `img lazy eval 异常: ${e.message}`;
+  }
+ok("S3 trip img lazy error-alt", imgLazyBad === "", imgLazyBad);
+
 // ---- S3/S4 css url targets (r56) ----
 // CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
 // 磁盘实存，css 文件内部 url() 无人咬——vendor/fontawesome/all.min.css 引
