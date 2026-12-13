@@ -665,12 +665,12 @@ sec("3 map-draw mock ctx");
   const first = (calls, name) => calls.findIndex((c) => c[0] === name);
   const propSeq = (calls, k) => calls.filter((c) => c[0] === ":" + k).map((c) => c[1]);
 
-  // 基础帧序：清屏→纸底→save/translate/scale→陆→网格→航线→restore→标记
+  // 基础帧序：清屏→海面→save/translate/scale→陆→网格→航线→restore→标记
   {
     const { ctx, calls } = mockCtx();
     draw.drawFrame(ctx, 375, 667, { tx: -479.5, ty: 0, s: 1.334 }, []);
-    ok("前三笔清屏+纸色填充", calls[0][0] === "clearRect" && calls[1][0] === ":fillStyle"
-      && calls[1][1] === "#fffdf8" && calls[2][0] === "fillRect");
+    ok("前三笔清屏+海色填充", calls[0][0] === "clearRect" && calls[1][0] === ":fillStyle"
+      && calls[1][1] === "#b0cde0" && calls[2][0] === "fillRect");
     ok("save/translate/scale 连续", (() => {
       const i = first(calls, "save");
       return calls[i + 1][0] === "translate" && calls[i + 2][0] === "scale"
@@ -688,8 +688,8 @@ sec("3 map-draw mock ctx");
     })());
     // 空标记列表：末帧即最外层 restore（标记层只可能出现在 restore 之后）
     ok("空标记末帧=最外层 restore", calls[calls.length - 1][0] === "restore" && count(calls, "restore") === 3);
-    ok("标记录色（纸底/陆面/描边）", calls[1][1] === "#fffdf8" && propSeq(calls, "fillStyle").includes("#e9e0cc")
-      && propSeq(calls, "strokeStyle").includes("#b9a888"));
+    ok("标记录色（海面/陆面/海岸描边）", calls[1][1] === "#b0cde0" && propSeq(calls, "fillStyle").includes("#f2efe8")
+      && propSeq(calls, "strokeStyle").includes("#c4c0b0"));
   }
 
   // 分带淡出（FADES.routesOut=[2.3,2.8]）：s=3 概览层全退——无网格虚线、无航线曲线、

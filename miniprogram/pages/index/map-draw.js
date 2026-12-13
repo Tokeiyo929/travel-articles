@@ -1,8 +1,9 @@
 // Canvas 矢量地图绘制：点亮图的本质是画多边形，不是看地图。
 // 数据源 data/map-geo.js（构建期投影+量化：环扁平整数坐标 /10 = 平面单位，
 // viewBox 1000×500）；视图由 index.js 维护 st={tx,ty,s}，手势帧在逻辑层算完
-// 直接重绘，全程零 setData。视觉参数逐项对齐旧 SVG 图层（陆地/网格/航线/标记
-// 同色同宽同虚线），位图 LOD（L0/L1/L2 瓦片）随光栅化管线一并退役——矢量直出
+// 直接重绘，全程零 setData。绘制结构逐项对齐旧 SVG 图层（同宽同虚线；配色
+// 2026-12 起换真实地图浅色系，不再沿用旧 SVG 纸色），位图 LOD（L0/L1/L2 瓦片）
+// 随光栅化管线一并退役——矢量直出
 // 深放大不糊。标记层随引擎画进 canvas（屏幕恒定尺寸），点按命中测试在 index.js
 // 走屏幕坐标（帧路径零 setData）
 const GEO = require("../../data/map-geo.js");
@@ -12,10 +13,13 @@ const logic = require("./map-logic.js");
 const MAP_W = logic.MAP_W;
 const MAP_H = logic.MAP_H;
 
-const PAPER = "#fffdf8";
-const LAND_FILL = "#e9e0cc";
-const LAND_STROKE = "#b9a888";
-const GRID_STROKE = "#e2d9c8";
+// 真实地图浅色系（OSM 同思路：海蓝陆白，白经纬网只在海面上可见——真实地图集
+// 样式；赤陶航线是唯一强调色）。旧羊皮纸黄底（#e9e0cc/#fffdf8）无探索感，
+// 2026-12 用户反馈换版
+const OCEAN = "#b0cde0";
+const LAND_FILL = "#f2efe8";
+const LAND_STROKE = "#c4c0b0";
+const GRID_STROKE = "rgba(255,255,255,0.5)";
 const ROUTE_COLOR = { 0: "#a4452c", 1: "#5b6470" }; // 0=flight 1=train
 const ROUTE_ENDPOINT_FILL = "#f8f4ec";
 const ENDPOINT_R = 4.5; // 端点圆半径（对齐 SVG circle r=4.5）
@@ -897,12 +901,12 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-// 静态层绘制体（纸底+陆地+经纬网+航线）：只随视图 st 变化的背景层，离屏缓存的
-// 绘制体。前两笔约定（clearRect→纸色 fillRect）供门禁按序断言。ps=陆地+航线+
+// 静态层绘制体（海面+陆地+经纬网+航线）：只随视图 st 变化的背景层，离屏缓存的
+// 绘制体。前两笔约定（clearRect→海色 fillRect）供门禁按序断言。ps=陆地+航线+
 // 经纬网+端点圆路径集（drawFrame 入口探测好传入，null=旧直绘）
 function drawStatic(ctx, W, H, st, o, ps) {
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = PAPER;
+  ctx.fillStyle = OCEAN;
   ctx.fillRect(0, 0, W, H);
   ctx.save();
   ctx.translate(st.tx, st.ty);
