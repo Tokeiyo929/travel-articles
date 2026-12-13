@@ -1291,6 +1291,49 @@ try {
   mmBad = `media-mount eval 异常: ${e.message}`;
 }
 ok("S3 mp trip media-mount four-method", mmBad === "", mmBad);
+// r100: mp trip.js onPageScroll 回顶浮钮显隐行为级对账（滚动高频回调唯一状态
+// 派生点，wxml wx:if showTop 之上的运行时兑现）。动机——任一漂移直接挂交互与
+// 性能：翻转守卫删后同侧重复滚动也 setData（注释明言"滚动每帧 setData 会卡
+// 列表渲染——惯例防抖法"，高频回调每帧 setData 是真实性能回归）、阈值 600
+// （≈一屏视口）漂移则浮钮过早/过晚浮出、比较方向反则到顶恒显滚远恒隐——
+// 编译期无感（gate 全库 grep onPageScroll/showTop/scrollTop 零断言、wxml 119
+// 行只咬 wx:if 字面——显隐运行时唯本断言咬）。取证——grep 既有断言面（纪律）：
+// gate 内 onPageScroll/showTop 零命中（600 三处全是地图抽稀走廊语义非回顶阈
+// 值）、r99 media-mount 四方法（撤）、r97 loadTrip（撤）；主体取证——失效态
+// 五形态单行实测产出确定性（守卫删→态2/3/5 每帧泄漏、阈值 600→100→态5
+// run(300) 泄漏、方向反→四态全反、负控括号包裹→行为等价），红绿走人为失效
+// 态。机制——ci/test-map.mjs 新增 S3 mp trip onPageScroll backtop（紧贴 r99
+// media-mount 段同族，复用 mpTripSrc）：indexOf 收口（头 "onPageScroll(e) {"
+// split 计数=1 唯一性先证、到首个 "\n  }," 无正则零反斜杠），eval 改装为
+// function(e)（ctx 由 fn.call 绑定 mock——setData 记录调用序列含次数），
+// gate 内实跑五态（1000/100/2000/100/300 × 初始 showTop false/false/true/
+// true/false，sets 序列 JSON 全串 join "|" 比对——三态守卫静默空数组与两次
+// 翻转显形同串咬），任一漂移报文带 got 直指，提取失败/eval 异常 try/catch 转
+// psBad 直指。
+let psBad = "";
+try {
+  const psH = "onPageScroll(e) {";
+  if (mpTripSrc.split(psH).length - 1 !== 1) { psBad = "onPageScroll 收口不唯一"; }
+  else {
+    const psi = mpTripSrc.indexOf(psH);
+    const psj = mpTripSrc.indexOf("\n  },", psi);
+    if (psj < 0) psBad = "onPageScroll 未收口";
+    else {
+      const psFn = eval("(function (e) {" + mpTripSrc.slice(psi + psH.length, psj) + "})");
+      const psRun = (st, init) => {
+        const c = { data: { showTop: init }, sets: [], setData: function (o) { this.sets.push(o); Object.assign(this.data, o); } };
+        psFn.call(c, { scrollTop: st });
+        return JSON.stringify(c.sets);
+      };
+      const psGot = [psRun(1000, false), psRun(100, false), psRun(2000, true), psRun(100, true), psRun(300, false)].join("|");
+      if (psGot !== '[{"showTop":true}]|[]|[]|[{"showTop":false}]|[]')
+        psBad = "回顶浮钮显隐漂移: " + psGot;
+    }
+  }
+} catch (e) {
+  psBad = `onPageScroll eval 异常: ${e.message}`;
+}
+ok("S3 mp trip onPageScroll backtop", psBad === "", psBad);
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
