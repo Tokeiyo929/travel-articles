@@ -1041,6 +1041,56 @@ else
     lineTagBad = `onLineTap tag eval 异常: ${e.message}`;
   }
 ok("S3 mp onLineTap tag derive", lineTagBad === "", lineTagBad);
+// r95: 小程序 onMarkerTap 五分支行为级对账（标记点按唯一交互路径，963 wiring
+// 字面断言之上的运行时兑现）。五分支：_visited 守卫落空静默、id 解析（detail
+// markerId 优先 e.markerId 兜底）、m 落空查 _transit 出「城名 · 经停」点名（设计
+// 内在节流前 return——点名不节流，注释实锤）、500ms 节流（双击缩放与点按并存防
+// 双跳）、m.trip 三元（有帖 navigateTo、无帖「城名 · 手帖未至」）——任一分支漂
+// 移直接挂用户可见交互（死点/双跳/断链导航），编译期无感（963 行只咬 onMarkerTap/
+// markerId/trip?id 三 token 字面、987 行只咬 _transit 装配字面、2663 行只咬数据
+// id 对账——五分支运行时行为唯本断言咬）。行为级：提取 onMarkerTap 方法体（match
+// 到 \n  }, Page 对象方法唯一收口），eval 改装为 function(e)（this 由 fn.call 绑
+// 定 mock 上下文，wx 局部注入记录 navigateTo/showToast），gate 内实跑五态：trip
+// 导航 url 全串、未至 toast、transit 点名 toast、节流拦截（开帖后立即重按 navs
+// 不增）、越界静默，任一漂移报文带 got 直指，提取失败/eval 异常 try/catch 转
+// markerTapBad 直指。
+let markerTapBad = "";
+const markerTapSeg = js.match(/onMarkerTap\(e\) \{[\s\S]*?\n  \},/);
+if (!markerTapSeg) markerTapBad = "onMarkerTap 未匹配";
+else
+  try {
+    const wx = { navs: [], toasts: [], navigateTo: function (o) { this.navs.push(o.url); }, showToast: function (o) { this.toasts.push(o.title); } };
+    const markerTapFn = eval("(function (e) {" + markerTapSeg[0].replace("onMarkerTap(e) {", "").replace(/\n  \},$/, "") + "})");
+    const mpVisited = [{ name: "北京", trip: "t1" }, { name: "喀什" }];
+    const mpCtx = { _visited: mpVisited, _transit: [{ name: "杜布罗夫尼克" }], _lastOpen: 0 };
+    const mpTap = (markerId, lastOpen) => {
+      mpCtx._lastOpen = lastOpen === undefined ? 0 : lastOpen;
+      wx.navs.length = 0; wx.toasts.length = 0;
+      markerTapFn.call(mpCtx, { detail: { markerId } });
+    };
+    mpTap(0);
+    if (wx.navs[0] !== "/pages/trip/trip?id=t1") markerTapBad = "trip 导航漂移: " + JSON.stringify({ navs: wx.navs, toasts: wx.toasts });
+    else {
+      mpTap(1);
+      if (wx.toasts[0] !== "喀什 · 手帖未至") markerTapBad = "未至 toast 漂移: " + JSON.stringify(wx.toasts);
+      else {
+        mpTap(2);
+        if (wx.toasts[0] !== "杜布罗夫尼克 · 经停") markerTapBad = "transit 点名漂移: " + JSON.stringify(wx.toasts);
+        else {
+          mpTap(0);
+          mpTap(0, Date.now());
+          if (wx.navs.length !== 0) markerTapBad = "节流失效: " + JSON.stringify(wx.navs);
+          else {
+            mpTap(3);
+            if (wx.navs.length || wx.toasts.length) markerTapBad = "越界未静默: " + JSON.stringify({ navs: wx.navs, toasts: wx.toasts });
+          }
+        }
+      }
+    }
+  } catch (e) {
+    markerTapBad = `onMarkerTap eval 异常: ${e.message}`;
+  }
+ok("S3 mp onMarkerTap five-branch", markerTapBad === "", markerTapBad);
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
