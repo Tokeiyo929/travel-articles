@@ -219,6 +219,26 @@ ok(
         m.anchor.x === 0.5 && m.anchor.y === 0.5 && !m.callout && !m.label)
   );
 }
+// 航线段点名映射契约（bindlinetap 渐进披露的数据源）：routes 装配序 [辉光…轨迹…
+// 航线…]（buildPolylines 同源），整包下标减 lineBase 落航线区间才返回段——辉光/
+// 轨迹纹理层是背景（点背景不响应），区间外/缺省退 null
+{
+  const TLJ = [
+    { mode: "flight", flight: "CA001", from: { name: "甲", lat: 1, lng: 1 }, to: { name: "乙", lat: 2, lng: 2 } },
+    { mode: "train", from: { name: "丙", lat: 3, lng: 3 }, to: { name: "丁", lat: 4, lng: 4 } }
+  ];
+  const s0 = MD.journeySegmentAtLine ? MD.journeySegmentAtLine(5, 5, TLJ) : null;   // 首段
+  const s1 = MD.journeySegmentAtLine ? MD.journeySegmentAtLine(6, 5, TLJ) : null;   // 次段
+  const bg = MD.journeySegmentAtLine ? MD.journeySegmentAtLine(2, 5, TLJ) : null;   // 纹理层下标
+  const ov = MD.journeySegmentAtLine ? MD.journeySegmentAtLine(7, 5, TLJ) : null;   // 越界
+  ok(
+    "S0 journeySegmentAtLine contract",
+    s0 && s0.flight === "CA001" && s1 && s1.mode === "train" &&
+      bg === null && ov === null &&
+      MD.journeySegmentAtLine(5, 5, undefined) === null,
+    `bg=${JSON.stringify(bg)} ov=${JSON.stringify(ov)}`
+  );
+}
 // wgs2gcj：腾讯地图国内瓦片是 GCJ02 底图，国内 GPS 轨迹不转换整体悬空离街
 // （实测中位偏移 579m）。真值断言=北京天安门 WGS 39.9042,116.4074 的标准转换值
 ok("S0 wgs2gcj exports", typeof WG.wgs2gcj === "function");
@@ -768,6 +788,17 @@ ok(
   /this\._transit\s*=\s*buildTransitMarkers\(/.test(js) &&
     /_transit\s*\|\|\s*\[\]\)\[id\s*-\s*this\._visited\.length\]/.test(js) &&
     js.includes("· 经停")
+);
+// 航线段点名接线：bindlinetap 事件 + onLineTap 处理器 + journeySegmentAtLine 映射
+// + _lineBase 基线（辉光+轨迹段数，buildPolylines 装配序同源）——撤任一侧则航线
+// 回退死点（点线零反馈，与微点点名同构的渐进披露缺一角）
+ok(
+  "S3 js line tap toast wiring",
+  /bindlinetap="onLineTap"/.test(wxml) &&
+    /onLineTap\(e\)/.test(js) &&
+    /journeySegmentAtLine\(/.test(js) &&
+    /this\._lineBase\s*=\s*\(DB\.glowTracks\s*\|\|\s*\[\]\)\.length\s*\+\s*\(DB\.tracks\s*\|\|\s*\[\]\)\.length/.test(js) &&
+    js.includes("—")
 );
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays

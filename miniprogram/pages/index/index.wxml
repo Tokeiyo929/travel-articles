@@ -2,7 +2,7 @@
   <!-- 原生地图（腾讯地图内核）：真实街道/地形瓦片、拖动缩放、世界环绕由组件自理；
        标记=到过的城市（品牌点标记，callout 恒显城名），折线=辉光层（宽 6 微透明
        低频骨架，Strava bloom）+ 轨迹纹理层（低透明暖灰走廊）+ 航线事件层
-       （flight 大圆弧/train 直连，按交通方式配色），点标记开手帖 -->
+       （flight 大圆弧/train 直连，按交通方式配色），点标记开手帖、点航线出段名 -->
   <map
     id="map"
     class="map"
@@ -14,6 +14,8 @@
     enable-rotate="{{false}}"
     enable-overlooking="{{false}}"
     bindmarkertap="onMarkerTap"
+    bindlinetap="onLineTap"
+
   ></map>
 
   <view class="brand" style="padding-top: {{brandPadTop}}px;">山河手帖 · TRAVEL ATLAS</view>

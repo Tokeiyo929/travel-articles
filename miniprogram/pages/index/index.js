@@ -2,7 +2,7 @@ const DB = require("../../data/articles.js");
 // 原生 map 组件（腾讯地图内核）：真实街道/地形瓦片、拖动缩放、世界环绕全由组件自理。
 // 页面只装配数据（map-data.js 纯函数）、处理标记点按——canvas/手势/瓦片引擎与
 // 缩放档位联动（真机链路不稳）均已退役
-const { buildMarkers, buildTransitMarkers, buildPolylines, fitView } = require("./map-data.js");
+const { buildMarkers, buildTransitMarkers, buildPolylines, journeySegmentAtLine, fitView } = require("./map-data.js");
 
 Page({
   data: {
@@ -19,6 +19,10 @@ Page({
   onLoad() {
     const visited = DB.visited || [];
     this._visited = visited;
+    // 航线区间的折线数组下标基线（辉光+轨迹段数，buildPolylines 装配序同源）：
+    // bindlinetap 回传整包下标，onLineTap 减基线才是 journeys 段
+    this._lineBase = (DB.glowTracks || []).length + (DB.tracks || []).length;
+    this._journeys = DB.journeys || [];
     // 首帧包络含 journeys 全量几何（fitBounds 完整 geometry 语义——伊斯坦布尔/
     // 莫斯科/迪拜段与 61°N 弧顶、雅加达弧都在 visited 城市包络之外，只并城市点
     // 则航段被屏边裁断）
@@ -74,6 +78,17 @@ Page({
     } else {
       wx.showToast({ title: `${name} · 手帖未至`, icon: "none" });
     }
+  },
+  // 航线点按：bindlinetap 回传整包 polyline 下标，减 _lineBase 落在 journeys 区间
+  // 才点名（辉光/轨迹纹理层是背景，点背景不响应）；航班号在位出航班号，缺位按
+  // 交通方式兜底——渐进披露闭环（点城出城名·经停，点线出段名），不导航零节流
+  onLineTap(e) {
+    if (!this._journeys) return;
+    const idx = e && e.detail && e.detail.lineIndex != null ? e.detail.lineIndex : e.lineIndex;
+    const j = journeySegmentAtLine(idx, this._lineBase, this._journeys);
+    if (!j) return;
+    const tag = j.flight || (j.mode === "train" ? "列车" : "航班");
+    wx.showToast({ title: `${tag} · ${j.from.name}—${j.to.name}`, icon: "none" });
   },
   // 分享卡片（内容型小程序标配）：无声明时转发卡=默认截图+小程序名，无品牌语境；
   // 文案带 cityCount 动态数字。imageUrl 省略=当前页截图，地图页截图天然是分享图

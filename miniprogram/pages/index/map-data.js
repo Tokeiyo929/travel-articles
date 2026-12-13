@@ -228,6 +228,16 @@ function buildTransitMarkers(journeys, visited) {
   }));
 }
 
+// 航线段点名（渐进披露闭环：点城出城名→点线出段名，与微点点名同构）：routes
+// 装配序是 [辉光…轨迹…航线…]（buildPolylines），bindlinetap 回传的是整包数组
+// 下标，落在航线区间的下标才是可点名的段——辉光/轨迹是纹理背景（点背景不响应，
+// 与底图惯例一致），只有「计划层」的每根线都能问出「这是哪一段」
+function journeySegmentAtLine(lineIndex, lineBase, journeys) {
+  const i = (lineIndex || 0) - (lineBase || 0);
+  if (i < 0 || i >= (journeys || []).length) return null;
+  return journeys[i];
+}
+
 // 航段折线：一段一条 polyline。形态按语义分——flight 大圆弧采样（航旅纵横同款，
 // 中途向高纬鼓出）；train 贴地走，两点直连实线（京沪高铁画成弧线是形态错误）。
 // 不带 arrowLine：弧线 49 采样点上沿段画箭头会挤成毛毛虫，航旅纵横本就是干净弧线
@@ -320,4 +330,4 @@ function fitView(visited, journeys) {
   };
 }
 
-module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, TRANSIT_STYLE, TRANSIT_VISIT_RADIUS_KM, CALLOUT_STYLE, LABEL_STYLE, SIZE_TIERS, sizeForDays, labelText, labelHalfWidth, FIT_PAD, gcArc, cityDistanceKm, transitCities, buildMarkers, buildTransitMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };
+module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, TRANSIT_STYLE, TRANSIT_VISIT_RADIUS_KM, CALLOUT_STYLE, LABEL_STYLE, SIZE_TIERS, sizeForDays, labelText, labelHalfWidth, FIT_PAD, gcArc, cityDistanceKm, transitCities, journeySegmentAtLine, buildMarkers, buildTransitMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };
