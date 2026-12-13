@@ -1205,6 +1205,17 @@ const dateFmtBad = cfgTrips
   .filter((t) => !/^\d{4}-\d{2}-\d{2}$/.test(t.date || ""))
   .map((t) => `trip${t.id} date=${JSON.stringify(t.date)}`);
 ok("S3 config dates ISO format", dateFmtBad.length === 0, dateFmtBad.join(","));
+// r59: trips-config 值面实存——每条 trip 的 link（index.js 卡片 href 注入）与
+// cover（卡片 img src + trip 页 og:image 由 create_trip.py 从 config 注入）都是
+// 运行期字符串拼接/元数据注入，r33 只咬静态 html 字面引用、r37 只咬 og:image
+// 最新一篇 cover——旧篇 cover 改名/移走后站页卡片与该页 og:image 静默破图
+// 编译期无感。空值也红（cover="" 时 create_trip.py 注入空 og:image）
+const cfgRefBad = [];
+for (const t of cfgTrips) {
+  if (!t.link || !fs.existsSync(path.join(ROOT, t.link))) cfgRefBad.push(`trip${t.id} link=${t.link} missing`);
+  if (!t.cover || !fs.existsSync(path.join(ROOT, t.cover))) cfgRefBad.push(`trip${t.id} cover=${t.cover} missing`);
+}
+ok("S3 config link/cover targets exist on disk", cfgRefBad.length === 0, cfgRefBad.join(","));
 // robots.txt：全放行 + 声明 sitemap 绝对地址（相对声明对跨域爬虫无效）
 const robotsTxt = fs.existsSync(path.join(ROOT, "robots.txt"))
   ? fs.readFileSync(path.join(ROOT, "robots.txt"), "utf8") : "";
