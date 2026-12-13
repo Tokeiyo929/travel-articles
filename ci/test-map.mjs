@@ -75,6 +75,14 @@ ok(
   MD.TRACK_STYLE && MD.TRACK_STYLE.width === 2 && MD.TRACK_STYLE.dottedLine === false &&
     !("alpha" in MD.TRACK_STYLE)
 );
+// 航线额外图层（用户定案 2026-12-13：飞机/火车/巴士线是计划层不该压过实际走过的
+// 走廊——前版宽 3 全不透明深砖红是全国最响的层，枢纽处糊成深色乱麻）：宽 2 与走廊
+// 同级 + alpha 0xc0 降权（0xc0 是真渲染验证过的最低可用 alpha——0x59/0x8c 低档
+// 量化漂白教训）。MODE_COLOR 保持 6 位语义色板，alpha 在 buildRoutes 装配时拼接
+ok(
+  "S0 ROUTE_STYLE contract (quiet overlay layer)",
+  MD.ROUTE_STYLE && MD.ROUTE_STYLE.width === 2 && MD.ROUTE_STYLE.alpha === "c0"
+);
 // 辉光层已整层撤（第 8 轮巡查定案）：GLOW_EPS=3000m 低频骨架在城市级视野显形为
 // 大幅偏移的折角鬼路（自动化窗口低 alpha 漂白把它染成纯白，probe-glow-toggle
 // 差分实帧——滤掉 width===6 段白带全消）——热力叠深语义由走廊 0xc0 自身承担，
@@ -118,14 +126,15 @@ ok(
     MD.LABEL_STYLE.textAlign === MD.CALLOUT_STYLE.textAlign &&
     MD.LABEL_STYLE.color === MD.CALLOUT_STYLE.color
 );
-// 标签文字契约（cairn label dates 同款：点旁文字可读「住多久」）：labelText 城市
-// 名+天数后缀（days 缺位退纯城名）；labelHalfWidth 已随 anchorX 盒中心语义退役
-// （真渲染探针实锤 anchorX 偏移盒中心而非盒左上角，水平居中由组件完成，
-// -半宽覆写反而整体左推一个半宽致新加坡左缘裁字）——断言不留死出口
+// 标签文字契约（用户定案 2026-12-13：天数不上图）：labelText 纯城名——「城名 ·
+// N天」后缀撤除（地图不回答「住多久」，住多久在统计行与手帖）；点尺寸分级仍吃
+// days 编码「住过 vs 路过」；labelHalfWidth 已随 anchorX 盒中心语义退役（真渲染
+// 探针实锤 anchorX 偏移盒中心而非盒左上角，-半宽覆写反而整体左推一个半宽致新加坡
+// 左缘裁字）——days 缺位与有值同出口，断言不留死出口
 ok(
   "S0 labelText contract",
   typeof MD.labelText === "function" && MD.labelHalfWidth === undefined &&
-    MD.labelText({ name: "河内", days: 4 }) === "河内 · 4天" &&
+    MD.labelText({ name: "河内", days: 4 }) === "河内" &&
     MD.labelText({ name: "B" }) === "B"
 );
 // 城市点分级契约（cairn "sized by the days you were there"）：≥4→32 / 2-3→28 /
@@ -502,12 +511,12 @@ ok(
       m.callout.fontSize === 10 && m.callout.content))
   )
 );
-// 标签文字带天数后缀（cairn label dates 同款）：全量生产 markers 的标签文字 =
-// 「城名 · N天」——文字出口与点尺寸分级同一份天数，漏后缀=文字层静默退回纯城名
+// 标签纯城名（用户定案 2026-12-13 天数不上图）：全量生产 markers 的标签文字 =
+// 城名——文字层若回潮带「· N天」后缀即红（尺寸分级与统计行仍各吃各的 days）
 ok(
-  "S1 markers label text with days",
+  "S1 markers label text pure city name",
   prodMarkers.length === visited.length && prodMarkers.every((m, i) =>
-    (m.callout || m.label).content === `${visited[i].name} · ${visited[i].days}天`
+    (m.callout || m.label).content === visited[i].name
   )
 );
 const sgIdx = visited.map((c, i) => (c.name === "新加坡" ? i : -1)).filter((i) => i >= 0);
@@ -518,10 +527,9 @@ ok(
     prodMarkers[sgIdx[0]].label && !prodMarkers[sgIdx[0]].callout &&
     prodMarkers[jbIdx[0]].callout && !prodMarkers[jbIdx[0]].label
 );
-// 东京/大阪重叠城市对避让（新加坡/新山先例同款）：两城 4.147° 经度差，首帧视口
-// px/°≈8.07（probe-region 实测 scale 3.62 口径，7d00083 同源）≈33px < 两标签半宽
-// 和 60px（「东京 · 3天」「大阪 · 1天」各 30，halfOf 同款算法）——callout 恒显
-// 必叠字（真渲染截图实锤），大阪 1 天弱侧退下方
+// 东京/大阪 below 分派维持手工定案：纯城名后两标签各 ~26px（2 字×10px+padding，
+// halfOf 同款算法），首帧 4.147° 经度差≈33px 已不小于半宽和——叠字根因已随天数
+// 后缀撤除消失，但分派不因文字变窄翻烙饼（below 型视觉稳定优先，新加坡/新山同款）
 const tkIdx = visited.map((c, i) => (c.name === "东京" ? i : -1)).filter((i) => i >= 0);
 const osIdx = visited.map((c, i) => (c.name === "大阪" ? i : -1)).filter((i) => i >= 0);
 ok(
@@ -531,13 +539,13 @@ ok(
     prodMarkers[tkIdx[0]].callout && !prodMarkers[tkIdx[0]].label
 );
 // 新加坡 4 天顶档 32px：label anchorY = 32/2+2 = 18（顶档下 32 天封顶值恒定，
-// 未来再加行程不变）；anchorX 恒 0 盒中心居中（-35 左上角语义是本根因：把
-// 「新加坡 · 4天」整体左推 35px 盒左缘出视口裁字）
+// 未来再加行程不变）；anchorX 恒 0 盒中心居中（-35 左上角语义是前版根因：把
+// 「新加坡 · 4天」整体左推 35px 盒左缘出视口裁字——标签已撤天数后缀纯城名）
 ok(
   "S1 Singapore top-tier 32px label anchorY 18 anchorX 0",
   sgIdx.length === 1 && prodMarkers[sgIdx[0]].width === 32 && prodMarkers[sgIdx[0]].height === 32 &&
     prodMarkers[sgIdx[0]].label.anchorY === 18 && prodMarkers[sgIdx[0]].label.anchorX === 0 &&
-    prodMarkers[sgIdx[0]].label.content === "新加坡 · 4天"
+    prodMarkers[sgIdx[0]].label.content === "新加坡"
 );
 // 标记尺寸分级（cairn sized by days）：width===height 且落三档集合；对拍用独立
 // 字面量档位逻辑（非 MD.sizeForDays 引用——回滚后引用是 undefined TypeError
@@ -578,7 +586,7 @@ ok(
 );
 ok(
   "S2 callout ALWAYS + content",
-  FM[0] && FM[0].callout && FM[0].callout.display === "ALWAYS" && FM[0].callout.content === "A · 1天" &&
+  FM[0] && FM[0].callout && FM[0].callout.display === "ALWAYS" && FM[0].callout.content === "A" &&
     FM[1] && FM[1].callout && FM[1].callout.content === "B"
 );
 ok(
@@ -594,7 +602,7 @@ ok(
 // 恒 0 盒中心语义居中（真渲染探针定案）
 ok(
   "S2 label below dispatch",
-  FM[2] && FM[2].label && FM[2].label.content === "C · 5天" &&
+  FM[2] && FM[2].label && FM[2].label.content === "C" &&
     FM[2].label.anchorX === 0 && FM[2].label.anchorY === 18 &&
     FM[2].label.bgColor === "#fffdf8ff" && !FM[2].callout
 );
@@ -638,9 +646,9 @@ ok(
   "S2 gcArc degenerate = 2 pts",
   MD.gcArc && MD.gcArc(1, 2, 1, 2).length === 2 && MD.gcArc(1, 2, 1, 2)[0].latitude === 1
 );
-ok("S2 route colors by mode", FR[0] && FR[0].color === "#a4452c" && FR[1] && FR[1].color === "#5b6470" && FR[2] && FR[2].color === "#a4452c" && FR[3] && FR[3].color === "#5b6470");
+ok("S2 route colors by mode (8-digit alpha c0)", FR[0] && FR[0].color === "#a4452cc0" && FR[1] && FR[1].color === "#5b6470c0" && FR[2] && FR[2].color === "#a4452cc0" && FR[3] && FR[3].color === "#5b6470c0");
 // 航线不带箭头：49 采样点上 arrowLine 沿段画箭头挤成毛毛虫（航旅纵横本就是干净弧线）
-ok("S2 route width no arrow", FR.length === 4 && FR.every((r) => r.width === 3 && !r.arrowLine));
+ok("S2 route width no arrow", FR.length === 4 && FR.every((r) => r.width === (MD.ROUTE_STYLE && MD.ROUTE_STYLE.width) && !r.arrowLine));
 // 轨迹线：走廊纹理层（宽 2 实线低透明——半透明写进 TRACK_COLOR 8 位色，无独立
 // alpha 属性）、扁平 [lat,lng] 对按下标转 {latitude,longitude}、不上箭头
 const FT = [
@@ -664,7 +672,7 @@ ok(
   "S2 polylines order tracks-under-routes",
   FP.length === 5 && FP[0].dottedLine === false && FP[0].arrowLine === false &&
     FP[0].color === MD.TRACK_COLOR && FP[0].width === MD.TRACK_STYLE.width &&
-    FP[4].width === 3 && !FP[4].arrowLine && FP[4].color === "#5b6470"
+    FP[4].width === 2 && !FP[4].arrowLine && FP[4].color === "#5b6470c0"
 );
 // 生产数据装配量数
 const prodTracks = MD.buildTrackLines ? MD.buildTrackLines(tracks) : [];

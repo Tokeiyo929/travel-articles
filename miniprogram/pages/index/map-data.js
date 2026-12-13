@@ -8,23 +8,29 @@
 // flight 赭红与品牌强调色同源；train/bus 石灰与旧 Canvas 航线配色同源（陆路同族——
 // bus 夜行巴士贴地走与 train 语义同侧，视觉族一致、点按 toast 文案区分）
 const MODE_COLOR = { flight: "#a4452c", train: "#5b6470", bus: "#5b6470" };
-// 足迹轨迹：暖灰实线走廊，垫在航线下面（航线是「计划」，轨迹是「实际走过」）。
-// 分层语法（Strava/derive 热力图同款）：轨迹是纹理层——半透明宽线走廊，重复走过
-// 的路段经 alpha 叠加自然变深，概览视野读成「生活强度」而非逐点轨迹；航线是
-// 事件层——粗线高饱和。宽 1 虚线（前版）在低缩放下是尘埃毛毯，实线宽 2 才是走廊。
-// polyline 没有独立 alpha 属性，半透明写进 color 的 8 位十六进制。
+// 足迹轨迹：暖灰实线走廊，垫在航线下面（轨迹是「实际走过」，航线是「计划层」
+// 额外图层——用户定案 2026-12-13：航线降权见 ROUTE_STYLE）。分层语法（Strava/
+// derive 热力图同款）：轨迹是纹理层——半透明宽线走廊，重复走过的路段经 alpha
+// 叠加自然变深，概览视野读成「生活强度」而非逐点轨迹。宽 1 虚线（前版）在低缩放
+// 下是尘埃毛毯，实线宽 2 才是走廊。polyline 没有独立 alpha 属性，半透明写进
+// color 的 8 位十六进制。
 // alpha 取值的真渲染定案（2026-12-13 第 7 轮城市级视野巡查）：0x59≈0.35 在城市级
 // 视野失语——自动化窗口探针实锤是渲染器对低 alpha 折线的「漂白」：0x59/0x8c 两档
 // 渲染逐像素相同（走廊笔画被洗成近白，与底图路网无法区分——此前「走廊像素签名
 // 倒挂」的真机制，不是对比度不足而是色相消失）；0xc0 探针渲染出清晰暖棕纹理、
 // 0xff 探针近实色（1387 实色像素），alpha 通道本身是活的，但中间档被粗量化。
 // 定 0xc0（0.75）：漂白假设下正是上图的可读纹理，正确混合假设下 (176,164,145)
-// 暖棕仍明确 subordinate 于不透明航线——两种真机假设下都成立，且是唯一能在本
-// 渲染器上验证的产品值。
+// 暖棕仍清晰可读——两种真机假设下都成立，且是唯一能在本渲染器上验证的产品值。
 // 轨迹恒显（缩放档位联动已退役——regionchange+getScale 真机链路不稳导致轨迹整层
 // 不可见，纹理层样式本身就是去乱手段）
 const TRACK_COLOR = "#9c8a72c0";
 const TRACK_STYLE = { width: 2, dottedLine: false };
+// 航线样式（额外图层降权，用户定案 2026-12-13）：前版宽 3 全不透明深砖红是全图
+// 最响的层（计划层压过实际走过的走廊），枢纽处糊成深色乱麻「比较乱、看不太清」。
+// 降权 = 宽 3→2（与走廊同级）+ alpha 0xc0（真渲染验证过的最低可用 alpha，低档
+// 量化漂白教训同上）。MODE_COLOR 保持 6 位语义色板，alpha 在 buildRoutes 拼接——
+// 色板常量不绑透明度，训练/巴士/飞行三族的 toast 文案与图例语义不受影响
+const ROUTE_STYLE = { width: 2, alpha: "c0" };
 
 // 城市标记皮肤：品牌赭红光晕点（Strava/Google my-location dot 同款：窄芯 +
 // 柔和赭红光晕外圈），替换默认大头针与 v1 素芯圆点
@@ -95,11 +101,11 @@ const LABEL_STYLE = {
   anchorY: 14
 };
 
-// 标签文字（cairn label dates 同款：点旁文字可读「住多久」）：城市名 + 停留天数
-// 后缀——尺寸分级只在点大小里编码「住过 vs 路过」，文字出口让语义直接可读；
-// days 缺位（夹具）退纯城名
+// 标签文字：纯城名（用户定案 2026-12-13「去多少天」不上图——地图只点名城市，
+// 住多久由统计行与手帖回答；前版「城名 · N天」后缀随 cairn label dates 先例退役，
+// 标签盒宽随之收窄）。days 参数保留（调用方夹具兼容），缺位与有值同出口
 function labelText(c) {
-  return c && c.days ? `${c.name} · ${c.days}天` : (c && c.name) || "";
+  return (c && c.name) || "";
 }
 
 // 大圆弧（航旅纵横同款航线形态）：两端转 3D 单位向量 slerp 均匀采样，
@@ -137,8 +143,8 @@ function gcArc(lat1, lng1, lat2, lng2) {
 }
 
 // 城市标记：id = visited 下标（markertap 回传查城市，页面用 _visited[id] 对上）。
-// 尺寸按停留天数分级（sizeForDays）；标签文字带天数后缀（labelText，cairn label
-// dates 同款）；标签分派：默认 callout 恒显点上方（CALLOUT_STYLE），label ===
+// 尺寸按停留天数分级（sizeForDays）；标签文字纯城名（labelText，用户定案天数
+// 不上图）；标签分派：默认 callout 恒显点上方（CALLOUT_STYLE），label ===
 // "below" 的重叠城市走 label 放点下方（LABEL_STYLE），互斥分派两标签不错位也不
 // 叠字。label 的 anchorY 跟尺寸走（半高 + 2px 间隙：24px 点=14、32px 点=18，盒
 // 顶偏移语义），anchorX 恒 LABEL_STYLE 的 0 盒中心居中，不随文字宽变
@@ -235,7 +241,8 @@ function journeySegmentAtLine(lineIndex, lineBase, journeys) {
 
 // 航段折线：一段一条 polyline。形态按语义分——flight 大圆弧采样（航旅纵横同款，
 // 中途向高纬鼓出）；train/bus 贴地走，两点直连实线（京沪高铁画成弧线是形态错误，
-// 夜行巴士同款陆路语义）。
+// 夜行巴士同款陆路语义）。样式按 ROUTE_STYLE 降权（额外图层，宽 2 + alpha 0xc0
+// 拼接 8 位色——用户定案 2026-12-13：计划层不该压过实际走过的走廊）。
 // 不带 arrowLine：弧线 49 采样点上沿段画箭头会挤成毛毛虫，航旅纵横本就是干净弧线
 function buildRoutes(journeys) {
   return (journeys || []).map((j) => ({
@@ -245,8 +252,8 @@ function buildRoutes(journeys) {
           { latitude: j.to.lat, longitude: j.to.lng }
         ]
       : gcArc(j.from.lat, j.from.lng, j.to.lat, j.to.lng),
-    color: MODE_COLOR[j.mode] || MODE_COLOR.flight,
-    width: 3
+    color: (MODE_COLOR[j.mode] || MODE_COLOR.flight) + ROUTE_STYLE.alpha,
+    width: ROUTE_STYLE.width
   }));
 }
 
@@ -336,4 +343,4 @@ function fitView(visited, journeys, windowWidth) {
   };
 }
 
-module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, MARKER_STYLE, TRANSIT_STYLE, TRANSIT_VISIT_RADIUS_KM, CALLOUT_STYLE, LABEL_STYLE, SIZE_TIERS, sizeForDays, labelText, FIT_PAD, gcArc, cityDistanceKm, transitCities, journeySegmentAtLine, buildMarkers, buildTransitMarkers, buildRoutes, buildTrackLines, buildPolylines, fitView };
+module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, ROUTE_STYLE, MARKER_STYLE, TRANSIT_STYLE, TRANSIT_VISIT_RADIUS_KM, CALLOUT_STYLE, LABEL_STYLE, SIZE_TIERS, sizeForDays, labelText, FIT_PAD, gcArc, cityDistanceKm, transitCities, journeySegmentAtLine, buildMarkers, buildTransitMarkers, buildRoutes, buildTrackLines, buildPolylines, fitView };
