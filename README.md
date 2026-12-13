@@ -14,12 +14,10 @@ python run_server.py
 
 ## 小程序
 
-`miniprogram/` 是微信小程序，`journeys.json` 和 `visited-cities.json` 提供地图数据。文章更新后可运行 `node miniprogram/build.js` 生成 `miniprogram/data/articles.js`。地图路线更新时依次运行以下命令，重新生成栅格图层和瓦片。
+`miniprogram/` 是微信小程序，`journeys.json` 和 `visited-cities.json` 提供地图数据（城市与路线为真实经纬度）。文章更新后运行 `node miniprogram/build.js` 重新生成 `miniprogram/data/articles.js`，再跑 `node ci/test-map.mjs` 门禁。
 
 ```sh
 node miniprogram/build.js
-node ci/build-map-layers.mjs
-node ci/build-map-tiles.mjs
 node ci/test-map.mjs
 ```
 

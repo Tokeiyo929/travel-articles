@@ -1175,6 +1175,39 @@ ok(
   p404 ? "no index.html link" : "file missing"
 );
 
+// ---- S3 README wiring (r35) ----
+// README 是仓库门面：引用的脚本/数据/目录若被退役或改名（如 Canvas 瓦片管线
+// 三脚本退役后 README 仍挂着 node ci/build-map-*.mjs），照着跑直接 No such
+// file。两路对账实存：(a) 反引号内联 token——剥围栏后扫（围栏 ``` 本身是三连
+// 反引号，不剥会错位配对、首栏之后 token 全成 prose 碎片假绿），跳过含空白
+// （命令行）、URL、tripN 占位、gitignored 本机档案（.local/.zcode CI checkout
+// 不存在）；(b) 围栏代码块逐词——首版只扫内联时两个退役脚本躺在 ```sh 块里
+// 漏网（首跑 141/0 假绿实锤），命令名与 -flag 跳过，带扩展名或含 / 的词当路径。
+const readmeSrc = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+const readmeBad = [];
+const readmeCheck = (tok) => {
+  if (/^https?:/.test(tok)) return;
+  if (/^tripN\./.test(tok)) return;
+  if (/^\.(local|zcode)\b/.test(tok)) return;
+  if (!fs.existsSync(path.join(ROOT, tok.replace(/\/$/, "")))) readmeBad.push(tok);
+};
+const readmeInline = readmeSrc.replace(/```[\s\S]*?```/g, "\n");
+for (const m of readmeInline.matchAll(/`([^`]+)`/g)) {
+  const tok = m[1];
+  if (/\s/.test(tok)) continue; // 命令行不是路径
+  readmeCheck(tok);
+}
+for (const b of readmeSrc.matchAll(/```[^\n]*\n([\s\S]*?)```/g)) {
+  for (const line of b[1].split("\n")) {
+    for (const tok of line.split(/\s+/)) {
+      if (!tok || tok.startsWith("-")) continue; // 命令名/flag
+      if (/\.(md|py|mjs|js|json|html|css|yml|txt)$/.test(tok) || /^[\w.-]+\/[\w./-]*$/.test(tok))
+        readmeCheck(tok);
+    }
+  }
+}
+ok("S3 README referenced files all exist", readmeBad.length === 0, readmeBad.join(","));
+
 // ---- S4 retirement ----
 for (const f of ["map-logic.js", "map-draw.js", "map-gesture.js", "map-frame.js"]) {
   ok("S4 retired " + f, !fs.existsSync(path.join(IDX, f)));
