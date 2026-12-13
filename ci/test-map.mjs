@@ -1126,6 +1126,61 @@ else
     sectionsBad = `toSections eval 异常: ${e.message}`;
   }
 ok("S3 mp trip toSections gallery", sectionsBad === "", sectionsBad);
+// mp trip.js loadTrip 装载派生行为级对账（r97）：onLoad 冷启动与 goNext 换篇共用
+// 装载点，r26 ghost 三清字面之上的运行时兑现——下一篇环形 +1（trips[(idx+1)%
+// trips.length]：顺序真源是数组，末篇环形回第一篇）、idx<0 兜底 next=null（数据
+// 校验破防时隐藏卡不误指）、gallery 预收集（filter img 只收图 src，非图块 undefined
+// 泄漏预览层）、标题栏 setNavigationBarTitle 同步（换篇标题栏不换=用户可见旧题）。
+// 编译期无感（r26 只咬 playing/imgFail/galCur 三清字面存在性、r21 只咬 share path
+// 字面、r96 只咬 toSections 装配内部——装载派生四面唯本断言咬）。
+// 机制——match loadTrip(id) { 到 \n  }, 唯一收口，eval 改装 function (id, DB, wx,
+// toSections)（自由变量 DB/wx/toSections 全走参数遮蔽——gate 顶层 269 行已有真实
+// const DB，同名参数零冲突），mock：articles 四篇（t2 块流含 p+img 非全图，C 面
+// 才暴露）、trips 三篇、wx 记录 setNavigationBarTitle、toSections 走 tag 标记桩
+// （内部行为 r96 已咬），实跑七态：t2 下一篇=trips[2]+标题 T2+gallery["c"]+
+// sections 接线+ghost 三清、t3 末篇环形回 t1、tx 兜底 null。任一漂移报文带 got
+// 直指，提取失败/eval 异常 try/catch 转 loadBad 直指。
+let loadBad = "";
+const ltSeg = mpTripSrc.match(/loadTrip\(id\)\s*\{[\s\S]*?\n  \},/);
+if (!ltSeg) loadBad = "loadTrip 未匹配";
+else
+  try {
+    const ltBody = ltSeg[0].replace("loadTrip(id) {", "").replace(/\n  \},$/, "");
+    const ltFn = eval("(function (id, DB, wx, toSections) {" + ltBody + "})");
+    const ltDb = {
+      articles: {
+        t1: { title: "T1", blocks: [{ t: "p" }, { t: "img", src: "a" }, { t: "img", src: "b" }] },
+        t2: { title: "T2", blocks: [{ t: "p" }, { t: "img", src: "c" }] },
+        t3: { title: "T3", blocks: [{ t: "v" }] },
+        tx: { title: "TX", blocks: [] }
+      },
+      trips: [{ id: "t1" }, { id: "t2" }, { id: "t3" }]
+    };
+    const ltWx = { titles: [], setNavigationBarTitle: function (o) { this.titles.push(o.title); } };
+    const ltTs = (blocks) => ({ tag: "TS", n: blocks.length });
+    const ltCtx = () => ({ data: {}, setData: function (o) { Object.assign(this.data, o); }, _tripId: "" });
+    const c1 = ltCtx();
+    ltFn.call(c1, "t2", ltDb, ltWx, ltTs);
+    const g1 = c1.data;
+    if (JSON.stringify(g1.next) !== JSON.stringify({ id: "t3" })) loadBad = "下一篇漂移: " + JSON.stringify(g1.next);
+    else if (ltWx.titles[0] !== "T2" || c1._tripId !== "t2") loadBad = "标题栏/id 漂移: " + JSON.stringify({ titles: ltWx.titles, _tripId: c1._tripId });
+    else if (JSON.stringify(g1.gallery) !== JSON.stringify(["c"])) loadBad = "gallery 收集漂移: " + JSON.stringify(g1.gallery);
+    else if (!g1.sections || g1.sections.tag !== "TS" || g1.sections.n !== 2) loadBad = "sections 接线漂移: " + JSON.stringify(g1.sections);
+    else if (JSON.stringify([g1.playing, g1.imgFail, g1.galCur]) !== JSON.stringify([{}, {}, {}])) loadBad = "ghost 三清漂移: " + JSON.stringify([g1.playing, g1.imgFail, g1.galCur]);
+    else {
+      const c2 = ltCtx();
+      ltFn.call(c2, "t3", ltDb, ltWx, ltTs);
+      if (JSON.stringify(c2.data.next) !== JSON.stringify({ id: "t1" })) loadBad = "末篇环形漂移: " + JSON.stringify(c2.data.next);
+      else {
+        const c3 = ltCtx();
+        ltFn.call(c3, "tx", ltDb, ltWx, ltTs);
+        if (JSON.stringify(c3.data.next) !== "null") loadBad = "兜底漂移: " + JSON.stringify(c3.data.next);
+      }
+    }
+  } catch (e) {
+    loadBad = `loadTrip eval 异常: ${e.message}`;
+  }
+ok("S3 mp trip loadTrip derive", loadBad === "", loadBad);
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
