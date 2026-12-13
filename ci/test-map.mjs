@@ -1443,6 +1443,35 @@ ok("S3 md front-matter key inventory", fmtKeysBad.length === 0, fmtKeysBad.join(
   }
   ok("S3 md blocks video sequence sync", vidSeqBad.length === 0, vidSeqBad.join(","));
 }
+// r72: tripN.md 正文条目行 ↔ articles.js blocks li 序同源对账（blocks t 面族收官：
+// h1 r69/img r68/p r70/video r71 已咬，li 为最后一个 block 类型）。站页正文条目由
+// md 行驱动、小程序正文条目由 blocks t==li 驱动——同篇条目只改一侧（改词/增删/换
+// 序）后两表面静默分裂，编译期无感。md 侧两种形态依序归一：`- **lead**：x` 抽
+// (lead,x)，裸 `- x` 抽 ("",x)——与 build.js parseBlocks 同规则；↔ blocks t==li 依
+// 序 (lead,x) byte 全等（序咬），空序咬
+{
+  const LI_RE = /^- \*\*(.+?)\*\*[：:]\s*(.*)$/;
+  const liSeqBad = [];
+  for (const t of cfgTrips) {
+    const mdPath = path.join(ROOT, `trip${t.id}.md`);
+    const md = fs.existsSync(mdPath) ? fs.readFileSync(mdPath, "utf8") : "";
+    const body = md.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+    const mdL = [];
+    for (const raw of body.split(/\r?\n/)) {
+      const line = raw.trim();
+      const m = line.match(LI_RE);
+      if (m) mdL.push([m[1], m[2]]);
+      else if (line.startsWith("- ")) mdL.push(["", line.slice(2).trim()]);
+    }
+    const blkL = ((DB.articles[String(t.id)] || {}).blocks || [])
+      .filter((b) => b.t === "li")
+      .map((b) => [String(b.lead || ""), String(b.x || "").trim()]);
+    const same = mdL.length === blkL.length && mdL.every((v, i) => v[0] === blkL[i][0] && v[1] === blkL[i][1]);
+    if (mdL.length === 0 || !same)
+      liSeqBad.push(`trip${t.id} 条目序 md(${mdL.length})≠blk(${blkL.length})`);
+  }
+  ok("S3 md blocks li sequence sync", liSeqBad.length === 0, liSeqBad.join(","));
+}
 // robots.txt：全放行 + 声明 sitemap 绝对地址（相对声明对跨域爬虫无效）
 const robotsTxt = fs.existsSync(path.join(ROOT, "robots.txt"))
   ? fs.readFileSync(path.join(ROOT, "robots.txt"), "utf8") : "";
