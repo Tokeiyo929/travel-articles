@@ -1619,6 +1619,61 @@ if (dvNeedImgs && !/t:\s*"gallery",\s*imgs\b/.test(mpTripJsSrc))
   dvBad.push("trip.js gallery 派生缺 imgs 数组本体");
 ok("S4 derived key injection inventory", dvBad.length === 0, dvBad.join(", "));
 
+// ---- S4 DB 元素键消费对账（r54）：DB.visited/journeys/tracks 元素成员读取 ↔ 数据键集 ----
+// 动机：r52 咬 trips/articles 段顶层键与 trips-config、r47 咬 articles 块级子字段
+// ——DB 顶层另有 visited/journeys/tracks 三个数组，map-data.js 纯函数与 index.js
+// 直读元素成员：数据键改名后成员读取静默 undefined，编译期无感。r54 实锤修复
+// 真实产品 bug：index.js onLineTap 前版读 j.flight 死键（数据真键 no，24 段
+// journeys 0/24 flight 实存）——点航线 toast 的班次号从未出过，mode 兜底文案
+// 照常渲染。同族镜像面：数据键改名消费死键（c.days→c.dayX）同此面咬。消费面
+// 按变量名建字面量白名单（元素承载参数名，grep 全量实锤无杂音）：map-data.js
+// c/t/j = visited/tracks/journeys 元素；index.js c/m/j = visited 元素（c/m）与
+// journeys 元素（j）。派生形态豁免（各有唯一锚点）：map-data.js m.（buildMarkers
+// 写侧 marker 对象）、p.（fitView view 闭包 {latitude,longitude} 点形）、
+// c.longitude（corners 派生角点，键级豁免——c 其余成员仍咬）；index.js e.
+// （事件对象）、t.（_transit 派生元素，name 由 buildTransitMarkers 写侧字面量
+// 产出）。行注释剥掉再提取（index.js 注释里的 j.flight 字面不提取；两文件均无
+// /* */，grep 实锤）。对账三面：消费成员键 ⊆ 数据键集（死键/改名方向）、三数组
+// 元素键集同构（dkAllSame 同款，咬住无人消费键的漂移）、journeys from/to 子对象
+// 键集同构（经停微点 e.name/e.lat/e.lng 消费面——map-data.js transitCities 直读
+// 子对象成员，e 变量不单列提取面）。二层下标（j.from.lat）不入面（只提一层点
+// 取，同 r52 粒度）；反向死键方向（modeLabel 顶层、journeys date/trip、tracks
+// date 无人读）不咬——r52 excerpt 同族先例。
+const ekMapSrc = stripCommentsOneLine(fs.readFileSync(path.join(MP, "pages", "index", "map-data.js"), "utf8"));
+// 注意 mpIdxJs（r52）是站页根 index.js（trips-config 消费面）——小程序页面
+// index.js 另读（r54 首版误用 mpIdxJs 被 A 出口假绿实锤后修正）
+const ekPageSrc = stripCommentsOneLine(fs.readFileSync(path.join(MP, "pages", "index", "index.js"), "utf8"));
+const ekBad = [];
+const ekKeySet = (rows) => new Set(rows.flatMap((r) => Object.keys(r)));
+const ekIso = (rows, label) => {
+  if (new Set(rows.map((r) => Object.keys(r).sort().join(","))).size > 1)
+    ekBad.push(`${label} 元素键集不同构`);
+};
+ekIso(DB.visited || [], "visited");
+ekIso(DB.journeys || [], "journeys");
+ekIso(DB.tracks || [], "tracks");
+for (const j of DB.journeys || [])
+  for (const side of ["from", "to"])
+    if (!j[side] || Object.keys(j[side]).sort().join(",") !== "lat,lng,name")
+      ekBad.push(`journeys ${side} 子键漂移`);
+const ekCollect = (src, vars) => {
+  const out = [];
+  for (const v of vars)
+    for (const m of src.matchAll(new RegExp(`\\b${v}\\.([A-Za-z_][A-Za-z0-9_]*)`, "g"))) out.push([v, m[1]]);
+  return out;
+};
+const ekDerivedC = new Set(["longitude"]); // corners.map((c)=>c.longitude) fitView 派生角点
+const ekVisitKeys = ekKeySet(DB.visited || []);
+const ekJourKeys = ekKeySet(DB.journeys || []);
+const ekTrackKeys = ekKeySet(DB.tracks || []);
+for (const [v, f] of [...ekCollect(ekMapSrc, ["c"]), ...ekCollect(ekPageSrc, ["c", "m"])])
+  if (!ekDerivedC.has(f) && !ekVisitKeys.has(f)) ekBad.push(`${v}.${f} 无 visited 数据键`);
+for (const [v, f] of [...ekCollect(ekMapSrc, ["j"]), ...ekCollect(ekPageSrc, ["j"])])
+  if (!ekJourKeys.has(f)) ekBad.push(`${v}.${f} 无 journeys 数据键`);
+for (const [v, f] of ekCollect(ekMapSrc, ["t"]))
+  if (!ekTrackKeys.has(f)) ekBad.push(`${v}.${f} 无 tracks 数据键`);
+ok("S4 db element key consumption inventory", ekBad.length === 0, ekBad.join(", "));
+
 // ---- S5 站页 DOM id 契约（r49）：wxml 根字段洞（r43）的站页同构静默面 ----
 // trip.js/index.js getElementById 引用 id 在对应 HTML 不存在 → null 解引用运行时
 // 炸，站页无编译器咬（删 HTML 元素忘改 JS / 改 JS 变量名忘改 HTML 双向同族）。

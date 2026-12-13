@@ -81,14 +81,16 @@ Page({
     }
   },
   // 航线点按：bindlinetap 回传整包 polyline 下标，减 _lineBase 落在 journeys 区间
-  // 才点名（辉光/轨迹纹理层是背景，点背景不响应）；航班号在位出航班号，缺位按
-  // 交通方式兜底——渐进披露闭环（点城出城名·经停，点线出段名），不导航零节流
+  // 才点名（辉光/轨迹纹理层是背景，点背景不响应）；班次号在位出班次号（数据键
+  // no，航班号/车次号同语义——r54 实锤：前版读 j.flight 死键恒空，点名从未出过
+  // 班次号），缺位按交通方式兜底——渐进披露闭环（点城出城名·经停，点线出段名），
+  // 不导航零节流
   onLineTap(e) {
     if (!this._journeys) return;
     const idx = e && e.detail && e.detail.lineIndex != null ? e.detail.lineIndex : e.lineIndex;
     const j = journeySegmentAtLine(idx, this._lineBase, this._journeys);
     if (!j) return;
-    const tag = j.flight || (j.mode === "train" ? "列车" : j.mode === "bus" ? "巴士" : "航班");
+    const tag = j.no || (j.mode === "train" ? "列车" : j.mode === "bus" ? "巴士" : "航班");
     wx.showToast({ title: `${tag} · ${j.from.name}—${j.to.name}`, icon: "none" });
   },
   // 分享卡片（内容型小程序标配）：无声明时转发卡=默认截图+小程序名，无品牌语境；
