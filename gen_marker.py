@@ -3,24 +3,33 @@
 """生成地图页品牌点标记 marker-dot.png（零依赖，仅 stdlib）。
 
 默认大头针是原生皮肤，与暖灰走廊/深色瓦片的地图集气质不搭；换成品牌赭红圆点
-+ 象牙描边（cairn/footprint map 同款「点即城市」语法）。手工生成后入库，
++ 象牙描边（cairn/footprint map 同款「点即城市」语法）。v2 光晕点（Strava/
+Google my-location dot 同款）：窄芯 + 柔和赭红光晕外圈——「点标记开手帖」是
+地图页唯一导航入口，16px 触达框（实显圆点直径仅 ~7px）真机点不准；光晕把
+视觉面积翻倍且重量仍集中在芯（光晕呼应辉光层 bloom 语义）。手工生成后入库，
 改色/改径重跑本脚本即可。
 """
 import struct, zlib, os
 
-# 成品 64x64（marker width 16px 的 4 倍，高分屏锐利），8x 超采样抗锯齿
-SIZE = 64
-SS = 8
-N = SIZE * SS
-CX = CY = N / 2.0
-R_DOT = 11.0 * SS    # 品牌圆点半径
-R_RING = 14.0 * SS   # 象牙描边外沿
+# 成品 96x96（marker 显示 24px 的 4 倍，高分屏锐利）。坐标一律以成品像素计，
+# 抗锯齿由 cover 的 4x4 子像素细分承担（v1 曾按 SIZE*SS 超采样画布逐点生成
+# 却把 N 尺寸数据塞进 SIZE 的 IHDR——图幅与数据不符的坏图，本版修正）
+SIZE = 96
+CX = CY = SIZE / 2.0
+DISP = 24.0                      # marker 显示像素（map-data.js MARKER_STYLE）
+K = SIZE / DISP                  # 显示像素 → 成品像素
 
-FILL = (164, 69, 44)    # #a4452c 品牌赭红（与航线 flight 色同源）
-RING = (242, 234, 216)  # #f2ead8 象牙（纸色系，深色瓦片上描边可读）
+R_CORE = 6.0 * K                 # 赭红芯半径（显示 6px）
+R_RING = 7.5 * K                 # 象牙描边外沿（描边厚 1.5px）
+R_HALO0 = 8.0 * K                # 光晕内沿（峰值 alpha）
+R_HALO1 = 12.0 * K               # 光晕外沿衰减到 0（画布边缘留 0 边距无截断）
+
+FILL = (164, 69, 44)             # #a4452c 品牌赭红（与航线 flight 色同源）
+RING = (242, 234, 216)           # #f2ead8 象牙（纸色系，深色瓦片上描边可读）
+HALO_A = 0.28                    # 光晕峰值 alpha（辉光层 8% 量级之上、肉眼可辨）
 
 def cover(x, y, r):
-    """圆的面积覆盖率（0..1）：按 1x 细分抗锯齿，边缘平滑不锯齿"""
+    """圆的面积覆盖率（0..1）：像素内 4x4 细分抗锯齿，边缘平滑不锯齿"""
     if (x + 1 - CX) ** 2 + (y + 1 - CY) ** 2 <= r * r:
         return 1.0
     total = 0
@@ -32,22 +41,29 @@ def cover(x, y, r):
                 total += 1
     return total / 16.0
 
+# 自下而上三图层 over 合成：赭红光晕（柔边线性衰减）→ 象牙环盘 → 赭红芯
+def over(dst, src_a, src_rgb):
+    a = src_a + dst[3] * (1 - src_a)
+    if a == 0:
+        return (0.0, 0.0, 0.0, 0.0)
+    return tuple(
+        (src_rgb[i] * src_a + dst[i] * dst[3] * (1 - src_a)) / a for i in range(3)
+    ) + (a,)
+
 rows = []
-for y in range(N):
+for y in range(SIZE):
     row = bytearray()
-    for x in range(N):
+    for x in range(SIZE):
+        d = ((x + 0.5 - CX) ** 2 + (y + 0.5 - CY) ** 2) ** 0.5
+        halo = 0.0
+        if d < R_HALO1:
+            halo = HALO_A if d <= R_HALO0 else HALO_A * (R_HALO1 - d) / (R_HALO1 - R_HALO0)
+        dot = cover(x, y, R_CORE)
         ring = cover(x, y, R_RING)
-        dot = cover(x, y, R_DOT)
-        body = dot * 1.0
-        r, g, b, a = 0, 0, 0, 0
-        if ring > 0:
-            # ring 先铺满圆盘，dot 在其上覆盖成「象牙环 + 赭红芯」
-            rr = RING[0] + (FILL[0] - RING[0]) * dot
-            rg = RING[1] + (FILL[1] - RING[1]) * dot
-            rb = RING[2] + (FILL[2] - RING[2]) * dot
-            a = ring
-            r, g, b = int(rr + 0.5), int(rg + 0.5), int(rb + 0.5)
-        row += struct.pack("BBBB", r, g, b, int(a * 255 + 0.5))
+        px = over(over(over((0.0, 0.0, 0.0, 0.0), halo, FILL), ring, RING), dot, FILL)
+        row += struct.pack("BBBB",
+                           int(px[0] + 0.5), int(px[1] + 0.5),
+                           int(px[2] + 0.5), int(px[3] * 255 + 0.5))
     rows.append(bytes(row))
 
 raw = b"".join(b"\x00" + r for r in rows)

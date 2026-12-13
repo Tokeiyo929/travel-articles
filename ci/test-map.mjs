@@ -81,11 +81,11 @@ ok(
 );
 ok("S0 map-data exports buildGlowLines", typeof MD.buildGlowLines === "function");
 // 品牌点标记：圆点皮肤替换默认大头针（cairn/footprint map 同款「点即城市」），
-// anchor 0.5/0.5 圆点中心即城市坐标
+// anchor 0.5/0.5 圆点中心即城市坐标；24px 光晕点（触达面积 16→24 翻倍，重量集中芯）
 ok(
-  "S0 MARKER_STYLE contract (brand dot)",
+  "S0 MARKER_STYLE contract (halo dot 24px)",
   MD.MARKER_STYLE && MD.MARKER_STYLE.icon === "/assets/marker-dot.png" &&
-    MD.MARKER_STYLE.width === 16 && MD.MARKER_STYLE.height === 16 &&
+    MD.MARKER_STYLE.width === 24 && MD.MARKER_STYLE.height === 24 &&
     MD.MARKER_STYLE.anchor && MD.MARKER_STYLE.anchor.x === 0.5 && MD.MARKER_STYLE.anchor.y === 0.5
 );
 // 标签式 callout（cairn 风）：半透明象牙纸底 8 位色（0xd9=217/255≈85%）、无框
@@ -100,14 +100,15 @@ ok(
     MD.CALLOUT_STYLE.fontSize === 10 &&
     MD.CALLOUT_STYLE.display === "ALWAYS"
 );
-// 标记资产真实入库：PNG 魔数 + IHDR 64x64 RGBA（资产缺失时 marker 渲染成空白块）
+// 标记资产真实入库：PNG 魔数 + IHDR 96x96 RGBA（资产缺失时 marker 渲染成空白块；
+// 尺寸对 gen_marker.py 契约——96 = 显示 24px 的 4 倍，防手工替换错图幅）
 {
   const p = path.join(MP, "assets", "marker-dot.png");
   const b = fs.existsSync(p) ? fs.readFileSync(p) : Buffer.alloc(0);
   ok(
     "S0 marker asset PNG magic",
     b.length > 100 && b.slice(0, 8).toString("hex") === "89504e470d0a1a0a" &&
-      b.readUInt32BE(16) === 64 && b.readUInt32BE(20) === 64 && b[25] === 6,
+      b.readUInt32BE(16) === 96 && b.readUInt32BE(20) === 96 && b[25] === 6,
     `${b.length}B`
   );
 }
@@ -305,8 +306,8 @@ ok(
     m.callout.fontSize === 10 && m.callout.content)
 );
 ok(
-  "S1 markers brand dot skin",
-  prodMarkers.length > 0 && prodMarkers.every((m) => m.icon === "/assets/marker-dot.png" && m.width === 16 && m.anchor.x === 0.5)
+  "S1 markers halo dot skin",
+  prodMarkers.length > 0 && prodMarkers.every((m) => m.icon === "/assets/marker-dot.png" && m.width === 24 && m.anchor.x === 0.5)
 );
 // glowTracks：辉光层产物，与 tracks 同一次 merge+切段结构（段数/日期一一对应），
 // GLOW_EPS=3000 低频骨架（点数远小于走廊，bloom 无需街道细节）

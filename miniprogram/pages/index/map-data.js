@@ -23,13 +23,15 @@ const TRACK_STYLE = { width: 2, dottedLine: false };
 const GLOW_COLOR = "#9c8a7212";
 const GLOW_STYLE = { width: 6, dottedLine: false };
 
-// 城市标记皮肤：品牌赭红圆点 + 象牙描边（cairn/footprint map 同款「点即城市」），
-// 替换默认大头针（原生皮肤与地图集气质不搭）。assets 由 gen_marker.py 生成，
-// anchor 0.5/0.5 圆点中心即城市坐标
+// 城市标记皮肤：品牌赭红光晕点（Strava/Google my-location dot 同款：窄芯 +
+// 柔和赭红光晕外圈，光晕呼应辉光层 bloom 语义），替换默认大头针与 v1 素芯圆点
+// ——「点标记开手帖」是地图页唯一导航入口，16px 触达框（实显圆点直径仅 ~7px）
+// 真机点不准；24px 光晕点把视觉面积翻倍且重量仍集中在芯。assets 由 gen_marker.py
+// 生成（96x96 = 显示 24px 的 4 倍），anchor 0.5/0.5 圆点中心即城市坐标
 const MARKER_STYLE = {
   icon: "/assets/marker-dot.png",
-  width: 16,
-  height: 16,
+  width: 24,
+  height: 24,
   anchor: { x: 0.5, y: 0.5 }
 };
 
