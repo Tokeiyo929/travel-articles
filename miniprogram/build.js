@@ -175,6 +175,12 @@ function splitByJump(points) {
 // >50km 真弦——真几何非断档，门禁按「同日源中间点全部距弦 ≤800m」验真放行
 const SMOOTH_EPS = 600; // 米（distM 同量纲；实测 25366→9845 点）
 
+// 辉光层（Strava 热力图 bloom 同款）：走廊之下再垫一层更宽更透明的低频骨架——
+// 8% alpha 下街道级细节不可见，3km 量级 DP 只留城市级骨架（实测 9845→3153 点），
+// 与走廊共用同一次 merge+切段结构（glowTracks 与 tracks 段数/顺序一一对应），
+// 重复路段经 alpha 叠加在生活区形成柔光晕染
+const GLOW_EPS = 3000;
+
 // 迭代 Douglas-Peucker（栈式，输入扁平 [lat,lng] 对，输出为输入子集）
 function dpSimplify(points, eps) {
   const keep = new Array(points.length).fill(false);
@@ -241,16 +247,19 @@ function buildTracks() {
   // 城际断档切段：一条合并段可能含多个城内行程（同天跨城火车日），跳变处切开；
   // 切好的段再二段抽稀成走廊（端点保留，产出点 ⊆ 输入）
   const tracks = [];
+  const glowTracks = [];
   for (const t of merged) {
     for (const seg of splitByJump(t.points)) {
       tracks.push({ date: t.date, points: dpSimplify(seg, SMOOTH_EPS) });
+      glowTracks.push({ date: t.date, points: dpSimplify(seg, GLOW_EPS) });
     }
   }
   console.log(
     `[OK] tracks: ${tracks.length} 段（${days.length} 天合并+断档切段+走廊抽稀）/ ` +
-      `${tracks.reduce((s, t) => s + t.points.length, 0)} 点（GCJ02 贴街走廊）`
+      `${tracks.reduce((s, t) => s + t.points.length, 0)} 点（GCJ02 贴街走廊）+ ` +
+      `${glowTracks.reduce((s, t) => s + t.points.length, 0)} 点辉光`
   );
-  return tracks;
+  return { tracks, glowTracks };
 }
 
 function main() {
@@ -274,7 +283,7 @@ function main() {
     articles,
     visited,
     ...buildJourneys(),
-    tracks: buildTracks()
+    ...buildTracks(),
   });
 }
 

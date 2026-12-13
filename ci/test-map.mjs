@@ -68,6 +68,37 @@ ok(
   MD.TRACK_STYLE && MD.TRACK_STYLE.width === 2 && MD.TRACK_STYLE.dottedLine === false &&
     !("alpha" in MD.TRACK_STYLE)
 );
+// 辉光层（Strava 热力 bloom 同款）：更宽更透明的低频骨架垫在走廊之下，重复路段
+// alpha 叠加成柔光晕染；0x12 = 18/255 ≈ 0.07
+ok(
+  "S0 GLOW_COLOR contract (bloom alpha)",
+  typeof MD.GLOW_COLOR === "string" && /^#[0-9a-f]{8}$/i.test(MD.GLOW_COLOR) &&
+    Math.abs(parseInt(MD.GLOW_COLOR.slice(7), 16) / 255 - 0.07) < 0.012
+);
+ok(
+  "S0 GLOW_STYLE contract (wide faint)",
+  MD.GLOW_STYLE && MD.GLOW_STYLE.width === 6 && MD.GLOW_STYLE.dottedLine === false
+);
+ok("S0 map-data exports buildGlowLines", typeof MD.buildGlowLines === "function");
+// 品牌点标记：圆点皮肤替换默认大头针（cairn/footprint map 同款「点即城市」），
+// anchor 0.5/0.5 圆点中心即城市坐标
+ok(
+  "S0 MARKER_STYLE contract (brand dot)",
+  MD.MARKER_STYLE && MD.MARKER_STYLE.icon === "/assets/marker-dot.png" &&
+    MD.MARKER_STYLE.width === 16 && MD.MARKER_STYLE.height === 16 &&
+    MD.MARKER_STYLE.anchor && MD.MARKER_STYLE.anchor.x === 0.5 && MD.MARKER_STYLE.anchor.y === 0.5
+);
+// 标记资产真实入库：PNG 魔数 + IHDR 64x64 RGBA（资产缺失时 marker 渲染成空白块）
+{
+  const p = path.join(MP, "assets", "marker-dot.png");
+  const b = fs.existsSync(p) ? fs.readFileSync(p) : Buffer.alloc(0);
+  ok(
+    "S0 marker asset PNG magic",
+    b.length > 100 && b.slice(0, 8).toString("hex") === "89504e470d0a1a0a" &&
+      b.readUInt32BE(16) === 64 && b.readUInt32BE(20) === 64 && b[25] === 6,
+    `${b.length}B`
+  );
+}
 // wgs2gcj：腾讯地图国内瓦片是 GCJ02 底图，国内 GPS 轨迹不转换整体悬空离街
 // （实测中位偏移 579m）。真值断言=北京天安门 WGS 39.9042,116.4074 的标准转换值
 ok("S0 wgs2gcj exports", typeof WG.wgs2gcj === "function");
@@ -255,6 +286,42 @@ ok(
   "S1 marker ids aligned with visited",
   prodMarkers.length > 0 && prodMarkers.every((m, i) => m.id === i && m.latitude === visited[i].lat)
 );
+ok(
+  "S1 markers brand dot skin",
+  prodMarkers.length > 0 && prodMarkers.every((m) => m.icon === "/assets/marker-dot.png" && m.width === 16 && m.anchor.x === 0.5)
+);
+// glowTracks：辉光层产物，与 tracks 同一次 merge+切段结构（段数/日期一一对应），
+// GLOW_EPS=3000 低频骨架（点数远小于走廊，bloom 无需街道细节）
+const glowTracks = DB.glowTracks || [];
+ok(
+  "S1 glowTracks parity with tracks",
+  glowTracks.length === tracks.length && glowTracks.every((g, i) => g.date === tracks[i].date),
+  `${glowTracks.length} vs ${tracks.length}`
+);
+let gTotal = 0;
+let gOK = true;
+for (const g of glowTracks) {
+  if (!Array.isArray(g.points) || g.points.length < 2) gOK = false;
+  for (const p of g.points || []) {
+    if (!Array.isArray(p) || !isNum(p[0]) || !isNum(p[1])) gOK = false;
+  }
+  gTotal += (g.points || []).length;
+}
+ok("S1 glowTracks points shape + under corridor", gOK && gTotal > 0 && gTotal < tTotal, `${gTotal} vs ${tTotal}`);
+// 辉光与走廊同源：GCJ lineage 走同一对拍集合（3k 点 Set 查询毫秒级）
+let glHit = 0;
+let glBad = "";
+for (const g of glowTracks) {
+  for (const p of g.points) {
+    if (gcjSet.has(p[0].toFixed(4) + "," + p[1].toFixed(4))) glHit++;
+    else if (!glBad) glBad = `${g.date} ${p[0]},${p[1]}`;
+  }
+}
+ok(
+  "S1 glowTracks GCJ lineage from WGS source",
+  glHit === gTotal,
+  `${glHit}/${gTotal}${glBad ? " miss " + glBad : ""}`
+);
 const prodRoutes = MD.buildRoutes ? MD.buildRoutes(journeys) : [];
 ok("S1 routes length == journeys", prodRoutes.length === journeys.length);
 
@@ -322,18 +389,30 @@ ok(
   "S2 trackLine coords passthrough",
   FTs[0] && FTs[0].points[0].latitude === 1 && FTs[0].points[0].longitude === 2 && FTs[0].points[1].latitude === 3
 );
-// 装配序：轨迹垫底在前（走廊纹理层：实线低透明），航线在上（事件层 width 3、无箭头）
-const FP = MD.buildPolylines ? MD.buildPolylines(FJ, FT) : [];
+// 辉光层 fixture：低频骨架（build.js GLOW_EPS=3000 产物，这里验转换形态与样式）
+const FG = [{ date: "2024-01-01", points: [[1, 2], [3, 4]] }];
+const FGs = MD.buildGlowLines ? MD.buildGlowLines(FG) : [];
 ok(
-  "S2 polylines order tracks-under-routes",
-  FP.length === 4 && FP[0].dottedLine === false && FP[0].arrowLine === false &&
-    FP[3].width === 3 && !FP[3].arrowLine
+  "S2 glowLine style",
+  FGs.length === 1 && FGs[0].dottedLine === false && FGs[0].arrowLine === false &&
+    FGs[0].width === MD.GLOW_STYLE.width && FGs[0].color === MD.GLOW_COLOR
+);
+// 装配序：辉光垫底（bloom）在前，轨迹走廊纹理层次之，航线事件层在上
+const FP = MD.buildPolylines ? MD.buildPolylines(FJ, FT, FG) : [];
+ok(
+  "S2 polylines order glow-under-tracks-under-routes",
+  FP.length === 5 && FP[0].dottedLine === false && FP[0].arrowLine === false &&
+    FP[0].color === MD.GLOW_COLOR && FP[0].width === MD.GLOW_STYLE.width &&
+    FP[1].color === MD.TRACK_COLOR && FP[4].width === 3 && !FP[4].arrowLine
 );
 // 生产数据装配量数
 const prodTracks = MD.buildTrackLines ? MD.buildTrackLines(tracks) : [];
 ok("S1 trackLines length == tracks", prodTracks.length === tracks.length);
-const prodPolylines = MD.buildPolylines ? MD.buildPolylines(journeys, tracks) : [];
-ok("S1 polylines == tracks + journeys", prodPolylines.length === tracks.length + journeys.length);
+const prodPolylines = MD.buildPolylines ? MD.buildPolylines(journeys, tracks, glowTracks) : [];
+ok(
+  "S1 polylines == glow + tracks + journeys",
+  prodPolylines.length === glowTracks.length + tracks.length + journeys.length
+);
 const FIT = MD.fitView ? MD.fitView(FIX) : null;
 ok(
   "S2 fitView center midpoint",
@@ -366,6 +445,8 @@ ok(
     !js.includes("shouldShowTracks") && !js.includes("createMapContext")
 );
 ok("S3 js first frame full polylines", /routes:\s*buildPolylines\(/.test(js));
+// 辉光层接线：装配时显式传 DB.glowTracks（漏传=辉光整层静默不可见）
+ok("S3 js glowTracks wiring", js.includes("DB.glowTracks"));
 ok("S3 wxml native map", wxml.includes("<map") && wxml.includes('id="map"'));
 ok(
   "S3 wxml map attrs",

@@ -17,6 +17,22 @@ const MODE_COLOR = { flight: "#a4452c", train: "#5b6470" };
 const TRACK_COLOR = "#9c8a7259";
 const TRACK_STYLE = { width: 2, dottedLine: false };
 
+// 辉光层（Strava 热力图 bloom 同款）：走廊之下更宽更透明的低频骨架（build.js
+// GLOW_EPS=3000 第三次 DP 抽稀的城市级骨架），重复路段 alpha 叠加成柔光晕染，
+// 生活强度在宽 6 + 8% 透明下读成「光从哪来」；仍写 8 位色（polyline 无独立 alpha）
+const GLOW_COLOR = "#9c8a7212";
+const GLOW_STYLE = { width: 6, dottedLine: false };
+
+// 城市标记皮肤：品牌赭红圆点 + 象牙描边（cairn/footprint map 同款「点即城市」），
+// 替换默认大头针（原生皮肤与地图集气质不搭）。assets 由 gen_marker.py 生成，
+// anchor 0.5/0.5 圆点中心即城市坐标
+const MARKER_STYLE = {
+  icon: "/assets/marker-dot.png",
+  width: 16,
+  height: 16,
+  anchor: { x: 0.5, y: 0.5 }
+};
+
 // 大圆弧（航旅纵横同款航线形态）：两端转 3D 单位向量 slerp 均匀采样，
 // 中途点自然向高纬鼓出（如大阪→符拉迪沃斯托克弧线偏北），极区/对跖不特殊化
 const ARC_SAMPLES = 48;
@@ -52,12 +68,13 @@ function gcArc(lat1, lng1, lat2, lng2) {
 }
 
 // 城市标记：id = visited 下标（markertap 回传查城市，页面用 _visited[id] 对上）。
-// 不带 iconPath = 默认大头针（原生皮肤，零包内资产）；callout 恒显城市名
+// 品牌点标记（MARKER_STYLE）+ callout 恒显城市名
 function buildMarkers(visited) {
   return (visited || []).map((c, i) => ({
     id: i,
     latitude: c.lat,
     longitude: c.lng,
+    ...MARKER_STYLE,
     callout: {
       content: c.name,
       display: "ALWAYS",
@@ -102,9 +119,21 @@ function buildTrackLines(tracks) {
   }));
 }
 
-// 折线装配序：轨迹先（垫底），航线弧后（上层，计划盖过实际）
-function buildPolylines(journeys, tracks) {
-  return [...buildTrackLines(tracks), ...buildRoutes(journeys)];
+// 辉光层：glowTracks（GLOW_EPS 低频骨架）同款转换，更宽更透明垫在走廊之下——
+// 城市级视野里生活区光晕
+function buildGlowLines(glowTracks) {
+  return (glowTracks || []).map((t) => ({
+    points: (t.points || []).map((p) => ({ latitude: p[0], longitude: p[1] })),
+    color: GLOW_COLOR,
+    width: GLOW_STYLE.width,
+    dottedLine: GLOW_STYLE.dottedLine,
+    arrowLine: false
+  }));
+}
+
+// 折线装配序：辉光（最底，bloom）→ 轨迹走廊（纹理层）→ 航线弧（事件层，计划盖过实际）
+function buildPolylines(journeys, tracks, glowTracks) {
+  return [...buildGlowLines(glowTracks), ...buildTrackLines(tracks), ...buildRoutes(journeys)];
 }
 
 // 初始视野：城市包围盒 → include-points（地图自动适配缩放），center 为首帧渲染兜底
@@ -121,4 +150,4 @@ function fitView(visited) {
   };
 }
 
-module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, gcArc, buildMarkers, buildRoutes, buildTrackLines, buildPolylines, fitView };
+module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, gcArc, buildMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };

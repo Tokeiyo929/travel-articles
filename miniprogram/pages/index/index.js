@@ -33,9 +33,9 @@ Page({
       // 顶部标题避让状态栏（env(safe-area-inset-top) 部分环境为 0）
       brandPadTop: (win.statusBarHeight || 20) + 6,
       markers: buildMarkers(visited),
-      // 轨迹纹理层恒显（低透明暖灰走廊退成底纹，重复路段叠加变深）+ 航线事件层
-      // 在上——缩放档位联动已退役：真机链路不稳导致轨迹整层不可见
-      routes: buildPolylines(DB.journeys || [], DB.tracks || []),
+      // 辉光层（最底，bloom）+ 轨迹纹理层（低透明暖灰走廊，重复路段叠加变深）+
+      // 航线事件层在上——缩放档位联动已退役：真机链路不稳导致轨迹整层不可见
+      routes: buildPolylines(DB.journeys || [], DB.tracks || [], DB.glowTracks || []),
       includePoints: fit.includePoints,
       centerLat: fit.center.latitude,
       centerLng: fit.center.longitude
