@@ -143,18 +143,34 @@ function buildPolylines(journeys, tracks, glowTracks) {
   return [...buildGlowLines(glowTracks), ...buildTrackLines(tracks), ...buildRoutes(journeys)];
 }
 
-// 初始视野：城市包围盒 → include-points（地图自动适配缩放），center 为首帧渲染兜底
+// 初始视野：城市包围盒 → include-points（地图自动适配缩放），center 为首帧渲染兜底。
+// 包围盒四向外扩 12% 留白（Google Maps newLatLngBounds(bounds, padding) 同款语义——
+// map 组件的 include-points 没有 padding 参数，贴边城市的光晕点/callout 标签会被
+// 屏幕边裁掉），外扩后的 4 个角点并入点集撑出视口；纬度 ±85/经度 ±180 clamp 防越界
+const FIT_PAD = 0.12;
 function fitView(visited) {
   const pts = (visited || []).map((c) => ({ latitude: c.lat, longitude: c.lng }));
-  const lats = pts.map((p) => p.latitude);
-  const lngs = pts.map((p) => p.longitude);
+  const minLat = Math.min(...pts.map((p) => p.latitude));
+  const maxLat = Math.max(...pts.map((p) => p.latitude));
+  const minLng = Math.min(...pts.map((p) => p.longitude));
+  const maxLng = Math.max(...pts.map((p) => p.longitude));
+  const padLat = (maxLat - minLat) * FIT_PAD, padLng = (maxLng - minLng) * FIT_PAD;
+  const corners = [
+    [minLat - padLat, minLng - padLng],
+    [minLat - padLat, maxLng + padLng],
+    [maxLat + padLat, minLng - padLng],
+    [maxLat + padLat, maxLng + padLng]
+  ].map(([la, ln]) => ({
+    latitude: Math.max(-85, Math.min(85, la)),
+    longitude: Math.max(-180, Math.min(180, ln))
+  }));
   return {
-    includePoints: pts,
+    includePoints: [...pts, ...corners],
     center: {
-      latitude: (Math.min(...lats) + Math.max(...lats)) / 2,
-      longitude: (Math.min(...lngs) + Math.max(...lngs)) / 2
+      latitude: (minLat + maxLat) / 2,
+      longitude: (minLng + maxLng) / 2
     }
   };
 }
 
-module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, CALLOUT_STYLE, gcArc, buildMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };
+module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, CALLOUT_STYLE, FIT_PAD, gcArc, buildMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };

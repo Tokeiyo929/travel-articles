@@ -445,7 +445,27 @@ ok(
   "S2 fitView center midpoint",
   FIT && Math.abs(FIT.center.latitude - 27.5) < 1e-9 && Math.abs(FIT.center.longitude - 35) < 1e-9
 );
-ok("S2 fitView includePoints", FIT && Array.isArray(FIT.includePoints) && FIT.includePoints.length === 2);
+// include-points 包围盒外扩 12%（Google Maps padding 语义）：城市点 + 4 外扩角点，
+// FIX bbox lat 20..35 / lng -30..100 → 外扩后 lat 18.2..36.8 / lng -45.6..115.6；
+// 单城 span=0 角点与城市重合，视口自然收紧
+ok(
+  "S2 fitView bbox padding corners",
+  FIT && Array.isArray(FIT.includePoints) && FIT.includePoints.length === 6 &&
+    MD.FIT_PAD === 0.12 &&
+    FIT.includePoints.some((p) => Math.abs(p.latitude - 18.2) < 1e-9 && Math.abs(p.longitude - -45.6) < 1e-9) &&
+    FIT.includePoints.some((p) => Math.abs(p.latitude - 36.8) < 1e-9 && Math.abs(p.longitude - 115.6) < 1e-9) &&
+    FIT.includePoints.some((p) => p.latitude === 35 && p.longitude === 100)
+);
+// clamp 防越界：高纬城市外扩角不得越 ±85
+{
+  const FIXPOLAR = [{ name: "P", country: "NO", trip: null, lat: 84, lng: 100 }];
+  const FITP = MD.fitView ? MD.fitView(FIXPOLAR) : null;
+  ok(
+    "S2 fitView clamp at ±85/±180",
+    FITP && FITP.includePoints.length === 5 &&
+      FITP.includePoints.every((p) => p.latitude >= -85 && p.latitude <= 85 && p.longitude >= -180 && p.longitude <= 180)
+  );
+}
 
 // ---- S3 page wiring ----
 const js = fs.readFileSync(path.join(IDX, "index.js"), "utf8");
