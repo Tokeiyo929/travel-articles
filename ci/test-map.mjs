@@ -1357,6 +1357,26 @@ ok("S3 md front-matter key inventory", fmtKeysBad.length === 0, fmtKeysBad.join(
   }
   ok("S3 md blocks image sequence sync", imgSeqBad.length === 0, imgSeqBad.join(","));
 }
+// r69: tripN.md 章节标题序 ↔ articles.js blocks h1 序同源对账（正文结构两表面分裂
+// 面，r68 图序同族再深一层）。站页正文小节由 md `# ` 行驱动、小程序正文小节由 blocks
+// t==h1 驱动——同篇章节只改一侧（改名/增删/换序）后两表面目录结构静默分裂，编译期
+// 无感。两侧依序抽文本 trim 后逐项 byte 全等（序咬），空序咬；p/li 文本面形态噪声大
+// 不在此面
+{
+  const h1SeqBad = [];
+  for (const t of cfgTrips) {
+    const mdPath = path.join(ROOT, `trip${t.id}.md`);
+    const md = fs.existsSync(mdPath) ? fs.readFileSync(mdPath, "utf8") : "";
+    const mdH1 = [...md.matchAll(/^# (.+)$/gm)].map((m) => m[1].trim());
+    const blkH1 = ((DB.articles[String(t.id)] || {}).blocks || [])
+      .filter((b) => b.t === "h1")
+      .map((b) => String(b.x || "").trim());
+    const same = mdH1.length === blkH1.length && mdH1.every((x, i) => x === blkH1[i]);
+    if (mdH1.length === 0 || !same)
+      h1SeqBad.push(`trip${t.id} h1序 md(${mdH1.length})≠blk(${blkH1.length})`);
+  }
+  ok("S3 md blocks h1 sequence sync", h1SeqBad.length === 0, h1SeqBad.join(","));
+}
 // robots.txt：全放行 + 声明 sitemap 绝对地址（相对声明对跨域爬虫无效）
 const robotsTxt = fs.existsSync(path.join(ROOT, "robots.txt"))
   ? fs.readFileSync(path.join(ROOT, "robots.txt"), "utf8") : "";
