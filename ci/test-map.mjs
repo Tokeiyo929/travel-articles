@@ -1940,6 +1940,54 @@ ok(
     wxml.includes("座城市") && wxml.includes("个国家")
 );
 
+// r90: 站页 index.js trip-card 装配行为级对账（站页首页列表卡 HTML 唯一装配点）。
+// list.innerHTML = trips.map(...) 是首页每张卡的 HTML 唯一装配点：cover 三元条件
+// 漂移（恒真）后无封面卡被塞 <img src="undefined"> 脏块、trip.link || '#' 兜底删
+// 后无链接卡 href="undefined"（浏览器按相对 URL 解析跳转断链）、spots .join('')
+// 丢参后 <span> 间逗号介入（默认逗号 join）——编译期无感（r82 只咬 escapeHtml 函
+// 数五字符转义、r83 只咬 charset 数据面+trip.js sanitize 守卫、r84 只咬排序行为、
+// r88 只咬 stat-places 统计——卡片装配行为唯本断言咬）。行为级：提取装配语句
+// （list.innerHTML 起点锚 1 次唯一，</article>`; 唯一收口，外层 join 兜底 80 字
+// 符界防 line 27 spots join 提前截断），eval 改装为函数（剥 list.innerHTML = 前
+// 缀、剥尾分号、包 (trips) =>，escapeHtml 由 r82 已提取 escDef 同源注入 eval 作
+// 用域），gate 内实跑四卡用例：全量卡（img/href/转义/spots 相邻无逗号）、无封面
+// 卡（trip-cover 全文恰 1 次）、无链接卡（href="#" 恰 2 次）、无 spots 卡（空
+// spot-tags），另加 undefined 零泄漏总守卫，任一漂移报文带 got 直指，提取失败/
+// eval 异常 try/catch 转 cardBad 直指。
+let cardBad = "";
+const cardSeg = idxSrc.match(/list\.innerHTML = trips\.map\([\s\S]*?<\/article>`;[\s\S]{0,80}?\.join\(''\);/);
+if (!cardSeg) cardBad = "trip-card 装配语句未匹配";
+else
+  try {
+    const escSrc = escDef[0].replace(/^const escapeHtml = /, "").replace(/;$/, "");
+    const cardFn = eval(
+      "const escapeHtml = (" + escSrc + "); ((trips) => " +
+        cardSeg[0].replace("list.innerHTML = ", "").replace(/;$/, "") +
+      ")"
+    );
+    const out = cardFn([
+      { cover: "c.jpg", title: "T<i>", link: "t1.html", location: "国·市", date: "2026-01-01", excerpt: "摘要", spots: ["食", "宿"] },
+      { title: "无封面", link: "t2.html", location: "L", date: "d", excerpt: "e", spots: [] },
+      { title: "无链接", location: "L", date: "d", excerpt: "e", spots: ["a"] },
+      { title: "无打卡", link: "t.html", location: "L", date: "d", excerpt: "e" },
+    ]);
+    const covers = (out.match(/trip-cover/g) || []).length;
+    const hashes = (out.match(/href="#"/g) || []).length;
+    let msg = "";
+    if (!out.includes('<img src="c.jpg"')) msg = "用例1 cover img 丢失: " + out.slice(0, 120);
+    else if (!out.includes('href="t1.html"')) msg = "用例1 link 丢失: " + out.slice(0, 120);
+    else if (!out.includes("T&lt;i&gt;")) msg = "用例1 title 转义丢失: " + out.slice(0, 160);
+    else if (!out.includes("</span><span>")) msg = "spots join 丢参逗号介入: " + out.slice(out.indexOf("spot-tags") - 10, out.indexOf("spot-tags") + 70);
+    else if (covers !== 1) msg = `cover 三元漂移: trip-cover x${covers} 期望 1`;
+    else if (hashes !== 2) msg = `link 兜底漂移: href="#" x${hashes} 期望 2`;
+    else if (!out.includes('<div class="spot-tags"></div>')) msg = "用例4 空 spots 漂移: " + out.slice(out.lastIndexOf("spot-tags") - 10, out.lastIndexOf("spot-tags") + 70);
+    else if (out.includes("undefined")) msg = "undefined 泄漏: " + out.slice(out.indexOf("undefined") - 60, out.indexOf("undefined") + 20);
+    if (msg) cardBad = msg;
+  } catch (e) {
+    cardBad = `trip-card 装配 eval 异常: ${e.message}`;
+  }
+ok("S3 index trip-card assembly", cardBad === "", cardBad);
+
 // ---- S3/S4 css url targets (r56) ----
 // CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
 // 磁盘实存，css 文件内部 url() 无人咬——vendor/fontawesome/all.min.css 引
