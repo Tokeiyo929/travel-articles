@@ -1132,7 +1132,8 @@ const assetBad = [];
 const localRef = (u) => u && !/^(https?:|data:|#|mailto:)/.test(u);
 // 带页名的页内锚点（index.html#about）：剥离 fragment 后对账路径本身
 const stripFragment = (u) => u.split("#")[0];
-for (const page of ["index.html", ...socialTripPages]) {
+for (const page of ["index.html", ...socialTripPages,
+  ...(fs.existsSync(path.join(ROOT, "404.html")) ? ["404.html"] : [])]) {
   const html = fs.readFileSync(path.join(ROOT, page), "utf8");
   const refs = [...html.matchAll(/(?:href|src)="([^"]+)"/g)]
     .map((m) => m[1]).filter(localRef).map(stripFragment).filter(Boolean);
@@ -1152,6 +1153,27 @@ for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.md$/.test(f))) {
   }
 }
 ok("S3 site assets all exist on disk", assetBad.length === 0, assetBad.join(","));
+
+// ---- S3 404 page (r34) ----
+// GitHub Pages 项目站的未匹配路径由 404.html 接管：缺省时 GitHub 默认 404 页
+// 脱离站点风格与 CSP 授权面，且访客没有回首页的路。守卫钉死存在性/授权面/回流
+const p404Path = path.join(ROOT, "404.html");
+const p404 = fs.existsSync(p404Path) ? fs.readFileSync(p404Path, "utf8") : "";
+ok(
+  "S3 404.html exists with site CSP",
+  p404 !== "" && cspOf(p404) !== "" && cspOf(p404) === cspOf(tplSrc),
+  p404 ? "CSP mismatch with trip template" : "file missing"
+);
+ok(
+  "S3 404.html no inline surface",
+  p404 !== "" && !/<style[\s>]/.test(p404) && !/<script(?![^>]*\bsrc=)[^>]*>/.test(p404),
+  p404 ? "inline style/script present" : "file missing"
+);
+ok(
+  "S3 404.html routes back home",
+  p404.includes('href="index.html"'),
+  p404 ? "no index.html link" : "file missing"
+);
 
 // ---- S4 retirement ----
 for (const f of ["map-logic.js", "map-draw.js", "map-gesture.js", "map-frame.js"]) {
