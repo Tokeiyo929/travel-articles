@@ -1237,6 +1237,60 @@ else
     onLoadBad = `onLoad eval 异常: ${e.message}`;
   }
 ok("S3 mp index onLoad assembly", onLoadBad === "", onLoadBad);
+// r99: mp trip.js 媒体挂载表四方法行为级对账（playVideo/onVideoDone/onImgError/
+// retryImg，点播→挂载、播完→卸载回占位、裂图→失败占位、重试→重挂 image 的读写
+// 闭环，r26 三清字面之上的运行时兑现）。动机——四方法任一漂移直接挂交互可见：
+// 守卫删后 dataset.idx 缺位时 setData("playing.undefined"/"playing.null") 泄漏
+// 挂载表脏键（computed 键 setData 永不清理，wxml 按键查态恒错位）、onVideoDone
+// 翻转丢则播完不卸 video 层（wx:if 不回占位图，ended 事件白收）、retryImg 反向
+// 则点重试永远失败占位（error/重试闭环死）——编译期无感（r26 只咬 playing/
+// imgFail/galCur 三清字面存在性、r40 只咬 wxml wx:key 属性字面、r97 只咬
+// loadTrip 装载派生——四方法运行时行为唯本断言咬）。取证——grep 既有断言面
+// （纪律）：r26 三清（撤）、r40 wx:key（撤）、r97 loadTrip（撤）、r96 toSections
+// （撤）；主体取证——失效态三形态单行实测产出确定性（守卫删→undef/null 脏键
+// 泄漏 {"playing.undefined":true}、onVideoDone 翻转丢→播完不卸 {"playing.3":
+// true}、retryImg 反向→{"imgFail.3":true}、负控括号包裹→行为等价），红绿走人为
+// 失效态。机制——ci/test-map.mjs 新增 S3 mp trip media-mount four-method（紧贴
+// r98 onLoad 段同族，复用 r96 已读的 mpTripSrc）：四方法各自 indexOf 收口（头
+// "name(e) {" 唯一性先证、到首个 "\n  }," Page 对象方法收口，无正则反斜杠），
+// eval 改装为 function(e)（ctx 由 fn.call 绑定 mock——setData 记录 data 累积），
+// gate 内实跑三态（idx=3 主态全串比对 + dataset 空守卫静默 + idx=null 守卫静默，
+// 三态 got 全串 join "|" 比对），任一漂移报文带 got 直指，提取失败/eval 异常
+// try/catch 转 mmBad 直指。
+let mmBad = "";
+try {
+  const mmNames = ["playVideo", "onVideoDone", "onImgError", "retryImg"];
+  const mmExp = {
+    playVideo: '{"playing.3":true}|{}|{}',
+    onVideoDone: '{"playing.3":false}|{}|{}',
+    onImgError: '{"imgFail.3":true}|{}|{}',
+    retryImg: '{"imgFail.3":false}|{}|{}'
+  };
+  const mmExt = (mn) => {
+    const h = mn + "(e) {";
+    if (mpTripSrc.split(h).length - 1 !== 1) return null;
+    const i = mpTripSrc.indexOf(h);
+    const j = mpTripSrc.indexOf("\n  },", i);
+    if (j < 0) return null;
+    return mpTripSrc.slice(i + h.length, j);
+  };
+  for (const mn of mmNames) {
+    const b = mmExt(mn);
+    if (b === null) { mmBad = mn + " 未匹配或不唯一"; break; }
+    const f = eval("(function (e) {" + b + "})");
+    const calls = [];
+    for (const ds of [{ idx: 3 }, {}, { idx: null }]) {
+      const c = { data: {}, setData: function (o) { Object.assign(this.data, o); } };
+      f.call(c, { currentTarget: { dataset: ds } });
+      calls.push(JSON.stringify(c.data));
+    }
+    const got = calls.join("|");
+    if (got !== mmExp[mn]) { mmBad = mn + " 挂载表漂移: " + got; break; }
+  }
+} catch (e) {
+  mmBad = `media-mount eval 异常: ${e.message}`;
+}
+ok("S3 mp trip media-mount four-method", mmBad === "", mmBad);
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
