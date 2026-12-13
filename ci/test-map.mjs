@@ -114,6 +114,16 @@ ok(
     MD.LABEL_STYLE.textAlign === MD.CALLOUT_STYLE.textAlign &&
     MD.LABEL_STYLE.color === MD.CALLOUT_STYLE.color
 );
+// 城市点分级契约（cairn "sized by the days you were there"）：≥4→32 / 2-3→28 /
+// 1→24，缺省/非数兜底 24；24px 是触达下限（16px 教训），分级只增不减
+ok(
+  "S0 sizeForDays tier contract",
+  Array.isArray(MD.SIZE_TIERS) && MD.SIZE_TIERS.length === 3 &&
+    typeof MD.sizeForDays === "function" &&
+    MD.sizeForDays(1) === 24 && MD.sizeForDays(2) === 28 && MD.sizeForDays(3) === 28 &&
+    MD.sizeForDays(4) === 32 && MD.sizeForDays(9) === 32 &&
+    MD.sizeForDays(0) === 24 && MD.sizeForDays(undefined) === 24
+);
 // 标记资产真实入库：PNG 魔数 + IHDR 96x96 RGBA（资产缺失时 marker 渲染成空白块；
 // 尺寸对 gen_marker.py 契约——96 = 显示 24px 的 4 倍，防手工替换错图幅）
 {
@@ -313,13 +323,21 @@ ok(
   "S1 marker ids aligned with visited",
   prodMarkers.length > 0 && prodMarkers.every((m, i) => m.id === i && m.latitude === visited[i].lat)
 );
+// 停留天数（构建端轨迹就近记天）：1..365 整数；max ≥ 4 防「全兜底 1 天」——
+// 轨迹记天管道断了时全城退 1 天，尺寸分级静默失效
+ok(
+  "S1 visited days from tracks",
+  visited.length > 0 && visited.every((c) => Number.isInteger(c.days) && c.days >= 1 && c.days <= 365) &&
+    Math.max(...visited.map((c) => c.days)) >= 4
+);
 // 标签分派互斥（callout/label 同 marker 互斥）：每个 marker 恰有其一，样式字段
-// 各自正确；重叠城市对专断言（生产数据单点：新加坡 below-label、新山 callout）
+// 各自正确；label anchorY 跟尺寸走（marker 半高 + 2px 间隙）；重叠城市对专断言
+// （生产数据单点：新加坡 below-label、新山 callout）
 ok(
   "S1 markers label dispatch exclusive",
   prodMarkers.length > 0 && prodMarkers.every((m) =>
     (!!m.callout) !== (!!m.label) &&
-    (!m.label || (m.label.content && m.label.anchorX === -18 && m.label.anchorY === 14 &&
+    (!m.label || (m.label.content && m.label.anchorX === -18 && m.label.anchorY === m.width / 2 + 2 &&
       m.label.bgColor === "#fffdf8d9" && m.label.fontSize === 10)) &&
     (!m.callout || (m.callout.display === "ALWAYS" &&
       m.callout.bgColor === "#fffdf8d9" && m.callout.borderWidth === 0 &&
@@ -334,9 +352,23 @@ ok(
     prodMarkers[sgIdx[0]].label && !prodMarkers[sgIdx[0]].callout &&
     prodMarkers[jbIdx[0]].callout && !prodMarkers[jbIdx[0]].label
 );
+// 新加坡 4 天顶档 32px：label anchorY = 32/2+2 = 18（顶档下 32 天封顶值恒定，
+// 未来再加行程不变）
 ok(
-  "S1 markers halo dot skin",
-  prodMarkers.length > 0 && prodMarkers.every((m) => m.icon === "/assets/marker-dot.png" && m.width === 24 && m.anchor.x === 0.5)
+  "S1 Singapore top-tier 32px label anchorY 18",
+  sgIdx.length === 1 && prodMarkers[sgIdx[0]].width === 32 && prodMarkers[sgIdx[0]].height === 32 &&
+    prodMarkers[sgIdx[0]].label.anchorY === 18
+);
+// 标记尺寸分级（cairn sized by days）：width===height 且落三档集合；对拍用独立
+// 字面量档位逻辑（非 MD.sizeForDays 引用——回滚后引用是 undefined TypeError
+// 崩溃而非优雅红，4506ed2 同款教训；独立实现对拍也防 tautology）
+ok(
+  "S1 markers sized by days tiers",
+  prodMarkers.length > 0 && prodMarkers.every((m, i) => {
+    const tier = visited[i].days >= 4 ? 32 : visited[i].days >= 2 ? 28 : 24;
+    return m.icon === "/assets/marker-dot.png" && m.width === m.height &&
+      [24, 28, 32].includes(m.width) && m.width === tier && m.anchor.x === 0.5;
+  })
 );
 // glowTracks：辉光层产物，与 tracks 同一次 merge+切段结构（段数/日期一一对应），
 // GLOW_EPS=3000 低频骨架（点数远小于走廊，bloom 无需街道细节）
@@ -374,14 +406,25 @@ const prodRoutes = MD.buildRoutes ? MD.buildRoutes(journeys) : [];
 ok("S1 routes length == journeys", prodRoutes.length === journeys.length);
 
 // ---- S2 fixture unit tests ----
+// days 分档直测：1→24 基线 / 缺 days 兜底 24 / 5→32 顶档 / 3→28 中档
 const FIX = [
-  { name: "A", country: "CA", trip: 1, lat: 35, lng: 100 },
+  { name: "A", country: "CA", trip: 1, lat: 35, lng: 100, days: 1 },
   { name: "B", country: "JP", trip: null, lat: 20, lng: -30 },
-  { name: "C", country: "SG", trip: 2, lat: 1.35, lng: 103.82, label: "below" }
+  { name: "C", country: "SG", trip: 2, lat: 1.35, lng: 103.82, label: "below", days: 5 },
+  { name: "D", country: "VN", trip: 3, lat: 21, lng: 105.85, days: 3 }
 ];
 const FM = MD.buildMarkers ? MD.buildMarkers(FIX) : [];
-ok("S2 markers passthrough + id", FM.length === 3 && FM[0].id === 0 && FM[1].id === 1 && FM[2].id === 2);
+ok("S2 markers passthrough + id", FM.length === 4 && FM[0].id === 0 && FM[1].id === 1 && FM[2].id === 2 && FM[3].id === 3);
 ok("S2 marker coords", FM[0] && FM[0].latitude === 35 && FM[1].longitude === -30);
+// 尺寸分级夹具（字面量断言非 MD.sizeForDays 引用——回滚后引用是 undefined
+// TypeError 崩溃而非优雅红，4506ed2 同款教训）
+ok(
+  "S2 marker size tiers by days",
+  FM[0] && FM[0].width === 24 && FM[0].height === 24 &&
+    FM[1] && FM[1].width === 24 && FM[1].height === 24 &&
+    FM[2] && FM[2].width === 32 && FM[2].height === 32 &&
+    FM[3] && FM[3].width === 28 && FM[3].height === 28
+);
 ok(
   "S2 callout ALWAYS + content",
   FM[0] && FM[0].callout && FM[0].callout.display === "ALWAYS" && FM[0].callout.content === "A"
@@ -399,7 +442,7 @@ ok(
 ok(
   "S2 label below dispatch",
   FM[2] && FM[2].label && FM[2].label.content === "C" &&
-    FM[2].label.anchorX === -18 && FM[2].label.anchorY === 14 &&
+    FM[2].label.anchorX === -18 && FM[2].label.anchorY === 18 &&
     FM[2].label.bgColor === "#fffdf8d9" && !FM[2].callout
 );
 const FJ = [

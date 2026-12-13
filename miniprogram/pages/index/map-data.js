@@ -35,6 +35,24 @@ const MARKER_STYLE = {
   anchor: { x: 0.5, y: 0.5 }
 };
 
+// 城市点分级（cairn "sized by the days you were there" 同款）：停留越久点越大，
+// 全国视野一眼读出「住过的地方」vs「路过的地方」。构建端 buildVisited 从轨迹
+// 就近记天产出 days，这里按档取尺寸：≥4 天→32 / 2-3 天→28 / 1 天→24——24px
+// 是触达下限（16px 教训换来的基线），分级只增不减，最短停留保持当前触达基线。
+// 资产 96x96 在 32px 显示时仍有 3 倍密度（高分屏锐利），同源皮肤缩放不换图
+const SIZE_TIERS = [
+  [4, 32],
+  [2, 28],
+  [1, 24]
+];
+function sizeForDays(days) {
+  const d = Number(days) || 1;
+  for (const [min, size] of SIZE_TIERS) {
+    if (d >= min) return size;
+  }
+  return 24;
+}
+
 // 城市标签（callout declutter，cairn/footprint map 同款标签而非气泡）：默认白底
 // 大气泡（不透明白块+灰边框+圆角 6）是整页视觉重量最大的元素——辉光 7%、走廊
 // 35% alpha 下 7 个白气泡盖过全部地图层。标签化：无框（marker 点的象牙描边已
@@ -107,18 +125,23 @@ function gcArc(lat1, lng1, lat2, lng2) {
 }
 
 // 城市标记：id = visited 下标（markertap 回传查城市，页面用 _visited[id] 对上）。
-// 标签分派：默认 callout 恒显点上方（CALLOUT_STYLE）；label === "below" 的重叠
-// 城市走 label 放点下方（LABEL_STYLE），互斥分派两标签不错位也不叠字
+// 尺寸按停留天数分级（sizeForDays）；标签分派：默认 callout 恒显点上方
+// （CALLOUT_STYLE）；label === "below" 的重叠城市走 label 放点下方（LABEL_STYLE），
+// 互斥分派两标签不错位也不叠字。label 的 anchorY 跟尺寸走（半高 + 2px 间隙：
+// 24px 点=14、32px 点=18），LABEL_STYLE 里是 24px 基线值，这里按实际尺寸覆写
 function buildMarkers(visited) {
   return (visited || []).map((c, i) => {
+    const size = sizeForDays(c.days);
     const m = {
       id: i,
       latitude: c.lat,
       longitude: c.lng,
-      ...MARKER_STYLE
+      ...MARKER_STYLE,
+      width: size,
+      height: size
     };
     if (c.label === "below") {
-      m.label = { content: c.name, ...LABEL_STYLE };
+      m.label = { content: c.name, ...LABEL_STYLE, anchorY: size / 2 + 2 };
     } else {
       m.callout = { content: c.name, ...CALLOUT_STYLE };
     }
@@ -202,4 +225,4 @@ function fitView(visited) {
   };
 }
 
-module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, CALLOUT_STYLE, LABEL_STYLE, FIT_PAD, gcArc, buildMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };
+module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, CALLOUT_STYLE, LABEL_STYLE, SIZE_TIERS, sizeForDays, FIT_PAD, gcArc, buildMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };

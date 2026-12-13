@@ -113,7 +113,36 @@ function buildVisited() {
       label: c.label || null
     };
   });
-  console.log(`[OK] visited: ${cities.length} 城市 / ${new Set(cities.map((c) => c.country)).size} 国家`);
+  // 城市停留天数（cairn "sized by the days you were there" 同款语义）：轨迹日按点
+  // 就近落城记天（每点只记 40km 内最近一个城市——新加坡/新山 17.8km 双城同点若
+  // 半径内都记会重复计天），城市天数 = 记到日子的集合大小（Set 按日期去重，同天
+  // 多点只记一次）。40km 放行大阪经停（关西机场距市区 32km）"一夜"也算到访；
+  // WGS84 直接粗算（城市级半径下 GCJ ~500m 偏移无意义，与 buildTracks 的 GCJ
+  // 转换互不影响）。缺轨迹文件与 buildTracks 同款直接抛错（数据管道前置要求）
+  const src = path.join(ROOT, "materials", "tracks", "tracks_all.json");
+  if (!fs.existsSync(src)) {
+    throw new Error("materials/tracks/tracks_all.json 缺失：先跑 pull_trackpoints_all.py");
+  }
+  const doc = JSON.parse(fs.readFileSync(src, "utf8"));
+  const dayList = (doc.days || []).filter((d) => Array.isArray(d.points) && d.points.length >= 2);
+  const LIMIT_M = 40 * 1000;
+  const anchors = cities.map((c) => [c.lat, c.lng]);
+  const credited = cities.map(() => new Set());
+  for (const d of dayList) {
+    for (const p of d.points) {
+      let best = -1, bestD = Infinity;
+      for (let i = 0; i < anchors.length; i++) {
+        const dd = distM(p, anchors[i]);
+        if (dd < bestD) { bestD = dd; best = i; }
+      }
+      if (best >= 0 && bestD <= LIMIT_M) credited[best].add(d.date);
+    }
+  }
+  cities.forEach((c, i) => { c.days = Math.max(1, credited[i].size); });
+  console.log(
+    `[OK] visited: ${cities.length} 城市 / ${new Set(cities.map((c) => c.country)).size} 国家 / ` +
+      `停留 ${cities.map((c) => `${c.name}${c.days}天`).join(" ")}`
+  );
   return cities;
 }
 
