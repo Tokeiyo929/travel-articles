@@ -1003,6 +1003,44 @@ ok(
     /this\._lineBase\s*=\s*\(DB\.tracks\s*\|\|\s*\[\]\)\.length/.test(js) &&
     js.includes("—")
 );
+// r94: 小程序 onLineTap 班次号 tag 推导行为级对账（航线点按唯一用户可见反馈，
+// r54 死键 j.flight 实锤修复位的运行时兑现）。bindlinetap 回传下标映射到 journey
+// 段后 tag 三层推导：j.no 在位出班次号（航班号/车次号同语义——r54 前版读 j.flight
+// 死键恒空，点名从未出过班次号）、缺位按 mode 兜底（train→列车/bus→巴士/其他→
+// 航班）、j 映射落空静默返回（点背景不响应）——tag 漂移直接挂用户可见 toast 文案，
+// 编译期无感（995 行 wiring 断言只咬 bindlinetap/onLineTap/journeySegmentAtLine/
+// _lineBase 四 token 接线字面，tag 推导行为唯本断言咬）。行为级：提取 onLineTap
+// 方法体（match 到 \n  }, Page 对象方法唯一收口），eval 改装为 function(e)（this
+// 由 fn.call 绑定 mock 上下文——this 是关键字不能作箭头参数，r87 误命名教训的
+// 上下文变体），自由变量 journeySegmentAtLine/wx 在 eval 作用域局部注入（gate 内
+// 零同名声明先证），gate 内实跑四态：no 在位→CA1831、train→列车、bus→巴士、
+// other→航班（mock 记录 showToast 文案全串比对），任一漂移报文带 got 直指，提取
+// 失败/eval 异常 try/catch 转 lineTagBad 直指。
+let lineTagBad = "";
+const lineTagSeg = js.match(/onLineTap\(e\) \{[\s\S]*?\n  \},/);
+if (!lineTagSeg) lineTagBad = "onLineTap 未匹配";
+else
+  try {
+    const journeySegmentAtLine = (idx, base, arr) => (arr || [])[idx - base] || null;
+    const lineTagToasts = [];
+    const wx = { showToast: (o) => lineTagToasts.push(o.title) };
+    const lineTagFn = eval("(function (e) {" + lineTagSeg[0].replace("onLineTap(e) {", "").replace(/\n  \},$/, "") + "})");
+    const lineTagJ = { no: "CA1831", mode: "flight", from: { name: "北京" }, to: { name: "迪拜" } };
+    const lineTagCtx = { _journeys: [null, lineTagJ, null], _lineBase: 2 };
+    const tagAt = (no, mode) => {
+      lineTagToasts.length = 0;
+      lineTagJ.no = no; lineTagJ.mode = mode;
+      lineTagFn.call(lineTagCtx, { detail: { lineIndex: 3 } });
+      return lineTagToasts[0];
+    };
+    if (tagAt("CA1831", "flight") !== "CA1831 · 北京—迪拜") lineTagBad = "no 在位丢: " + JSON.stringify(lineTagToasts);
+    else if (tagAt(undefined, "train") !== "列车 · 北京—迪拜") lineTagBad = "train 兜底漂移: " + JSON.stringify(lineTagToasts);
+    else if (tagAt(undefined, "bus") !== "巴士 · 北京—迪拜") lineTagBad = "bus 兜底漂移: " + JSON.stringify(lineTagToasts);
+    else if (tagAt(undefined, "flight") !== "航班 · 北京—迪拜") lineTagBad = "other 兜底漂移: " + JSON.stringify(lineTagToasts);
+  } catch (e) {
+    lineTagBad = `onLineTap tag eval 异常: ${e.message}`;
+  }
+ok("S3 mp onLineTap tag derive", lineTagBad === "", lineTagBad);
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
