@@ -1652,6 +1652,24 @@ for (const hf of fs.readdirSync(ROOT).filter((f) => f.endsWith(".html"))) {
 }
 ok("S3 site html class tokens covered by css", htmlClassBad.length === 0, htmlClassBad.join(","));
 
+// r80: 站页 js 静态 fetch 目标实存（r33 同族换轨道——r33 咬 html href/src 引用
+// 实存，js 里的 fetch 字面量无人咬）。index.js fetch('trips-config.json') 是
+// 列表页唯一数据入口——trips-config.json 改名/移目录后 fetch 404 → catch →
+// 空态「加载失败」，主页主功能静默死，编译期无感（html 引用面 r33 照绿——
+// trips-config.json 不在 html href/src 里）。只取 fetch('X') 单引号静态字面量；
+// trip.js fetch(mdFile) 变量动态目标由 r50 data-markdown 自引用契约咬，此处
+// 豁免防双红（跨故障恰 1 纪律）。相对 ROOT 解析（js 与 html 同目录部署）
+const fetchBad = [];
+for (const jf of ["index.js", "trip.js"]) {
+  const src = fs.readFileSync(path.join(ROOT, jf), "utf8");
+  for (const m of src.matchAll(/fetch\('([^']+)'/g)) {
+    const target = m[1].split("#")[0].split("?")[0];
+    if (!target || /^[a-z]+:|^\/\//.test(target)) continue;
+    if (fetchBad.length === 0 && !fs.existsSync(path.join(ROOT, target))) fetchBad.push(`${jf} fetch('${m[1]}') not on disk`);
+  }
+}
+ok("S3 site js fetch targets exist on disk", fetchBad.length === 0, fetchBad.join(","));
+
 // ---- S3/S4 css url targets (r56) ----
 // CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
 // 磁盘实存，css 文件内部 url() 无人咬——vendor/fontawesome/all.min.css 引
