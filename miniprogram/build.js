@@ -104,41 +104,6 @@ const projY = (lat) => ((LAT_TOP - lat) / (LAT_TOP - LAT_BOTTOM)) * MAP_H;
 const pctX = (lng) => +(((lng + 180) / 360) * 100).toFixed(2);
 const pctY = (lat) => +(((LAT_TOP - lat) / (LAT_TOP - LAT_BOTTOM)) * 100).toFixed(2);
 
-function loadGeoData() {
-  const cache = path.join(ROOT, "world-countries.cache.json");
-  if (!fs.existsSync(cache)) {
-    throw new Error(`缺少地理数据缓存 ${cache}：先 npm pack world-atlas@2 解出 countries-110m.json 存到该路径`);
-  }
-  const data = JSON.parse(fs.readFileSync(cache, "utf8"));
-  if (data.type !== "Topology") return data; // 已是 GeoJSON
-  // TopoJSON → GeoJSON：arcs 增量还原，负索引表示反向
-  const decoded = data.arcs.map((arc) => {
-    let x = 0;
-    let y = 0;
-    return arc.map((p) => {
-      x += p[0];
-      y += p[1];
-      return [x * data.transform.scale[0] + data.transform.translate[0],
-        y * data.transform.scale[1] + data.transform.translate[1]];
-    });
-  });
-  const ringCoords = (arcIdxList) => arcIdxList.flatMap((idx, i) => {
-    const line = idx >= 0 ? decoded[idx] : decoded[~idx].slice().reverse();
-    return i === 0 ? line : line.slice(1); // 接缝去重
-  });
-  const toGeom = (g) => {
-    if (g.type === "Polygon") {
-      return { type: "Polygon", coordinates: g.arcs.map(ringCoords) };
-    }
-    return { type: "MultiPolygon", coordinates: g.arcs.map((poly) => poly.map(ringCoords)) };
-  };
-  const geoms = data.objects.countries ? data.objects.countries.geometries : Object.values(data.objects)[0].geometries;
-  return {
-    type: "FeatureCollection",
-    features: geoms.map((g) => ({ id: g.id, properties: g.properties, geometry: toGeom(g) }))
-  };
-}
-
 function buildVisited() {
   const raw = JSON.parse(fs.readFileSync(path.join(ROOT, "visited-cities.json"), "utf8"));
   const cities = raw.cities.map((c) => {
@@ -201,63 +166,26 @@ function qCurve(from, to) {
   return [x1, y1, x1 + dx / 2 + nx * bow, y1 + dy / 2 + ny * bow, x2, y2];
 }
 
-// 地理数据 → data/map-geo.js：国家多边形（量化扁平坐标）+ 航线段。
-// 环经线（±180）跳变处按穿线纬度裁断补边界点（见 ringToFlat）；南极不画同先例。
-// 自定义紧凑序列化（writeData 的 pretty JSON 会把每个数字拆一行，体积×20）
+// journeys.json → data/map-geo.js：只余航线段（矢量陆地退役——地形瓦片金字塔即
+// 唯一底图，world 国家面数据不再生成）。自定义紧凑序列化（writeData 的 pretty
+// JSON 会把每个数字拆一行，体积×20）
 function buildMapGeo() {
-  const geo = loadGeoData();
-  // 跨 ±180 不是简单断开：断开会让两岸各连一条横贯全图的直线（白令海峡两岸
-  // 楚科奇→阿拉斯加、斐济群岛尤甚，真机呈现为巨大畸形块）。按相邻两点连线穿过
-  // ±180 的纬度把环裁断，两侧段各自闭合到地图边缘—— Leaflet/maplibre 用的
-  // world-atlas 预裁数据同思想，在构建期一次算好
-  const ringToFlat = (ring) => {
-    const segs = [];
-    let cur = [];
-    const push = (lng, lat) => cur.push(q10(projX(lng)), q10(projY(lat)));
-    for (let i = 0; i < ring.length; i += 1) {
-      const [lng, lat] = ring[i];
-      if (cur.length && Math.abs(lng - ring[i - 1][0]) > 180) {
-        const [plng, plat] = ring[i - 1];
-        // 穿线比例：短路径上从 plng 侧顶到 ±180 的经度距离 / 两岸经度总距；
-        // |plng|+|lng| 即两岸总距（对侧符号、|差|>180 时恒成立）
-        const t = (180 - Math.abs(plng)) / (Math.abs(plng) + Math.abs(lng));
-        const latAt = plat + (lat - plat) * t;
-        push(plng > 0 ? 180 : -180, latAt); // 本段闭合到对岸的镜像边
-        segs.push(cur);
-        cur = [];
-        push(lng > 0 ? 180 : -180, latAt); // 新段从本侧镜像边起步
-      }
-      push(lng, lat);
-    }
-    if (cur.length) segs.push(cur);
-    return segs.filter((s) => s.length >= 6); // <3 点的碎段不画（SVG 版同滤）
-  };
-  const world = [];
-  for (const f of geo.features) {
-    if (f.id === "ATA" || (f.properties && f.properties.name === "Antarctica")) continue;
-    const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
-    // flatMap：多段多环国家（俄罗斯 12 面/加拿大 30 面）与跨 ±180 断环的全部段
-    // 打平成一国一个环数组——world[c][1] 即可直接遍历绘制（此前 map 留嵌套 + 序列化
-    // 再错位，绘制侧只读 c[1]，29 个多段国家只剩第一碎环可见）
-    const rings = polys.flat().flatMap(ringToFlat);
-    if (rings.length) world.push([f.properties ? f.properties.name : f.id, rings]);
-  }
   const routes = [];
   const raw = JSON.parse(fs.readFileSync(path.join(ROOT, "journeys.json"), "utf8"));
   for (const j of raw.journeys || []) {
     const c = qCurve(j.from, j.to);
     if (c) routes.push([...c.map(q10), j.mode === "train" ? 1 : 0]);
   }
-  console.log(`[OK] map-geo: ${world.length} 个国家面，${routes.length} 段航线`);
-  return { world, routes };
+  console.log(`[OK] map-geo: ${routes.length} 段航线`);
+  return { routes };
 }
 
-// 紧凑写出：条目级 JSON.stringify——体积与可读性折中。world[c][1] 是完整环数组
-// （[[x,y,...],[x,y,...]]，含多段多环国家），整体序列化不再逐环拆顶层元素
+// 紧凑写出：条目级 JSON.stringify——体积与可读性折中。世界底图走线上地形瓦片
+// （images/terrain/），map-geo 只承载航线
 function writeMapGeo(value) {
   const file = path.join(OUT_DIR, "map-geo.js");
   const ser = (arr) => JSON.stringify(arr);
-  const body = `// 由 build.js 生成，勿手改\n// 量化整数坐标（viewBox×10，绘制时 /10）；world: [国名, [环...] ]，环=[x,y,x,y,...]；routes: [x1,y1,cx,cy,x2,y2,mode]\nmodule.exports = {\n  world: [\n${value.world.map((c) => `    [${JSON.stringify(c[0])},${ser(c[1])}]`).join(",\n")}\n  ],\n  routes: [\n${value.routes.map(ser).join(",\n")}\n  ]\n};\n`;
+  const body = `// 由 build.js 生成，勿手改\n// 量化整数坐标（viewBox×10，绘制时 /10）；routes: [x1,y1,cx,cy,x2,y2,mode]（陆地底图=地形瓦片，world 已退役）\nmodule.exports = {\n  routes: [\n${value.routes.map(ser).join(",\n")}\n  ]\n};\n`;
   fs.writeFileSync(file, body);
   console.log(`[OK] data/map-geo.js（${(fs.statSync(file).size / 1024).toFixed(0)}KB）`);
 }
@@ -283,7 +211,7 @@ function main() {
     visited: buildVisited(),
     ...buildJourneys()
   });
-  // Canvas 地图引擎的矢量数据（国家面+航线），与 articles.js 同源同批生成
+  // Canvas 地图引擎的航线数据（陆地底图=线上地形瓦片），与 articles.js 同源同批生成
   writeMapGeo(buildMapGeo());
 }
 

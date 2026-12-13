@@ -1,11 +1,9 @@
-// Canvas 矢量地图绘制：点亮图的本质是画多边形，不是看地图。
+// Canvas 地形地图绘制：地形瓦片金字塔即唯一底图（矢量陆地退役，2026-12 用户
+// 反馈「就用地形图，不同比例用不同进度的地形图」），航线/经纬网/标记叠其上。
 // 数据源 data/map-geo.js（构建期投影+量化：环扁平整数坐标 /10 = 平面单位，
-// viewBox 1000×500）；视图由 index.js 维护 st={tx,ty,s}，手势帧在逻辑层算完
-// 直接重绘，全程零 setData。绘制结构逐项对齐旧 SVG 图层（同宽同虚线；配色
-// 2026-12 起换真实地图浅色系，不再沿用旧 SVG 纸色），位图 LOD（L0/L1/L2 瓦片）
-// 随光栅化管线一并退役——矢量直出
-// 深放大不糊。标记层随引擎画进 canvas（屏幕恒定尺寸），点按命中测试在 index.js
-// 走屏幕坐标（帧路径零 setData）
+// viewBox 1000×500）只余航线；视图由 index.js 维护 st={tx,ty,s}，手势帧在逻辑层
+// 算完直接重绘，全程零 setData。标记层随引擎画进 canvas（屏幕恒定尺寸），点按
+// 命中测试在 index.js 走屏幕坐标（帧路径零 setData）
 const GEO = require("../../data/map-geo.js");
 const logic = require("./map-logic.js");
 
@@ -13,12 +11,9 @@ const logic = require("./map-logic.js");
 const MAP_W = logic.MAP_W;
 const MAP_H = logic.MAP_H;
 
-// 真实地图浅色系（OSM 同思路：海蓝陆白，白经纬网只在海面上可见——真实地图集
-// 样式；赤陶航线是唯一强调色）。旧羊皮纸黄底（#e9e0cc/#fffdf8）无探索感，
-// 2026-12 用户反馈换版
+// 真实地图浅色系（OSM 同思路：海蓝打底，白经纬网只在海面上可见——真实地图集
+// 样式；赤陶航线是唯一强调色）。陆地由地形瓦片自带，矢量海岸线退役
 const OCEAN = "#b0cde0";
-const LAND_FILL = "#f2efe8";
-const LAND_STROKE = "#c4c0b0";
 const GRID_STROKE = "rgba(255,255,255,0.5)";
 const ROUTE_COLOR = { 0: "#a4452c", 1: "#5b6470" }; // 0=flight 1=train
 const ROUTE_ENDPOINT_FILL = "#f8f4ec";
@@ -45,40 +40,69 @@ const PULSE_SCALE = 3.6;
 // 取模在前保证相位 2400 精确归 0 档，floor 后 step∈[0,56] 全域无需外层取模）
 const PULSE_STEPS = 57;
 
-// 地形底图（2026-12 用户反馈「地图至少能显示地形」）：Natural Earth 50m 分层设色+
-// 山体晕渲+水面（HYP_50M_SR_W）预裁等距圆柱图，GitHub Pages 线上单图（包零体积）。
-// 裁 83N~60S、各向异性重采样到平面纵横比（360°x143° → 5400×2145，与 build.js
-// projX/projY 同一投影），整幅贴进平面 (0,0,MAP_W,MAP_H) 与矢量海岸线逐位对齐。
-// 概览/中景盖在矢量层上（晕渲即地图），深放大 FADES.reliefOut 带淡出露出锐利矢量
-// 陆地（50m 源拉到顶格只剩糊边）；加载失败/未就绪退矢量陆地——纯状态机无分支爆炸，
-// 全部断言走 testForTerrain 注入
-const TERRAIN_URL = "https://tokeiyo929.github.io/travel-articles/images/world-terrain.jpg";
-const TERRAIN_IDLE = 0;   // 未开始（首帧懒加载）
-const TERRAIN_LOADING = 1;
-const TERRAIN_READY = 2;  // 就绪可画
-const TERRAIN_FAILED = 3; // 加载失败，永退矢量陆地
-let terrainState = TERRAIN_IDLE;
-let terrainImg = null; // createImage() 就绪的 image 对象（宽高即源图 5400×2145）
+// 地形瓦片金字塔（2026-12 用户反馈「就用地形图，不同比例用不同进度的地形图」）：
+// Natural Earth 50m 分层设色+山体晕渲（HYP_50M_SR_W）按带状网格预切 xyz 瓦片，
+// GitHub Pages 线上地址（包零体积）；一次性切图脚本在仓库外（管线记录于提交信息），
+// 与 map-logic.tileRows 同一网格——瓦片 (x,y) 平面矩形 [x·1000/2^z, y·500/R,
+// 1000/2^z, 500/R] 精确铺满切图带，tileLevel(s,dpr) 按屏幕密度选档。模块级 Map
+// 瓦片池（key="z/x/y"→{state,img}）只进不退，tilesGen 瓦片落定代数驱动静态缓存
+// 换代重绘。失败/未就绪瓦片跳过不占位——海色+经纬网+航线+标记永远有底，地图永不空白
+const TILE_HOST = "https://tokeiyo929.github.io/travel-articles/images/terrain/";
+const TILE_IDLE = 0;   // 播种待加载
+const TILE_LOADING = 1;
+const TILE_OK = 2;     // 就绪可画
+const TILE_FAILED = 3; // 加载失败，永不重试（离线/404 不崩不循环）
+const TILE_POOL_MAX = 320; // 瓦片池上限（全档合计 568 张的 56%）：越限逐出最旧不可见瓦片
+let tilePool = new Map();
+let tilesGen = 0;
 
-// 懒加载（Canvas 2D 节点 createImage，与 atlas 离屏画布同宿主能力域）：状态机
-// 只进不退；无 createImage（老基础库/门禁裸 canvas）即失败态退矢量
-function ensureTerrain(canvas) {
-  if (terrainState !== TERRAIN_IDLE || !canvas || typeof canvas.createImage !== "function") return;
-  terrainState = TERRAIN_LOADING;
+function tileKey(z, x, y) { return z + "/" + x + "/" + y; }
+
+// 播种当前档可见行列：缺条目补 IDLE 占位；越限先逐出（Map 保序=插入序，逐出最旧
+// 的非可见条目，OK 瓦片被逐出后重访走 HTTP 缓存重下，代价可接受）
+function ensureTiles(canvas, st, o, W, H) {
+  const z = logic.tileLevel(st.s, o.dpr);
+  const r = logic.tileRange(z, [(-st.tx) / st.s, (-st.ty) / st.s, (W - st.tx) / st.s, (H - st.ty) / st.s]);
+  const vis = new Set();
+  for (let x = r.x0; x <= r.x1; x++) {
+    for (let y = r.y0; y <= r.y1; y++) {
+      const k = tileKey(z, x, y);
+      vis.add(k);
+      if (!tilePool.has(k)) {
+        if (tilePool.size >= TILE_POOL_MAX) {
+          for (const old of tilePool.keys()) {
+            if (!vis.has(old)) { tilePool.delete(old); break; }
+          }
+        }
+        tilePool.set(k, { state: TILE_IDLE, img: null });
+      }
+      loadTile(canvas, z, x, y);
+    }
+  }
+  return { z: z, r: r };
+}
+
+// 懒加载单瓦片（Canvas 2D 节点 createImage，与 atlas 离屏画布同宿主能力域）：
+// 状态机只进不退；无 createImage（老基础库/门禁裸 canvas）不动——IDLE 瓦片
+// 永不绘制，帧绘制流零分支
+function loadTile(canvas, z, x, y) {
+  const e = tilePool.get(tileKey(z, x, y));
+  if (!e || e.state !== TILE_IDLE || !canvas || typeof canvas.createImage !== "function") return;
+  e.state = TILE_LOADING;
   try {
     const img = canvas.createImage();
-    img.onload = () => { terrainImg = img; terrainState = TERRAIN_READY; };
-    img.onerror = () => { terrainState = TERRAIN_FAILED; };
-    img.src = TERRAIN_URL;
-  } catch (e) {
-    terrainState = TERRAIN_FAILED;
+    img.onload = () => { e.img = img; e.state = TILE_OK; tilesGen += 1; };
+    img.onerror = () => { e.state = TILE_FAILED; };
+    img.src = TILE_HOST + z + "/" + x + "_" + y + ".jpg";
+  } catch (err) {
+    e.state = TILE_FAILED;
   }
 }
 
-// 门禁专用（线上勿调）：地形底图是模块级单次加载态，多段测试间需可控注入
-function terrainForTest(state, img) {
-  terrainState = state;
-  terrainImg = img || null;
+// 门禁专用（线上勿调）：瓦片池是模块级加载态，多段测试间需可控注入
+function tilesForTest(pool, gen) {
+  tilePool = pool || new Map();
+  tilesGen = gen || 0;
 }
 
 // 几何解码（首帧一次）：量化整数即用，绘制时 /10；不预转换数组，避免 10k 点
@@ -123,42 +147,15 @@ function hitMarker(st, x, y, markers) {
   return best;
 }
 
-// 国家面 bbox 缓存（Leaflet 渲染管线核心思想：视口外不画）：首次绘制时对每国环集
-// 预计算 [minX,minY,maxX,maxY]（平面单位），外扩 1 容 stroke 边线与量化取整——
-// 深放大 s=4 时视口只覆盖平面 1/16，跳过绝大多数国家的 moveTo/lineTo
-let landBoxes = null;
-function landBBoxes() {
-  if (landBoxes) return landBoxes;
-  const world = geo().world;
-  landBoxes = world.map((c) => {
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (let r = 0; r < c[1].length; r++) {
-      const ring = c[1][r];
-      for (let i = 0; i < ring.length; i += 2) {
-        const x = ring[i] / 10, y = ring[i + 1] / 10;
-        if (x < minX) minX = x;
-        if (y < minY) minY = y;
-        if (x > maxX) maxX = x;
-        if (y > maxY) maxY = y;
-      }
-    }
-    return [minX - 1, minY - 1, maxX + 1, maxY + 1];
-  });
-  return landBoxes;
-}
-
-// 陆地+航线路径 Path2D 缓存（Leaflet Canvas renderer 路径重放思想：矢量路径一次
-// 构建，视图变换只重栅格化不重建）：环/航线坐标是平面单位（视图无关），drawStatic
-// 的 translate/scale 在 paint 时套用——每国一个、每航线一个平面坐标 Path2D 构建
-// 一次。陆地帧内把视口相交国 addPath 进帧级合并路径，单次 fill+stroke，合并路径与
-// 旧单 path 逐位等价（同子路径同序，fill/stroke 语义不变），深放大视锥裁剪照旧生效；
-// 航线满段逐条 stroke(path)（部分生长段仍旧直绘，见 drawRoutes）；缓存未命中帧
-//（拖动/捏合/动画每帧）的万级 lineTo + 千级 quad 桥调降为 ~200 次零坐标 addPath
-// + 21 次零坐标 stroke。
+// 航线路径 Path2D 缓存（Leaflet Canvas renderer 路径重放思想：矢量路径一次
+// 构建，视图变换只重栅格化不重建）：航线坐标是平面单位（视图无关），drawStatic
+// 的 translate/scale 在 paint 时套用——每航线一个平面坐标 Path2D 构建一次，
+// 缓存未命中帧（拖动/捏合/动画每帧）的千级 quad 桥调降为 21 次零坐标 stroke。
+// 国家面路径随矢量陆地退役移除——地形瓦片即底图，world 数据只余航线消费
 // 能力探测（createPath2D/Path2D、fill(path) 收 Path2D、addPath、paint 时套当前
 // transform、stroke(path)、stroke(path) 也套 paint 时 transform）失败即永退旧直绘
 // ——roundRect 同款不可赌原则；探测画点在本帧 clearRect 之前完成，零污染
-const landPathsMemo = new WeakMap(); // 绘制画布 → { paths: [Path2D], routes: [Path2D], mk() } 或 null（探测失败）
+const pathSetMemo = new WeakMap(); // 绘制画布 → { routes: [Path2D], grat, eps, mk() } 或 null（探测失败）
 
 // 探针：translate(5,5) 后 fill(合并路径) 须在 (5,5) 着色（证 fill(path)+addPath+
 // fill 套 paint 时 transform），identity 下 stroke(lw=2) 须盖住 (2,0)（证
@@ -205,31 +202,17 @@ function probePathCanvas(canvas, ctx) {
   }
 }
 
-// 按绘制画布记忆（WeakMap 免页面对象跨页泄漏）：探测一次，全量环+全航线+经纬网+
-// 全端点圆一次性建 Path2D（moveTo/lineTo/closePath、moveTo/quadraticCurveTo、
-// arc 序列均与旧直绘逐位同源）。建环/建航线/建网失败同退 null
-function landPaths(canvas, ctx) {
-  let v = landPathsMemo.get(canvas);
+// 按绘制画布记忆（WeakMap 免页面对象跨页泄漏）：探测一次，全航线+经纬网+
+// 全端点圆一次性建 Path2D（moveTo/quadraticCurveTo、arc 序列均与旧直绘逐位
+// 同源）。建航线/建网失败同退 null
+function pathSet(canvas, ctx) {
+  let v = pathSetMemo.get(canvas);
   if (v !== undefined) return v;
   const probe = probePathCanvas(canvas, ctx);
   v = null;
   if (probe) {
     try {
-      const world = geo().world;
       v = {
-        paths: world.map(function (c) {
-          const p = probe.mk();
-          const rings = c[1];
-          for (let r = 0; r < rings.length; r++) {
-            const ring = rings[r];
-            p.moveTo(ring[0] / 10, ring[1] / 10);
-            for (let i = 2; i < ring.length; i += 2) {
-              p.lineTo(ring[i] / 10, ring[i + 1] / 10);
-            }
-            p.closePath();
-          }
-          return p;
-        }),
         // 航线满段路径：moveTo+quadraticCurveTo 与旧直绘 p=1 分支逐位同源；
         // 部分生长段（p<1）几何随 progress 逐帧变，不入缓存（drawRoutes 旧直绘）
         routes: geo().routes.map(function (r) {
@@ -259,11 +242,11 @@ function landPaths(canvas, ctx) {
       v = null;
     }
   }
-  landPathsMemo.set(canvas, v);
+  pathSetMemo.set(canvas, v);
   return v;
 }
 
-// 标记层逐元素路径 Path2D（landPaths 同思想落到标记层，逐元素原位重放不跨标记提
+// 标记层逐元素路径 Path2D（pathSet 同思想落到标记层，逐元素原位重放不跨标记提
 // 层——pulse→dot→label 的每标记序与标记间序全保留，位级等价不受 z 序影响）：dot
 // 两圆（外环纸色半径 DOT_R+DOT_RING、内芯半径 DOT_R）与标签圆角框（roundRect 同款
 // moveTo+4×arcTo+closePath）都是屏幕坐标几何——只随 (st,W,H) 经 planeToScreen 变，
@@ -323,7 +306,7 @@ function probeMarkerCanvas(canvas, ctx) {
 // 标记路径集：懒探测（零标记帧不需要该能力不花探测成本），按视图三元组+markers
 // 引用记忆。可见标记逐个建 dot 两圆+标签框，坐标与绘制一遍的 planeToScreen/cull/
 // labelFlip 逐位同式复算；被避让挤掉的标记框也建（keep 只决定画不画，框几何稳定
-// 才可跨帧缓存）。构建中途抛错同退 cap=false 永久直绘（landPaths 建环失败同语义）
+// 才可跨帧缓存）。构建中途抛错同退 cap=false 永久直绘（pathSet 建航线失败同语义）
 function markerPaths(canvas, ctx, st, W, H, markers) {
   let v = markerPathsMemo.get(canvas);
   if (v === undefined) {
@@ -401,45 +384,25 @@ function pulsePathOf(mp, m, sx, sy, step, p) {
   }
 }
 
-// 国家面：bbox 视锥裁剪后仍单次 fill+stroke。路径重放分支：视口相交国 addPath 进
-// 帧级合并路径（空视口同样 fill/stroke 空路径，调用序列与旧等价）；无路径集走旧
-// beginPath 合并直绘（逐位不变）
-function drawLand(ctx, vp, ps) {
-  const world = geo().world;
-  const boxes = landBBoxes();
-  if (ps) {
-    const merged = ps.mk();
-    for (let c = 0; c < world.length; c++) {
-      if (vp && !logic.bboxOverlap(boxes[c], vp)) continue;
-      merged.addPath(ps.paths[c]);
-    }
-    ctx.fillStyle = LAND_FILL;
-    ctx.fill(merged);
-    ctx.strokeStyle = LAND_STROKE;
-    ctx.lineWidth = 0.7; // 平面单位：与 SVG stroke-width 同基准，缩放同比变粗
-    ctx.lineJoin = "round";
-    ctx.stroke(merged);
-    return;
-  }
-  ctx.beginPath();
-  for (let c = 0; c < world.length; c++) {
-    if (vp && !logic.bboxOverlap(boxes[c], vp)) continue;
-    const rings = world[c][1];
-    for (let r = 0; r < rings.length; r++) {
-      const ring = rings[r];
-      ctx.moveTo(ring[0] / 10, ring[1] / 10);
-      for (let i = 2; i < ring.length; i += 2) {
-        ctx.lineTo(ring[i] / 10, ring[i + 1] / 10);
-      }
-      ctx.closePath();
+// 地形瓦片层：当前档可见行列逐个 blit。瓦片平面矩形 [x·1000/2^z, y·500/R,
+// 1000/2^z, 500/R]（切图脚本同一带状网格），10 参 drawImage 源整图→平面位，
+// 宿主 dpr 变换下走逻辑单位（与航线层同变换系）。绘制序：海色→瓦片→经纬网→
+// 航线（网格航线叠地形上，真实地图集惯例）；未就绪/失败瓦片跳过不占位——缺位
+// 露出海色，低档先到先画高档后到覆盖（tilesGen 换代触发静态层重绘）
+function drawTiles(ctx, st, o, W, H) {
+  const z = logic.tileLevel(st.s, o.dpr);
+  const r = logic.tileRange(z, [(-st.tx) / st.s, (-st.ty) / st.s, (W - st.tx) / st.s, (H - st.ty) / st.s]);
+  const n = Math.pow(2, z);
+  const R = logic.tileRows(z);
+  const tw = MAP_W / n;
+  const th = MAP_H / R;
+  for (let x = r.x0; x <= r.x1; x++) {
+    for (let y = r.y0; y <= r.y1; y++) {
+      const e = tilePool.get(tileKey(z, x, y));
+      if (!e || e.state !== TILE_OK || !e.img) continue;
+      ctx.drawImage(e.img, 0, 0, 256, 256, x * tw, y * th, tw, th);
     }
   }
-  ctx.fillStyle = LAND_FILL;
-  ctx.fill();
-  ctx.strokeStyle = LAND_STROKE;
-  ctx.lineWidth = 0.7; // 平面单位：与 SVG stroke-width 同基准，缩放同比变粗
-  ctx.lineJoin = "round";
-  ctx.stroke();
 }
 
 // 经纬网几何（单源）：路径式对象只需 moveTo/lineTo——ctx 与 Path2D 同构，构建与
@@ -457,7 +420,7 @@ function gratPath(p) {
   }
 }
 
-// 经纬网：随航线层同带淡出。grat=经纬网 Path2D（landPaths memo 一次构建，moveTo/
+// 经纬网：随航线层同带淡出。grat=经纬网 Path2D（pathSet memo 一次构建，moveTo/
 // lineTo 序与旧直绘逐位同源）→ 满段重放 stroke(grat)；缺（探测拒绝/无工厂）走
 // 旧 beginPath 直绘（逐位不变）
 function drawGraticule(ctx, alpha, grat) {
@@ -489,7 +452,7 @@ function qPartial(x1, y1, cx, cy, x2, y2, t) {
   };
 }
 
-// 航线 bbox 缓存（与 landBBoxes 同思想，Leaflet/maplibre 线图层视口剔除）：控制点
+// 航线 bbox 缓存（Leaflet/maplibre 线图层视口剔除同思想）：控制点
 // 一并入框——Q 曲线落在三点凸包内，含控制点的框必包全曲线；外扩 6 容 stroke(2.5
 // 平面单位)与端点圆(r=4.5)。中深放大视口只盖住航线带一角，框外段整跳过，每省一段
 // 免一组 beginPath/quadraticCurveTo/stroke + 两个端点圆
@@ -508,7 +471,7 @@ function routeBBoxes() {
 // 航线层：虚线 Q 曲线 + 端点圆。progress 为每段生长进度数组（null=全部画完，
 // 概览静态帧走 null 免得数组开销）；<1 的段画部分曲线且端点圆只画起点。
 // vp=视口平面范围，框外段整跳过（视锥裁剪）。
-// 满段路径重放（与陆地同思想）：rps=每航线平面坐标 Path2D（landPaths memo 一次
+// 满段路径重放（矢量层同思想）：rps=每航线平面坐标 Path2D（pathSet memo 一次
 // 构建），p=1 段 strokeStyle 后直接 stroke(rp)——子路径几何与旧 beginPath 直绘
 // 逐位同源，paint 时套当前变换；部分生长段（0<p<1）几何随 progress 逐帧变，
 // qPartial 后仍旧直绘；rps 缺（探测拒绝/无工厂）全量旧直绘。eps=每航线起点/
@@ -555,7 +518,7 @@ function drawRoutes(ctx, alpha, progress, vp, rps, eps) {
   ctx.restore();
 }
 
-// 端点圆：ep=端点圆 Path2D（landPaths memo 一次构建，arc /10 坐标与旧直绘逐位
+// 端点圆：ep=端点圆 Path2D（pathSet memo 一次构建，arc /10 坐标与旧直绘逐位
 // 同源）→ fill(ep)/stroke(ep) 零坐标重放；缺走旧 beginPath+arc 直绘。样式集序
 // 不变（fillStyle 先于 fill、strokeStyle 先于 stroke），同画布端点间叠压序不变
 function endpoint(ctx, x, y, color, ep) {
@@ -678,7 +641,7 @@ function probeAtlasCanvas() {
 }
 
 // 按主画布记忆：探测一次 + 建 atlas Map + 记 dpr（画布换代自动换 memo，与
-// markerPaths/landPaths 同源）。探测失败退 null 永退直绘
+// markerPaths/pathSet 同源）。探测失败退 null 永退直绘
 function atlasInfo(canvas, dpr) {
   let v = atlasMemo.get(canvas);
   if (v === undefined) {
@@ -937,9 +900,9 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-// 静态层绘制体（海面+陆地+经纬网+航线）：只随视图 st 变化的背景层，离屏缓存的
-// 绘制体。前两笔约定（clearRect→海色 fillRect）供门禁按序断言。ps=陆地+航线+
-// 经纬网+端点圆路径集（drawFrame 入口探测好传入，null=旧直绘）
+// 静态层绘制体（海面+地形瓦片+经纬网+航线）：只随视图 st 变化的背景层，离屏缓存的
+// 绘制体。前两笔约定（clearRect→海色 fillRect）供门禁按序断言。ps=航线+经纬网+
+// 端点圆路径集（drawFrame 入口探测好传入，null=旧直绘）
 function drawStatic(ctx, W, H, st, o, ps) {
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = OCEAN;
@@ -948,21 +911,9 @@ function drawStatic(ctx, W, H, st, o, ps) {
   ctx.translate(st.tx, st.ty);
   ctx.scale(st.s, st.s);
   const ro = logic.routesOpacity(st.s); // 网格+航线概览带淡出（旧 L1 同款）
-  // 视口平面范围（screenToPlane 取对角两点）：国家面/航线 bbox 裁剪共用
+  // 视口平面范围（screenToPlane 取对角两点）：航线 bbox 裁剪共用
   const vp = [(-st.tx) / st.s, (-st.ty) / st.s, (W - st.tx) / st.s, (H - st.ty) / st.s];
-  drawLand(ctx, vp, ps);
-  // 地形底图：就绪且未淡尽才贴（画在矢量陆地之上——概览整幅盖住陆海，晕渲即
-  // 地图；淡出带 alpha 混合，深放大 alpha=0 自然全露矢量）。经纬网/航线仍在其上
-  //（真实地图集惯例：网格+航线叠地形）
-  if (terrainState === TERRAIN_READY && terrainImg) {
-    const ta = logic.terrainAlpha(st.s);
-    if (ta > 0) {
-      ctx.save();
-      ctx.globalAlpha = ta;
-      ctx.drawImage(terrainImg, 0, 0, terrainImg.width, terrainImg.height, 0, 0, MAP_W, MAP_H);
-      ctx.restore();
-    }
-  }
+  drawTiles(ctx, st, o, W, H); // 地形即底图：瓦片层紧邻海色之后（缺位露海色）
   drawGraticule(ctx, ro, ps && ps.grat);
   drawRoutes(ctx, ro, o.progress || null, vp, ps && ps.routes, ps && ps.eps);
   ctx.restore();
@@ -973,25 +924,26 @@ function drawStatic(ctx, W, H, st, o, ps) {
 // 静态层离屏缓存（Leaflet Canvas renderer「不变不重画」+ 经典离屏位图思想）：
 // opts.staticCache={canvas,ctx,key}（index.js 建，dpr 与主 canvas 同倍率）——键命中
 // 直接 drawImage blit，键变才重绘缓存位图；波纹常驻循环下空闲帧从全量重画
-//（陆地万级 lineTo/帧）降为一次 blit + 标记层。生长动画帧（progress 非空）绕过
+//（瓦片重贴+航线重描）降为一次 blit + 标记层。生长动画帧（progress 非空）绕过
 // 缓存直绘：逐帧键变等价直绘还省一次 blit。无缓存对象（极老基础库兜底）等价旧路径。
-// 陆地+航线+经纬网+端点圆路径 Path2D（Leaflet 路径重放）：opts.canvas=绘制画布
-// （index.js 传主 canvas 节点），键未命中/直绘帧走路径重放（每帧万级 lineTo 桥调
-// 降为 ~200 次零坐标 addPath、21 条满段航线降为 21 次零坐标 stroke、经纬网 17 线
-// 与 2V 个端点圆降为零坐标 stroke/fill/stroke 重放），探测失败退旧直绘；探测
-// 画点在本帧任何绘制之前落笔，随后被本帧 clearRect 覆盖零污染。缓存命中帧静态层
-// 不重绘不重探（首帧必键未命中，探测点必被清）。标记层 dot 两圆+标签框逐元素
-// 原位重放（markerPaths）：宿主=主画布、懒探测（有标记才探），键命中帧零坐标
-// fill 重放，波纹环照旧直绘；标签文本走离屏位图（atlasInfo/atlasSlot，探测全
-// 离屏零落主画布）一次 drawImage 重放，探测/烘焙失败退旧 fillText 直绘
+// 航线+经纬网+端点圆路径 Path2D（Leaflet 路径重放）：opts.canvas=绘制画布
+// （index.js 传主 canvas 节点），键未命中/直绘帧走路径重放（21 条满段航线降为 21
+// 次零坐标 stroke、经纬网 17 线与 2V 个端点圆降为零坐标 stroke/fill/stroke 重放），
+// 探测失败退旧直绘；探测画点在本帧任何绘制之前落笔，随后被本帧 clearRect 覆盖零
+// 污染。缓存命中帧静态层不重绘不重探（首帧必键未命中，探测点必被清）。标记层 dot
+// 两圆+标签框逐元素原位重放（markerPaths）：宿主=主画布、懒探测（有标记才探），
+// 键命中帧零坐标 fill 重放，波纹环照旧直绘；标签文本走离屏位图（atlasInfo/
+// atlasSlot，探测全离屏零落主画布）一次 drawImage 重放，探测/烘焙失败退旧 fillText
+// 直绘。瓦片层：ensureTiles 每帧播种当前档可见行列（缺的进池异步加载），tilesGen
+// 计瓦片落定代数入缓存键——加载完成那一刻键变，下一帧静态层重绘一次带上新瓦片
 function drawFrame(ctx, W, H, st, markers, opts) {
   const o = opts || {};
   const c = o.staticCache;
   const useCache = c && c.ctx && c.canvas && o.progress == null;
-  // 陆地路径集在绘制前取好：绘制画布=缓存位图（useCache）或主 canvas（直绘/生长帧），
+  // 航线路径集在绘制前取好：绘制画布=缓存位图（useCache）或主 canvas（直绘/生长帧），
   // 探测（一次性，WeakMap 按画布记忆）即画在对应 ctx 上
   const ps = o.canvas
-    ? landPaths(useCache ? c.canvas : o.canvas, useCache ? c.ctx : ctx)
+    ? pathSet(useCache ? c.canvas : o.canvas, useCache ? c.ctx : ctx)
     : null;
   // 标记层路径集：宿主=主画布（标记永远画在主画布，缓存模式也是 blit 后叠标记），
   // 探测画点先于本帧 clearRect 落笔零污染（缓存帧 blit 同覆盖）；懒探测——零标记
@@ -1003,13 +955,13 @@ function drawFrame(ctx, W, H, st, markers, opts) {
   // 画布），宿主=主画布记忆与 markerPaths 同源。dpr 由 index.js 传入（位图按设备
   // 分辨率烘焙保字形锐度），缺省回 1
   const atlas = o.canvas && markers.length ? atlasInfo(o.canvas, o.dpr) : null;
-  // 地形底图懒加载（一次性，状态机只进不退）：就绪是异步事件，缓存键挂地形态——
-  // 加载完成那一刻键变，下一帧静态层重绘一次带上地形；失败态键不变零重绘
-  if (o.canvas) ensureTerrain(o.canvas);
+  // 瓦片懒加载播种（每帧，池内命中零成本）：就绪是异步事件，tilesGen 计落定代数
+  // 入缓存键——任一瓦片加载完成那一刻键变，下一帧静态层重绘一次带上它；失败态
+  // 不动代数零重绘
+  if (o.canvas) ensureTiles(o.canvas, st, o, W, H);
   if (useCache) {
-    // 键=尺寸+视图三元组+地形态（地形就绪重绘一次）；selectedName/time 只影响标记层不入键
-    const key = W + "|" + H + "|" + st.tx + "|" + st.ty + "|" + st.s +
-      (terrainState === TERRAIN_READY ? "|t" : "");
+    // 键=尺寸+视图三元组+瓦片落定代数（瓦片就绪逐张换代重绘）；selectedName/time 只影响标记层不入键
+    const key = W + "|" + H + "|" + st.tx + "|" + st.ty + "|" + st.s + "|" + tilesGen;
     if (c.key !== key) {
       drawStatic(c.ctx, W, H, st, o, ps);
       c.key = key;
@@ -1025,10 +977,11 @@ function drawFrame(ctx, W, H, st, markers, opts) {
 
 module.exports = {
   drawFrame,
+  drawTiles,
   planeToScreen,
   screenToPlane,
   hitMarker,
   HIT_R,
   geo,
-  terrainForTest
+  tilesForTest
 };

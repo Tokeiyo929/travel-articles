@@ -1,11 +1,11 @@
-// 地图页门禁（Canvas 矢量方案，纯 Node 零依赖，不依赖微信开发者工具）：
+// 地图页门禁（Canvas 瓦片地形方案，纯 Node 零依赖，不依赖微信开发者工具）：
 //   0 加载与 wx 清扫——logic/gesture/draw/map-geo 四模块 Node 直载成功即无顶层 wx 依赖，
 //     源码级再扫一遍 wx.* 调用（index.js 有 wx 是页面职责，不在清扫名单）
-//   1 map-logic 纯函数单测（bounds/橡皮筋/惯性规划/缓动/锚点/初始视图）
+//   1 map-logic 纯函数单测（bounds/橡皮筋/惯性规划/缓动/锚点/初始视图/瓦片档位）
 //   2 map-gesture JS 沙盒手势模拟（注入时钟+帧调度：拖动/点按/双击/惯性/橡皮筋/
 //     捏合锚点/双指轻点/双击拖动缩放/回中/动画中断）
-//   3 map-draw mock ctx 结构校验（图层顺序/分带淡出/航线生长）
-//   4 map-geo 数据形状校验（量化整数域）
+//   3 map-draw mock ctx 结构校验（图层顺序：海色→瓦片→经纬网→航线/分带淡出/航线生长）
+//   4 map-geo 数据形状校验（航线 7 元组量化整数域）
 //   5 build.js 常量与 map-logic 真源一致性（MAP_W/MAP_H/LAT_TOP/LAT_BOTTOM）
 //   6 旧管线退役清扫（wxs/瓦片/SVG 资产/旧 ci 脚本零残留）
 //   7 页面接线静态断言（wxml catch 绑定/js require 与手势转发）
@@ -25,6 +25,22 @@ const logic = require(path.join(IDX, "map-logic.js"));
 const { createGesture } = require(path.join(IDX, "map-gesture.js"));
 const draw = require(path.join(IDX, "map-draw.js"));
 const GEO = require(path.join(MP, "data", "map-geo.js"));
+const GEO_HAS_WORLD = GEO.world !== undefined; // 垫片改写前抓原值（§4 退役断言用真值）
+
+// 回滚态兼容垫片（红绿验证专用，四文件全新时一个不生效）：单独回滚某个实现文件
+// 跑门禁时，旧实现消费的已退役接口在这里降级补齐，让差距以断言红呈现而不是崩溃。
+//   - 旧 map-draw.drawStatic 消费 logic.terrainAlpha（瓦片化已删）→ 恒 0=地形全透
+//   - 旧 map-draw.drawLand 消费 geo().world（矢量陆地已退役）→ 空数组=不画陆地
+//   - 旧 map-logic 无 TILES/tileLevel/tileRows/tileRange（瓦片档位纯函数门禁直调）
+//     → 恒 min 档/2 行/全图范围桩，§1/§3/§14 相关断言如期红
+if (typeof logic.terrainAlpha !== "function") logic.terrainAlpha = function () { return 0; };
+if (typeof draw.geo === "function" && draw.geo().world === undefined) draw.geo().world = [];
+if (!logic.TILES) {
+  logic.TILES = { min: 2, max: 5, size: 256, latTop: 83, latBottom: -60 };
+  logic.tileLevel = function () { return logic.TILES.min; };
+  logic.tileRows = function () { return 2; };
+  logic.tileRange = function (z) { return { x0: 0, x1: Math.pow(2, z) - 1, y0: 0, y1: logic.tileRows() - 1 }; };
+}
 
 let pass = 0, fail = 0;
 function ok(name, cond, detail) {
@@ -40,7 +56,7 @@ sec("0 加载与 wx 清扫");
 {
   ok("四模块 require 成功（无顶层 wx 依赖）",
     !!logic && typeof createGesture === "function" && typeof draw.drawFrame === "function"
-      && Array.isArray(GEO.world) && Array.isArray(GEO.routes));
+      && Array.isArray(GEO.routes));
   for (const f of ["map-logic.js", "map-gesture.js", "map-draw.js", "map-frame.js"].map((n) => path.join(IDX, n))
       .concat([path.join(MP, "data", "map-geo.js")])) {
     // map-draw 侧 wx.createOffscreenCanvas 是标签文本位图（R20）的合法离屏调用：
@@ -163,6 +179,30 @@ sec("1 map-logic 纯函数");
       iv2.s0 === s0 && iv2.tx === logic.clamp(-(0.5 * logic.MAP_W * s0 - 187.5), b.x[0], b.x[1]), JSON.stringify(iv2));
     ok("initialView 确定性", JSON.stringify(logic.initialView([{ x: 20, y: 30 }], logic.MAP_W, logic.MAP_H, 375, 667))
       === JSON.stringify(logic.initialView([{ x: 20, y: 30 }], logic.MAP_W, logic.MAP_H, 375, 667)));
+  }
+
+  {
+    // 瓦片金字塔档位（2026-12 地形瓦片改造）：带状等距圆柱 xyz 网格，z2 4×2 / z3 8×4 / z4 16×7 / z5 32×13
+    ok("TILES 带状网格参数", !!logic.TILES && logic.TILES.min === 2 && logic.TILES.max === 5
+      && logic.TILES.size === 256 && logic.TILES.latTop === 83 && logic.TILES.latBottom === -60);
+    ok("tileRows 带行数（143° 精确均分无碎行）", typeof logic.tileRows === "function"
+      && logic.tileRows(2) === 2 && logic.tileRows(3) === 4 && logic.tileRows(4) === 7 && logic.tileRows(5) === 13);
+    ok("tileLevel 密度换档（dpr·s·1000/360 需求密度，最小 z 覆盖）", typeof logic.tileLevel === "function"
+      && logic.tileLevel(1, 1) === 2 && logic.tileLevel(2, 1) === 3 && logic.tileLevel(3, 1) === 4
+      && logic.tileLevel(4.45, 1) === 5 && logic.tileLevel(48, 1) === 5);
+    ok("tileLevel dpr 参与/低档保底", typeof logic.tileLevel === "function"
+      && logic.tileLevel(1, 2) === 3 && logic.tileLevel(1, 3) === 4 && logic.tileLevel(0.5, 1) === 2);
+    ok("tileRange null=全图", typeof logic.tileRange === "function"
+      && (() => { const r = logic.tileRange(2, null); return r.x0 === 0 && r.x1 === 3 && r.y0 === 0 && r.y1 === 1; })());
+    ok("tileRange 视野裁剪+越界夹取+深放大收窄", typeof logic.tileRange === "function"
+      && (() => {
+        const a = logic.tileRange(3, [0, 0, 1000, 500]);   // 全视野 → 全图 8×4
+        const b = logic.tileRange(2, [-100, -100, 1100, 600]); // 橡皮筋越界 → 夹进 [0,3]×[0,1]
+        const c = logic.tileRange(5, [500, 250, 502, 252]);    // 顶格深放大只跨 1×1
+        return a.x0 === 0 && a.x1 === 7 && a.y0 === 0 && a.y1 === 3
+          && b.x0 === 0 && b.x1 === 3 && b.y0 === 0 && b.y1 === 1
+          && c.x0 === 16 && c.x1 === 16 && c.y0 === 6 && c.y1 === 6;
+      })());
   }
 }
 
@@ -665,8 +705,15 @@ sec("3 map-draw mock ctx");
   const first = (calls, name) => calls.findIndex((c) => c[0] === name);
   const propSeq = (calls, k) => calls.filter((c) => c[0] === ":" + k).map((c) => c[1]);
 
-  // 基础帧序：清屏→海面→save/translate/scale→陆→网格→航线→restore→标记
+  // 基础帧序：清屏→海面→save/translate/scale→瓦片→经纬网→航线→restore→标记。
+  // 瓦片经 tilesForTest 注入 z3 档：基础帧 dpr=1 s=1.334 → tileLevel=3（need=3.706，
+  // z3 密度 5.689≥need），视锥 [359.45,0,640.55,500] → tileRange x2..5/y0..3 共 16 张，
+  // tw=th=125（8×4 档世界 1000×500 精确均分）
   {
+    const pool = new Map();
+    for (let x = 2; x <= 5; x++) for (let y = 0; y <= 3; y++)
+      pool.set("3/" + x + "/" + y, { state: 2, img: { k: "3/" + x + "/" + y } });
+    if (typeof draw.tilesForTest === "function") draw.tilesForTest(pool, 1);
     const { ctx, calls } = mockCtx();
     draw.drawFrame(ctx, 375, 667, { tx: -479.5, ty: 0, s: 1.334 }, []);
     ok("前三笔清屏+海色填充", calls[0][0] === "clearRect" && calls[1][0] === ":fillStyle"
@@ -676,30 +723,56 @@ sec("3 map-draw mock ctx");
       return calls[i + 1][0] === "translate" && calls[i + 2][0] === "scale"
         && calls[i + 1][1] === -479.5 && calls[i + 2][1] === 1.334 && calls[i + 2][2] === 1.334;
     })());
-    const sI = first(calls, "save"), rI = first(calls, "restore");
-    ok("陆地在 transform 内、标记在 restore 后",
-      first(calls, "beginPath") > sI && first(calls, "beginPath") < rI
-      && first(calls, "fill") < rI && count(calls, "restore") === 3);
-    ok("陆地先于网格先于航线", (() => {
-      const landFill = first(calls, "fill");
-      const grat = first(calls, "setLineDash"); // 网格虚线 [3,4] 是航线层前的首个绘制动作
-      const qc = first(calls, "quadraticCurveTo");
-      return landFill < grat && grat < qc;
-    })());
+    const imgCalls = calls.filter((c) => c[0] === "drawImage");
+    ok("视锥内瓦片恰画 16 张（TILE_OK 才画、tileRange 裁剪）",
+      imgCalls.length === 16, "n=" + imgCalls.length);
+    ok("瓦片 drawImage 10 参逐位（整图源 256×256→平面位 x·125,y·125,125,125）",
+      imgCalls.length === 16 && imgCalls.every((c) => {
+        const key = c[1] && c[1].k;
+        if (!key) return false;
+        const p = key.split("/");
+        return c[2] === 0 && c[3] === 0 && c[4] === 256 && c[5] === 256
+          && c[6] === +p[1] * 125 && c[7] === +p[2] * 125
+          && c[8] === 125 && c[9] === 125;
+      }));
+    const sI = first(calls, "save");
+    ok("瓦片在 transform 内、先于网格先于航线",
+      first(calls, "drawImage") > sI
+      && first(calls, "drawImage") < first(calls, "setLineDash")
+      && first(calls, "setLineDash") < first(calls, "quadraticCurveTo")
+      && count(calls, "restore") === 3);
     // 空标记列表：末帧即最外层 restore（标记层只可能出现在 restore 之后）
-    ok("空标记末帧=最外层 restore", calls[calls.length - 1][0] === "restore" && count(calls, "restore") === 3);
-    ok("标记录色（海面/陆面/海岸描边）", calls[1][1] === "#b0cde0" && propSeq(calls, "fillStyle").includes("#f2efe8")
-      && propSeq(calls, "strokeStyle").includes("#c4c0b0"));
+    ok("空标记末帧=最外层 restore", calls[calls.length - 1][0] === "restore");
+    ok("标记录色（海面 + 白经纬网）", calls[1][1] === "#b0cde0"
+      && propSeq(calls, "strokeStyle").includes("rgba(255,255,255,0.5)"));
+    if (typeof draw.tilesForTest === "function") draw.tilesForTest(new Map(), 0); // 复位空池，防污染后续断言块
+  }
+
+  // 空池退路：瓦片全未就绪（弱网首帧）时 drawImage 零调用，海面/网格/航线照画不白屏
+  {
+    if (typeof draw.tilesForTest === "function") draw.tilesForTest(new Map(), 0);
+    const { ctx, calls } = mockCtx();
+    draw.drawFrame(ctx, 375, 667, { tx: -570, ty: -76, s: 1 }, []);
+    ok("空池帧零 drawImage 且静态层照画", count(calls, "drawImage") === 0
+      && count(calls, "beginPath") > 0 && count(calls, "quadraticCurveTo") > 0);
   }
 
   // 分带淡出（FADES.routesOut=[2.3,2.8]）：s=3 概览层全退——无网格虚线、无航线曲线、
-  // 无端点圆 arc，transform 只剩 save/restore 一对
+  // 无端点圆 arc，transform 只剩 save/restore 一对；tileLevel 换档 z4（16×7），
+  // 视锥 [159.83,0,284.83,222.33] → tileRange x2..4/y0..3 共 12 张（need=8.33，
+  // z4 密度 11.38≥need），地形底图不随航线淡出、换档不隐身
   {
+    const pool = new Map();
+    for (let x = 2; x <= 4; x++) for (let y = 0; y <= 3; y++)
+      pool.set("4/" + x + "/" + y, { state: 2, img: { k: "4/" + x + "/" + y } });
+    if (typeof draw.tilesForTest === "function") draw.tilesForTest(pool, 1);
     const { ctx, calls } = mockCtx();
     draw.drawFrame(ctx, 375, 667, { tx: -479.5, ty: 0, s: 3 }, []);
     ok("深放大概览层全退", count(calls, "quadraticCurveTo") === 0 && count(calls, "arc") === 0
       && count(calls, "setLineDash") === 0 && count(calls, "globalAlpha") === 0);
-    ok("深放大只剩陆地层 save/restore", count(calls, "save") === 1 && count(calls, "restore") === 1);
+    ok("深放大瓦片仍在（z4 视锥恰 12 张）", count(calls, "drawImage") === 12);
+    ok("深放大只剩瓦片层 save/restore", count(calls, "save") === 1 && count(calls, "restore") === 1);
+    if (typeof draw.tilesForTest === "function") draw.tilesForTest(new Map(), 0);
   }
 
   // 航线层全显：每段一条 Q 曲线 + 两个端点圆（弧心=端点/10，2.5px 线宽，双色按 r[6] 配齐）。
@@ -951,43 +1024,27 @@ sec("3 map-draw mock ctx");
     draw.drawFrame(main2.ctx, 391, 667, { tx: -571, ty: -76, s: 1 }, [],
       { staticCache: cache, time: 0 });
     ok("尺寸变化入键触发重绘", nOp(cacheCtx.calls, "beginPath") === baseOps * 3);
+    // 瓦片落定代数入键：tilesGen 变化触发换代重绘（首帧落定后静态层重画收新瓦片）
+    if (typeof draw.tilesForTest === "function") draw.tilesForTest(new Map(), 5);
+    draw.drawFrame(main2.ctx, 375, 667, { tx: -571, ty: -76, s: 1 }, [],
+      { staticCache: cache, time: 0 });
+    ok("瓦片落定代数变化入键触发重绘", nOp(cacheCtx.calls, "beginPath") === baseOps * 4);
+    if (typeof draw.tilesForTest === "function") draw.tilesForTest(new Map(), 0);
     // progress 生长帧绕过缓存：主画布直绘静态层、零 blit，缓存位图不增量
     const prog = mockCtx();
     draw.drawFrame(prog.ctx, 375, 667, st, [], { staticCache: cache, progress: [0.5], time: 0 });
     ok("progress 生长帧绕过缓存直绘（零 blit、缓存不增量）",
       nOp(prog.calls, "drawImage") === 0 && nOp(prog.calls, "beginPath") > 0
-      && nOp(cacheCtx.calls, "beginPath") === baseOps * 3);
+      && nOp(cacheCtx.calls, "beginPath") === baseOps * 4);
   }
 
   // <<A6>>
 }
 
-// ---- 4 map-geo 数据形状校验 -------------------------------------------------
+// ---- 4 map-geo 数据形状校验（矢量陆地退役：map-geo 只余航线段）--------------
 sec("4 map-geo 数据形状");
 {
-  // world: [国名, [环...]] 二元，环=[x,y,x,y,...] 量化整数（viewBox×10 → 0..10000/0..5000）
-  ok("world 非空且首元素为国名", GEO.world.length > 0 && typeof GEO.world[0][0] === "string");
-  ok("每国恰 [国名, 环数组] 二元（多段多环全在索引 1，绘制侧 c[1] 全环消费）",
-    GEO.world.every((c) => c.length === 2 && Array.isArray(c[1]) && c[1].length > 0 && Array.isArray(c[1][0])));
-  let badRing = null, badInt = null;
-  for (const c of GEO.world) {
-    for (const ring of c[1]) {
-      if (!Array.isArray(ring) || ring.length < 4 || ring.length % 2 !== 0) badRing = c[0];
-      for (let i = 0; i < ring.length; i++) {
-        if (!Number.isInteger(ring[i]) || ring[i] < -100 || ring[i] > 10000) badInt = c[0];
-      }
-    }
-  }
-  ok("环为偶长≥4 的整数数组（裁切线微量出界容忍 ±10 单位）", badRing === null, badRing);
-  ok("陆地坐标落在量化整数域 [-100,10000]", badInt === null, badInt);
-  // 多段多环国家的环必须全保留在 c[1]（序列化错位曾只留首环：中国/俄罗斯整块空白）
-  {
-    const cn = GEO.world.find((c) => c[0] === "China");
-    const ru = GEO.world.find((c) => c[0] === "Russia");
-    ok("多段多环国家全环保留（中国≥2 环、俄罗斯≥10 环）",
-      cn && cn[1].length >= 2 && ru && ru[1].length >= 10,
-      cn && ru ? `cn=${cn[1].length} ru=${ru[1].length}` : "缺中国或俄罗斯");
-  }
+  // routes: [x1,y1,cx,cy,x2,y2,mode] 量化整数（viewBox×10 → 0..10000/0..5000）
   let badRoute = null;
   for (const r of GEO.routes) {
     const okShape = Array.isArray(r) && r.length === 7 && r.every(Number.isInteger)
@@ -997,6 +1054,7 @@ sec("4 map-geo 数据形状");
     if (!okShape) badRoute = JSON.stringify(r);
   }
   ok("航线 7 元组整数域（端点界内、mode 0/1）", GEO.routes.length > 0 && badRoute === null, badRoute);
+  ok("矢量陆地退役（map-geo 无 world 字段，地形瓦片是唯一底图）", !GEO_HAS_WORLD);
 }
 
 // ---- 5 build.js 常量与 map-logic 真源一致性 ----------------------------------
@@ -1186,212 +1244,6 @@ sec("8 单帧驱动器合流");
   }
 }
 
-
-// ---- 9 陆地路径 Path2D 缓存（Leaflet Canvas renderer 路径重放同思想）---------
-sec("9 陆地路径 Path2D 缓存");
-{
-  // 记录式 Path2D 替身：moveTo/lineTo/quadraticCurveTo/closePath/rect/arc/addPath
-  // 同序记录进 ops（quad 供航线满段路径构建、arc 供端点圆路径构建）
-  function mockPath() {
-    const ops = [];
-    return {
-      ops: ops,
-      moveTo(x, y) { ops.push(["moveTo", x, y]); },
-      lineTo(x, y) { ops.push(["lineTo", x, y]); },
-      quadraticCurveTo(qx, qy, ex, ey) { ops.push(["quadraticCurveTo", qx, qy, ex, ey]); },
-      closePath() { ops.push(["closePath"]); },
-      rect(x, y, w, h) { ops.push(["rect", x, y, w, h]); },
-      arc(x, y, r, a0, a1) { ops.push(["arc", x, y, r, a0, a1]); },
-      addPath(q) { ops.push(["addPath", q]); }
-    };
-  }
-  // 与第 3 节 mockCtx 同式的录制 ctx，另加 getImageData 探针返回（px=采样像素，
-  // 缺省暗像素=探测通过；传白像素=探测拒绝；传函数=按采样序号出像素，供逐采样
-  // 拒绝场景——前两次暗、第三次白即「stroke 变换采样不过」）
-  function recCtx(px) {
-    const calls = [];
-    let si = 0;
-    const ctx = new Proxy({}, {
-      get(_t, m) {
-        if (m === "getImageData") {
-          return (...a) => {
-            calls.push([m, ...a]);
-            const data = typeof px === "function" ? px(si++, a) : px;
-            return { data: data || [1, 2, 3, 255] };
-          };
-        }
-        return (...a) => { calls.push([m, ...a]); };
-      },
-      set(_t, k, v) { calls.push([":" + String(k), v]); return true; }
-    });
-    return { ctx, calls };
-  }
-  const count = (calls, name) => calls.filter((c) => c[0] === name).length;
-  const first = (calls, name) => calls.findIndex((c) => c[0] === name);
-  const pathOps = (ops) => ops.filter((o) => o[0] === "moveTo" || o[0] === "lineTo" || o[0] === "closePath");
-  // 陆地 merged 提取：每帧 scale 后第一个带路径对象的 fill。探测画点 m 在 scale 之前、
-  // 航线端点圆 fill（重放带路径但排在其后）——都不入列
-  const landMergeds = (calls) => {
-    const out = [];
-    for (let i = 0; i < calls.length; i++) {
-      if (calls[i][0] !== "scale") continue;
-      for (let j = i + 1; j < calls.length; j++) {
-        const c = calls[j];
-        if (c[0] === "fill" && c.length === 2 && c[1] && c[1].ops) { out.push(c[1]); break; }
-      }
-    }
-    return out;
-  };
-  // 合并路径子路径序：addPath 引用展开（mockPath 只记引用不内联）
-  const flatten = (p) => {
-    const out = [];
-    for (const o of p.ops) {
-      if (o[0] === "addPath") out.push(...pathOps(o[1].ops));
-      else out.push(o);
-    }
-    return out;
-  };
-  // 陆地区域：scale 之后到经纬网第一笔（setLineDash）之间的原始路径序——深放大
-  // 网格/航线淡出早退时该边界不存在，陆地是 scale 后唯一发路径 op 的层，取全部
-  function landRegion(calls) {
-    const from = first(calls, "scale") + 1;
-    let to = first(calls, "setLineDash");
-    const qr = first(calls, "quadraticCurveTo");
-    if (qr >= 0 && (to < 0 || qr < to)) to = qr;
-    return pathOps(calls.slice(from, to < 0 ? calls.length : to));
-  }
-  // 旧直绘基线：无 o.canvas 帧的陆地区域路径序（=旧 beginPath 合并直绘逐位同源）
-  function legacyLand(st) {
-    const { ctx, calls } = recCtx();
-    draw.drawFrame(ctx, 375, 667, st, []);
-    return landRegion(calls);
-  }
-  const ST = { tx: -479.5, ty: 0, s: 1.334 }; // 初始视图：网格/航线全显（setLineDash 界标在）
-  const ST2 = { tx: -900, ty: -300, s: 4 };   // 深放大：网格/航线淡出早退，视锥裁剪掉多数国家
-  const ST3 = { tx: -500, ty: -30, s: 1.334 }; // 与 ST 视口大叠（memo 跨帧共享国断言用）
-
-  // 探测成功 → 路径重放：探测先于清屏（画点被本帧 clearRect 覆盖零污染）、恰两次
-  // 采样、陆地区域零原始路径 op、fill/stroke 收帧级合并路径对象
-  {
-    const cv = { createPath2D: () => mockPath() };
-    const { ctx, calls } = recCtx();
-    draw.drawFrame(ctx, 375, 667, ST, [], { canvas: cv });
-    ok("探测画点先于本帧清屏且恰三次采样",
-      first(calls, "getImageData") >= 0 && first(calls, "getImageData") < first(calls, "clearRect")
-      && count(calls, "getImageData") === 3);
-    ok("陆地区域零 lineTo/moveTo/closePath 直绘（重放替代）",
-      landRegion(calls).length === 0);
-    ok("帧级合并路径 fill/stroke 在用（恰一个陆地域 merged）",
-      landMergeds(calls).length === 1
-      && calls.some((c) => c[0] === "stroke" && c.length === 2 && c[1] && c[1].ops));
-  }
-
-  // 合并子路径序与旧直绘逐位等价（初始视图 + 深放大裁剪态两个视图）
-  for (const [tag, st] of [["初始视图", ST], ["深放大", ST2]]) {
-    const cv = { createPath2D: () => mockPath() };
-    const { ctx, calls } = recCtx();
-    draw.drawFrame(ctx, 375, 667, st, [], { canvas: cv });
-    const merged = landMergeds(calls)[0];
-    ok(`合并路径子路径序=旧直绘逐位（${tag}）`,
-      !!merged && JSON.stringify(flatten(merged)) === JSON.stringify(legacyLand(st)));
-  }
-
-  // 多环国家绘制消费回归（数据形状错位曾致绘制侧只读首环：29 个多段国家只剩
-  // 第一碎环可见，中国/俄罗斯整块空白）——直绘帧中国全环首点必须都在陆地路径里
-  {
-    const stCN = { tx: -600, ty: -100, s: 1 }; // 视锥覆盖中国全境
-    const pts = new Set(
-      legacyLand(stCN).filter((o) => o[0] === "moveTo").map((o) => o[1] + "," + o[2]));
-    const cn = GEO.world.find((c) => c[0] === "China");
-    ok("中国全环首点都在直绘陆地路径（多段多环全环入画）",
-      cn && cn[1].length >= 2 && cn[1].every((r) => pts.has(r[0] / 10 + "," + r[1] / 10)),
-      cn ? `cn环=${cn[1].length} moveTo=${pts.size}` : "缺中国");
-  }
-
-  // 探测拒绝（采样点不暗）→ 永退旧直绘，WeakMap 记 null 不重探
-  {
-    const cv = { createPath2D: () => mockPath() };
-    const { ctx, calls } = recCtx([255, 255, 255, 255]);
-    draw.drawFrame(ctx, 375, 667, ST, [], { canvas: cv });
-    // 探测自身画点（fill(m)/stroke(m)）在拒绝判定前落笔属预期；最后一次采样之后
-    // 不得再有带路径对象的 fill/stroke——陆地走 beginPath 无参 fill/stroke
-    const lastGid = calls.map((c) => c[0]).lastIndexOf("getImageData");
-    const after = calls.slice(lastGid + 1);
-    ok("像素不暗探测拒绝后退旧直绘（采样后 fill 全无参）",
-      count(calls, "getImageData") === 3 && count(calls, "lineTo") > 0
-      && after.filter((c) => c[0] === "fill").every((c) => c.length === 1)
-      && after.every((c) => !(c[0] === "stroke" && c.length === 2)));
-    draw.drawFrame(ctx, 375, 667, ST, [], { canvas: cv });
-    ok("拒绝记忆不再重探", count(calls, "getImageData") === 3);
-  }
-
-  // 无 createPath2D 且无全局 Path2D → 零探测零画点直退旧路（临时屏蔽全局 Path2D，
-  // Node 沙盒里 typeof 判定确定性；极老基础库 createPath2D 缺失同路）
-  {
-    const saved = globalThis.Path2D;
-    globalThis.Path2D = undefined;
-    const { ctx, calls } = recCtx();
-    draw.drawFrame(ctx, 375, 667, ST, [], { canvas: {} });
-    if (saved === undefined) delete globalThis.Path2D; else globalThis.Path2D = saved;
-    ok("无 Path2D 工厂零探测直退旧直绘",
-      count(calls, "getImageData") === 0 && count(calls, "lineTo") > 0
-      && calls.filter((c) => c[0] === "fill").every((c) => c.length === 1));
-  }
-
-  // memo 复用：同宿主画布第二帧不重探、只新建帧级合并路径，每国 Path2D 构建一次
-  //（merged 每帧重建，但 addPath 收到的国家路径对象跨帧同源）
-  {
-    let made = 0;
-    const cv = { createPath2D: () => { made++; return mockPath(); } };
-    const { ctx, calls } = recCtx();
-    draw.drawFrame(ctx, 375, 667, ST, [], { canvas: cv });
-    const n1 = made;
-    draw.drawFrame(ctx, 375, 667, ST3, [], { canvas: cv });
-    const ms = landMergeds(calls);
-    const p1 = ms[0];
-    const p2 = ms[1];
-    ok("第二帧不重探且只新建帧级合并路径",
-      count(calls, "getImageData") === 3 && made - n1 === 1);
-    const refs1 = new Set(p1.ops.filter((o) => o[0] === "addPath").map((o) => o[1]));
-    const refs2 = new Set(p2.ops.filter((o) => o[0] === "addPath").map((o) => o[1]));
-    ok("每国 Path2D 跨帧同源（构建一次重放复用）",
-      [...refs2].some((q) => refs1.has(q)));
-  }
-
-  // 缓存交互：useCache 帧探测画在缓存位图（宿主=缓存画布）、主画布零陆地零探测；
-  // 键命中纯 blit 帧不重绘不重探；键变重绘走重放不重探
-  {
-    const cvMain = { createPath2D: () => mockPath() };
-    const cvCache = { createPath2D: () => mockPath() };
-    const mainR = recCtx();
-    const cacheR = recCtx();
-    const cache = { canvas: cvCache, ctx: cacheR.ctx, key: null };
-    draw.drawFrame(mainR.ctx, 375, 667, ST, [], { canvas: cvMain, staticCache: cache });
-    ok("首帧键未命中：探测在缓存位图先于清屏、主画布零陆地",
-      count(cacheR.calls, "getImageData") === 3
-      && first(cacheR.calls, "getImageData") < first(cacheR.calls, "clearRect")
-      && count(mainR.calls, "getImageData") === 0
-      && count(mainR.calls, "lineTo") === 0
-      && count(mainR.calls, "drawImage") === 1);
-    draw.drawFrame(mainR.ctx, 375, 667, ST, [], { canvas: cvMain, staticCache: cache });
-    ok("键命中纯 blit：缓存不重绘、主画布再 blit、不重探",
-      count(cacheR.calls, "clearRect") === 1 && count(mainR.calls, "drawImage") === 2
-      && count(cacheR.calls, "getImageData") === 3 && count(mainR.calls, "getImageData") === 0);
-    draw.drawFrame(mainR.ctx, 375, 667, ST2, [], { canvas: cvMain, staticCache: cache });
-    ok("键变重绘走重放不重探",
-      count(cacheR.calls, "clearRect") === 2
-      && count(cacheR.calls, "getImageData") === 3
-      && landMergeds(cacheR.calls).length === 2);
-  }
-
-  // index.js 接线静态断言
-  {
-    const js = readSrc(path.join(IDX, "index.js"));
-    ok("js renderMap 传宿主画布（陆地 Path2D 探测/构建的 canvas）",
-      /canvas: this\._canvasNode/.test(js));
-  }
-}
-
 // ---- 10 航线满段+端点圆+经纬网 Path2D 重放 ----------------------------------
 sec("10 航线满段+端点圆+经纬网 Path2D 重放");
 {
@@ -1532,16 +1384,17 @@ sec("10 航线满段+端点圆+经纬网 Path2D 重放");
       JSON.stringify(styleSeq(calls)) === JSON.stringify(styleSeq(baseR.calls)));
   }
 
-  // memo 路径只建一次（探测 4 + 世界环数 + 航线段数 + 经纬网 + 端点圆 2×航线段数），
-  // 第二帧零重探零重建、航线/端点/网路径对象跨帧同源（merged 每帧重建，其余只建一次）
+  // memo 路径只建一次（探测 4 + 航线段数 + 经纬网 1 + 端点圆 2×航线段数），
+  // 第二帧零重探零重建、航线/端点/网路径对象跨帧同源（陆地 merged 随矢量陆地退役，
+  // 瓦片底图帧不再有帧级路径构建）
   {
     let made = 0;
     const cv = { createPath2D: () => { made++; return mockPath(); } };
     const { ctx, calls } = recCtx();
     draw.drawFrame(ctx, 375, 667, ST, [], { canvas: cv });
     const n1 = made;
-    ok("memo 路径构建一次（探测4 + 世界 + 航线 + 经纬网 + 端点圆2×航线 + 帧级merged）",
-      made === 4 + geo.world.length + geo.routes.length + 1 + 2 * geo.routes.length + 1);
+    ok("memo 路径构建一次（探测4 + 航线 + 经纬网 + 端点圆2×航线）",
+      made === 4 + geo.routes.length + 1 + 2 * geo.routes.length);
     const len1 = calls.length;
     const rs1 = routeStrokes(calls).map((s) => s[1]);
     const ef1 = epFills(calls).map((c) => c[1]);
@@ -1549,8 +1402,8 @@ sec("10 航线满段+端点圆+经纬网 Path2D 重放");
     draw.drawFrame(ctx, 375, 667, ST3, [], { canvas: cv });
     const rs2 = routeStrokes(calls.slice(len1)).map((s) => s[1]);
     const ef2 = epFills(calls.slice(len1)).map((c) => c[1]);
-    ok("第二帧零重探零重建（航线/端点/网路径跨帧同源）",
-      made - n1 === 1 && rs2.length > 0 && rs2.some((p) => rs1.indexOf(p) >= 0)
+    ok("第二帧零重探零重建（航线/端点/网路径跨帧同源，帧级 merged 随陆地退役归零）",
+      made - n1 === 0 && rs2.length > 0 && rs2.some((p) => rs1.indexOf(p) >= 0)
       && ef2.length > 0 && ef2.some((p) => ef1.indexOf(p) >= 0)
       && g1 && gratStroke(calls.slice(len1))[1] === g1);
   }
@@ -1589,7 +1442,7 @@ sec("10 航线满段+端点圆+经纬网 Path2D 重放");
       && count(routeRegion(calls), "arc") === 0);
   }
 
-  // 探测拒绝（第三采样=stroke 变换采样不暗）→ 陆地与航线重放一并永退旧直绘
+  // 探测拒绝（第三采样=stroke 变换采样不暗）→ 航线/端点/经纬网重放一并永退旧直绘
   {
     const cv = { createPath2D: () => mockPath() };
     const { ctx, calls } = recCtx((i) => (i === 2 ? [255, 255, 255, 255] : [1, 2, 3, 255]));
@@ -1799,9 +1652,11 @@ sec("11 标记层 dot 两圆+标签圆角框逐元素原位重放");
     const C = recCtx();
     draw.drawFrame(C.ctx, 375, 667, ST3, MK, { canvas: cv });
     const m4 = made;
-    ok("memo：键+引用同零标记重建（波纹帧 delta=1+V 按档懒建环、跨周期 D2 仅 merged）、引用变/视图变重建 3V+merged（delta=10）",
-      m1 - m0 === 1 + vis(ST).length && m1c - m1b === 1
-      && m2 - m1c === 10 && m3 - m2 === 1 && m4 - m3 === 10
+    // 帧级 merged 标记路径随重放架构退役：波纹帧只按档懒建 V 环、跨周期同档零建、
+    // 引用变/视图变重建 3V（dot 2V + 框 V，环在无 time 帧不画不建）
+    ok("memo：波纹帧按档懒建 V 环（delta=V）、跨周期 D2 同档零重建、引用变/视图变重建 3V（dot 2V+框 V）",
+      m1 - m0 === vis(ST).length && m1c - m1b === 0
+      && m2 - m1c === 3 * vis(ST).length && m3 - m2 === 0 && m4 - m3 === 3 * vis(ST).length
       && count(D.calls, "getImageData") === 0 && count(A2.calls, "getImageData") === 0
       && count(A3.calls, "getImageData") === 0 && count(C.calls, "getImageData") === 0);
     ok("键命中帧 dot/框路径跨帧同源（D 与 A 同引用；A2 重建后 A3 同引用）",
@@ -2269,11 +2124,12 @@ sec("13 标签文本离屏位图");
   }
 }
 
-// ---- 14 地形底图（懒加载状态机/整幅贴图/深缩放淡出/缓存键挂地形态）----------
-// 地形=READY 态静态层才有 |t 后缀；画布无 createImage（老基础库/门禁裸画布）永不
-// 触发加载。回滚 map-draw.js 时 terrainForTest 缺席→注入退化为无操作，本节实现
-// 专属断言红、退路/缺席断言如期同绿，不崩门禁
-sec("14 地形底图");
+// ---- 14 瓦片金字塔地形（带状网格纯函数/懒加载状态机/缓存键挂落定代数）----------
+// 地形即唯一底图：z 档可见行列逐个播种进模块级瓦片池（key="z/x/y"→{state,img}），
+// IDLE→LOADING→OK/FAILED 只进不退，tilesGen 计落定代数入静态缓存键。回滚
+// map-draw.js 时 tilesForTest 缺席→注入退化为无操作，本节实现专属断言红、退路/
+// 缺席断言如期同绿，不崩门禁
+sec("14 瓦片金字塔地形");
 {
   function mockPath() {
     const ops = [];
@@ -2302,19 +2158,17 @@ sec("14 地形底图");
     return { ctx, calls };
   }
   const cnt = (calls, name) => calls.filter((c) => c[0] === name).length;
-  // 地形贴图唯一指纹：9 参 drawImage（静态缓存 blit/标签 blit 都是 5 参）
-  const terrDraws = (calls) => calls.filter((c) => c[0] === "drawImage" && c.length === 10);
-  // 矢量陆地重放：Path2D stroke 且 ops 含大量 addPath（merged 全国路径；探测路径只 2 个）
-  const landReplays = (calls) => calls.filter((c) => c[0] === "stroke" && c.length === 2
-    && c[1] && c[1].ops && c[1].ops.filter((o) => o[0] === "addPath").length > 4);
-  // createImage 替身：每调一枚假 image（width/height 即源图 5400×2145），onload/
+  // 瓦片 blit 唯一指纹：9 参 drawImage（img,0,0,256,256,x·tw,y·th,tw,th）记录总长
+  // 10（方法名+9 参）——静态缓存 blit/atlas 标签 blit/缓存位图 blit 都是 5 参（总长 6）
+  const tileDraws = (calls) => calls.filter((c) => c[0] === "drawImage" && c.length === 10);
+  // createImage 替身：每调一枚假 image（width/height 即瓦片 256×256），onload/
   // onerror 由测试手工触发模拟异步加载结果
-  function terrainCanvas(withImage) {
+  function tileCanvas(withImage) {
     const imgs = [];
     const cv = { createPath2D: () => mockPath() };
     if (withImage) {
       cv.createImage = () => {
-        const img = { src: "", width: 5400, height: 2145, onload: null, onerror: null };
+        const img = { src: "", width: 256, height: 256, onload: null, onerror: null };
         imgs.push(img);
         return img;
       };
@@ -2322,105 +2176,138 @@ sec("14 地形底图");
     cv.__imgs = imgs;
     return cv;
   }
-  // 回滚态优雅降级：terrainForTest 缺席时注入退化为无操作（后续帧保持既有状态）
-  const inj = (state, img) => {
-    if (typeof draw.terrainForTest === "function") draw.terrainForTest(state, img);
+  // 回滚态优雅降级：tilesForTest 缺席时注入退化为无操作（断言按实现专属红处理）
+  const inj = (pool, gen) => {
+    if (typeof draw.tilesForTest === "function") draw.tilesForTest(pool, gen);
   };
-  const V14 = { tx: -480, ty: -20, s: 1.334 }; // 概览：网格/航线全显、贴图 alpha=1
-  const KEY14 = "375|667|-480|-20|1.334";
+  const V14 = { tx: -480, ty: -20, s: 1 }; // 概览 s=1：z=2 档，6 张可见瓦片
+  const KEY14 = "375|667|-480|-20|1";
+  // z=2（n=4，R=2，tw=th=250）下 V14 视野可见行列：x0=1,x1=3 / y0=0,y1=1
+  const VISK = ["2/1/0", "2/2/0", "2/3/0", "2/1/1", "2/2/1", "2/3/1"];
 
-  // 14.1 terrainAlpha 分带（纯函数：概览 1、s8 顶格 1、s11 中点 0.5、s14 底格 0、
-  // 顶格 48 恒 0）——挂 logic.FADES.reliefOut 分带端点
-  inj(3, null);
-  ok("14.1 terrainAlpha 分带（1@≤8、线性中点 0.5@11、0@≥14）+ reliefOut=[8,14]",
-    logic.terrainAlpha && logic.terrainAlpha(1) === 1 && logic.terrainAlpha(8) === 1
-      && logic.terrainAlpha(11) === 0.5 && logic.terrainAlpha(14) === 0
-      && logic.terrainAlpha(48) === 0 && logic.FADES.reliefOut[0] === 8
-      && logic.FADES.reliefOut[1] === 14);
+  // 14.1 带状网格纯函数（TILES 契约/tileLevel 换档/tileRows 行数/tileRange 裁剪）：
+  // 换档只换分辨率——tileLevel 取最小 z 使 256·2^z/360 ≥ dpr·s·MAP_W/360，夹 [2,5]
+  ok("14.1 TILES 契约 + tileLevel 换档（2.84px/° 起步、dpr 计入、顶格夹 5）",
+    logic.TILES.min === 2 && logic.TILES.max === 5 && logic.TILES.size === 256
+      && logic.TILES.latTop === 83 && logic.TILES.latBottom === -60
+      && logic.tileLevel(0.5, 1) === 2 && logic.tileLevel(1, 1) === 2
+      && logic.tileLevel(2, 1) === 3 && logic.tileLevel(5, 1) === 5
+      && logic.tileLevel(48, 1) === 5 && logic.tileLevel(1, 3) === 4);
+  ok("14.1b tileRows 带状行数（143°带精确均分）+ tileRange 全图/视窗/夹界",
+    logic.tileRows(2) === 2 && logic.tileRows(3) === 4
+      && logic.tileRows(4) === 7 && logic.tileRows(5) === 13
+      && JSON.stringify(logic.tileRange(2, null)) === JSON.stringify({ x0: 0, x1: 3, y0: 0, y1: 1 })
+      && JSON.stringify(logic.tileRange(4, [0, 0, 250, 250])) === JSON.stringify({ x0: 0, x1: 4, y0: 0, y1: 3 })
+      && JSON.stringify(logic.tileRange(4, [-100, 700, 200, 900])) === JSON.stringify({ x0: 0, x1: 3, y0: 6, y1: 6 }));
 
-  // 14.2 无 createImage 画布（老基础库）：零贴图退矢量陆地，状态停在 IDLE——
-  // 下一条 14.3 恰一枚 image 即本条未把状态推进到 FAILED 的反证
-  inj(0, null);
-  const bare = terrainCanvas(false);
+  // 14.2 无 createImage 画布（老基础库/门禁裸画布）：可见行列照常播种进池但停
+  // 在 IDLE，零请求零贴图——海色+经纬网+航线照画，地图永不空白
+  const barePool = new Map();
+  inj(barePool, 0);
+  const bare = tileCanvas(false);
   const bR = recCtx();
   draw.drawFrame(bR.ctx, 375, 667, V14, [], { canvas: bare });
-  ok("14.2 无 createImage 画布：零贴图、矢量陆地照画（退路逐位不变）",
-    terrDraws(bR.calls).length === 0 && landReplays(bR.calls).length > 0);
+  ok("14.2 无 createImage：播种 6 张 IDLE 瓦片、零请求零贴图、经纬网照画",
+    VISK.every((k) => barePool.has(k))
+      && VISK.every((k) => barePool.get(k).state === 0 && barePool.get(k).img === null)
+      && bare.__imgs.length === 0 && tileDraws(bR.calls).length === 0
+      && cnt(bR.calls, "setLineDash") > 0);
 
-  // 14.3 首帧懒加载：恰一枚 image、src 命中线上地形图、本帧（LOADING）不贴；
-  // 次帧 LOADING 不重试（只进不退）
-  const lc = terrainCanvas(true);
+  // 14.3 首帧播种懒加载：6 张可见瓦片逐个 createImage、src 命中线上瓦片地址、
+  // 状态进 LOADING（本帧不贴）；次帧 LOADING 不重试（状态机只进不退）
+  const lcPool = new Map();
+  inj(lcPool, 0);
+  const lc = tileCanvas(true);
   const lR = recCtx();
   draw.drawFrame(lR.ctx, 375, 667, V14, [], { canvas: lc });
-  ok("14.3 首帧懒加载：createImage×1、src=world-terrain.jpg、LOADING 帧不贴",
-    lc.__imgs.length === 1 && /world-terrain\.jpg$/.test(lc.__imgs[0].src)
-      && terrDraws(lR.calls).length === 0);
+  ok("14.3 首帧懒加载：createImage×6、src=TILE_HOST+z/x_y.jpg、LOADING 帧零贴图",
+    lc.__imgs.length === 6 && lc.__imgs[0].src === "https://tokeiyo929.github.io/travel-articles/images/terrain/2/1_0.jpg"
+      && lc.__imgs.every((im) => /^https:\/\/tokeiyo929\.github\.io\/travel-articles\/images\/terrain\/2\/[123]_[01]\.jpg$/.test(im.src))
+      && VISK.every((k) => lcPool.get(k).state === 1 && lcPool.get(k).img === null)
+      && tileDraws(lR.calls).length === 0);
   draw.drawFrame(recCtx().ctx, 375, 667, V14, [], { canvas: lc });
-  ok("14.3b LOADING 态不重试（恰一枚 image）", lc.__imgs.length === 1);
+  ok("14.3b LOADING 态不重试（恰 6 枚 image）", lc.__imgs.length === 6);
 
-  // 14.4 缓存键挂地形态：LOADING 帧键无 |t；命中帧键不变、缓存零重绘；onload
-  // 后同视图键变 |t 且静态层重绘一次带上恰一幅整幅贴图（状态机模块全局——14.3
-  // 已推进到 LOADING，先复位 IDLE 才能在 cc 上重新触发懒加载）
-  inj(0, null);
-  const cc = terrainCanvas(true);
-  const cacheMain = terrainCanvas(false);
+  // 14.4 缓存键挂落定代数：LOADING 帧键 |0 缓存零瓦片；逐张 onload tilesGen 逐次
+  // 换代（|1 → |6），每代键变触发静态层重绘带上恰该批就绪瓦片；落定后同视图键
+  // 不变 → 缓存零重绘（blit 都不画）
+  const ccPool = new Map();
+  inj(ccPool, 0);
+  const cc = tileCanvas(true);
+  const cacheMain = tileCanvas(false);
   const cacheBit = recCtx();
   const cache = { canvas: cacheMain, ctx: cacheBit.ctx, key: null };
   draw.drawFrame(recCtx().ctx, 375, 667, V14, [], { canvas: cc, staticCache: cache });
-  ok("14.4 LOADING 缓存帧：懒加载触发、键无 |t、缓存零贴图",
-    cc.__imgs.length === 1 && cache.key === KEY14 && terrDraws(cacheBit.calls).length === 0);
+  ok("14.4 LOADING 缓存帧：懒加载触发、键=…|s|0、缓存零贴图",
+    cc.__imgs.length === 6 && cache.key === KEY14 + "|0"
+      && tileDraws(cacheBit.calls).length === 0);
+  if (cc.__imgs[0]) cc.__imgs[0].onload(); // 模拟 2/1/0 下载完成 → OK，tilesGen+1（回滚态无 image 跳过不崩门禁）
   draw.drawFrame(recCtx().ctx, 375, 667, V14, [], { canvas: cc, staticCache: cache });
-  ok("14.4b 键命中帧：缓存不重绘（cacheBit 零贴图零绘制）",
-    terrDraws(cacheBit.calls).length === 0 && cnt(cacheBit.calls, "drawImage") === 0);
-  if (cc.__imgs[0]) cc.__imgs[0].onload(); // 模拟异步下载完成 → READY，缓存键换代（回滚态无 image 跳过不崩门禁）
+  ok("14.4b 首张落定：键换代 |1、缓存重绘恰 1 张（img 同源引用+整瓦 10 参参数）",
+    cache.key === KEY14 + "|1"
+      && tileDraws(cacheBit.calls).length === 1
+      && tileDraws(cacheBit.calls)[0][1] === cc.__imgs[0]
+      && tileDraws(cacheBit.calls)[0][2] === 0 && tileDraws(cacheBit.calls)[0][3] === 0
+      && tileDraws(cacheBit.calls)[0][4] === 256 && tileDraws(cacheBit.calls)[0][5] === 256
+      && tileDraws(cacheBit.calls)[0][6] === 250 && tileDraws(cacheBit.calls)[0][7] === 0
+      && tileDraws(cacheBit.calls)[0][8] === 250 && tileDraws(cacheBit.calls)[0][9] === 250);
+  const prevN = tileDraws(cacheBit.calls).length; // 帧二已画 1 张，帧三增量断言
+  for (let i = 1; i < 6; i++) { if (cc.__imgs[i]) cc.__imgs[i].onload(); } // 其余 5 张落定 → 代数到 6
   draw.drawFrame(recCtx().ctx, 375, 667, V14, [], { canvas: cc, staticCache: cache });
-  ok("14.4c onload 后同视图：键变 |t、缓存重绘恰一幅整幅贴图（img 同源引用）",
-    cache.key === KEY14 + "|t"
-      && terrDraws(cacheBit.calls).length === 1
-      && terrDraws(cacheBit.calls)[0][1] === cc.__imgs[0]
-      && terrDraws(cacheBit.calls)[0][4] === 5400 && terrDraws(cacheBit.calls)[0][5] === 2145
-      && terrDraws(cacheBit.calls)[0][8] === 1000 && terrDraws(cacheBit.calls)[0][9] === 500);
+  const td3 = tileDraws(cacheBit.calls).slice(prevN);
+  ok("14.4c 全部落定：键 |6、缓存重绘 6 张就绪瓦片（img 同源引用按播种序）",
+    cache.key === KEY14 + "|6" && td3.length === 6
+      && td3.every((d, i) => d[1] === cc.__imgs[i]));
+  const baseN = cacheBit.calls.length; // 帧四增量：键命中帧 cacheBit 一笔不落
+  draw.drawFrame(recCtx().ctx, 375, 667, V14, [], { canvas: cc, staticCache: cache });
+  ok("14.4d 键命中帧：缓存零重绘（cacheBit 零新增调用，只剩主画布 blit）",
+    cacheBit.calls.length === baseN);
 
-  // 14.5 绘制序：地形贴图在矢量陆地之后、经纬网之前（网格/航线叠地形，atlas 式同序）
+  // 14.5 绘制序+参数逐位（直绘帧）：海色 fillRect < 瓦片 blit < 经纬网 setLineDash
+  // （网格航线叠地形上）；每张 (0,0,256,256)→(x·250,y·250,250,250) 与播种行列同源
   const pR = recCtx();
   draw.drawFrame(pR.ctx, 375, 667, V14, [], { canvas: cc });
-  const td5 = terrDraws(pR.calls);
-  const landFirst = pR.calls.findIndex((c) => c[0] === "stroke" && c.length === 2
-    && c[1] && c[1].ops && c[1].ops.filter((o) => o[0] === "addPath").length > 4);
-  const gratFirst = pR.calls.findIndex((c) => c[0] === "setLineDash" && c[1] && c[1][0] === 3);
-  ok("14.5 绘制序：陆地重放 < 贴图 < 经纬网（网格航线叠地形）",
-    td5.length === 1 && landFirst >= 0 && gratFirst >= 0
-      && landFirst < pR.calls.indexOf(td5[0]) && pR.calls.indexOf(td5[0]) < gratFirst);
-  ok("14.5b 贴图参数逐位：globalAlpha=1 紧邻前一笔、整幅 0,0 → 1000×500",
-    td5.length === 1
-      && pR.calls[pR.calls.indexOf(td5[0]) - 1][0] === ":globalAlpha"
-      && pR.calls[pR.calls.indexOf(td5[0]) - 1][1] === 1
-      && td5[0][2] === 0 && td5[0][3] === 0 && td5[0][6] === 0 && td5[0][7] === 0
-      && td5[0][8] === 1000 && td5[0][9] === 500);
+  const td5 = tileDraws(pR.calls);
+  const oceanIdx = pR.calls.findIndex((c) => c[0] === ":fillStyle" && c[1] === "#b0cde0");
+  const fillIdx = pR.calls.findIndex((c) => c[0] === "fillRect");
+  const gratIdx = pR.calls.findIndex((c) => c[0] === "setLineDash" && c[1] && c[1][0] === 3);
+  const XY5 = [[1, 0], [1, 1], [2, 0], [2, 1], [3, 0], [3, 1]]; // 与 14.3 播种序（x 外 y 内）一致
+  ok("14.5 绘制序：海色 < 瓦片 < 经纬网（瓦片 6 张全画）",
+    td5.length === 6 && oceanIdx >= 0 && fillIdx >= 0 && gratIdx >= 0
+      && oceanIdx < fillIdx && fillIdx < pR.calls.indexOf(td5[0])
+      && pR.calls.indexOf(td5[5]) < gratIdx);
+  ok("14.5b 瓦片参数逐位：src 整图 0,0,256,256 → 平面位 (x·250,y·250,250,250)",
+    td5.length === 6 && td5.every((d, i) => d[2] === 0 && d[3] === 0 && d[4] === 256
+      && d[5] === 256 && d[6] === XY5[i][0] * 250 && d[7] === XY5[i][1] * 250
+      && d[8] === 250 && d[9] === 250));
 
-  // 14.6 深缩放淡出分带（terrainAlpha 走静态层：s8 满贴、s11 半透、s≥14 不贴）
-  const r8 = recCtx(), r11 = recCtx(), r14 = recCtx(), r48 = recCtx();
-  draw.drawFrame(r8.ctx, 375, 667, { tx: -800, ty: -400, s: 8 }, [], { canvas: cc });
-  draw.drawFrame(r11.ctx, 375, 667, { tx: -1100, ty: -550, s: 11 }, [], { canvas: cc });
-  draw.drawFrame(r14.ctx, 375, 667, { tx: -1400, ty: -700, s: 14 }, [], { canvas: cc });
-  draw.drawFrame(r48.ctx, 375, 667, { tx: -1600, ty: -800, s: 48 }, [], { canvas: cc });
-  const td8 = terrDraws(r8.calls), td11 = terrDraws(r11.calls);
-  ok("14.6 淡出带三帧：s8 满贴 alpha=1、s11 半透 alpha=0.5、s14/s48 零贴图",
-    td8.length === 1 && r8.calls[r8.calls.indexOf(td8[0]) - 1][1] === 1
-      && td11.length === 1 && r11.calls[r11.calls.indexOf(td11[0]) - 1][1] === 0.5
-      && terrDraws(r14.calls).length === 0 && terrDraws(r48.calls).length === 0);
-
-  // 14.7 失败路径：onerror → FAILED 永久退矢量（createImage 恰一次不重试），
-  // 矢量陆地照画（无地形也不开天窗）
-  inj(0, null);
-  const fc = terrainCanvas(true);
+  // 14.6 失败退路：onerror → FAILED 永不重试（createImage 恰 6 次零新增）、零贴图、
+  // 海色+经纬网照画（无地形也不开天窗）
+  const fPool = new Map();
+  inj(fPool, 0);
+  const fc = tileCanvas(true);
   const fR = recCtx();
   draw.drawFrame(fR.ctx, 375, 667, V14, [], { canvas: fc });
-  if (fc.__imgs[0]) fc.__imgs[0].onerror(); // 模拟下载失败（离线/404）→ FAILED（回滚态无 image 跳过不崩门禁）
+  for (let i = 0; i < fc.__imgs.length; i++) fc.__imgs[i].onerror(); // 模拟离线/404 → FAILED（回滚态无 image 跳过不崩门禁）
   draw.drawFrame(recCtx().ctx, 375, 667, V14, [], { canvas: fc });
-  ok("14.7 失败退路：onerror 后零贴图、不重试（createImage 恰一次）、矢量陆地照画",
-    terrDraws(fR.calls).length === 0 && fc.__imgs.length === 1
-      && landReplays(fR.calls).length > 0);
+  ok("14.6 失败退路：FAILED 永不重试、零贴图、经纬网照画",
+    fc.__imgs.length === 6
+      && VISK.every((k) => fPool.get(k).state === 3)
+      && tileDraws(fR.calls).length === 0 && cnt(fR.calls, "setLineDash") > 0);
+
+  // 14.7 池上限逐出（TILE_POOL_MAX=320，Map 插入序=最旧优先）：播种 6 张可见瓦片
+  // 时逐出 6 张最旧不可见条目，池恒 320 不涨
+  const evPool = new Map();
+  for (let i = 0; i < 320; i++) evPool.set("9/" + i + "/0", { state: 0, img: null });
+  inj(evPool, 0);
+  const evC = tileCanvas(true);
+  draw.drawFrame(recCtx().ctx, 375, 667, V14, [], { canvas: evC });
+  ok("14.7 池上限：播种 6 张逐出 6 张最旧不可见、池恒 320、可见瓦片全在池",
+    evPool.size === 320
+      && ["0", "1", "2", "3", "4", "5"].every((i) => !evPool.has("9/" + i + "/0"))
+      && evPool.has("9/6/0") && evPool.has("9/319/0")
+      && VISK.every((k) => evPool.has(k)) && evC.__imgs.length === 6);
+  inj(new Map(), 0); // 段末复位防跨节污染
 }
 
 // ---- 总计 -------------------------------------------------------------------
