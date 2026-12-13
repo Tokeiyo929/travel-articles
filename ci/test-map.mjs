@@ -921,6 +921,14 @@ ok(
   "S3 trip.js share-app path follows current trip",
   tripJs.includes('path: "/pages/trip/trip?id=" + this._tripId')
 );
+// 正文可复制契约（r22）：成熟内容页（公众号/知乎）正文默认长按可选字复制，
+// 行程清单（li lead：xxx）是用户抄录场景——p 与 li 的 text 都要挂 user-select
+const tripWxml = fs.readFileSync(path.join(MP, "pages", "trip", "trip.wxml"), "utf8");
+ok(
+  "S3 trip.wxml body text user-select",
+  /class="para" user-select/.test(tripWxml.replace(/\r?\n/g, " ")) &&
+    /class="li-x" user-select/.test(tripWxml.replace(/\r?\n/g, " "))
+);
 
 // ---- S4 retirement ----
 for (const f of ["map-logic.js", "map-draw.js", "map-gesture.js", "map-frame.js"]) {
