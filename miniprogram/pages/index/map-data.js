@@ -171,6 +171,10 @@ function buildMarkers(visited) {
 // 返回）。同城异写（海参崴/符拉迪沃斯托克 2.9km）与坐标重合端点按城市级半径
 // 过滤——与 build.js buildVisited 的 40km 记天半径同语义，一个「城市级半径」
 // 贯穿两端，别名城市不会与到访点叠出双点
+// 触达尺寸定案（第 13 轮巡查）：12px 低于到访点 24px 触达基线是有意为之——微点
+// 是航线端点锚不是导航目标，点不中的代价只是少一次 toast 点名（渐进披露兜底是
+// 航线点按照常出段名）；小程序 marker 无 hitArea 分离机制，放大视觉尺寸会违反
+// 全页 declutter 定案
 const TRANSIT_STYLE = {
   iconPath: "/assets/transit-dot.png",
   width: 12,
