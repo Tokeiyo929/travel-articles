@@ -2,7 +2,7 @@ const DB = require("../../data/articles.js");
 // 原生 map 组件（腾讯地图内核）：真实街道/地形瓦片、拖动缩放、世界环绕全由组件自理。
 // 页面只装配数据（map-data.js 纯函数）、处理标记点按——canvas/手势/瓦片引擎与
 // 缩放档位联动（真机链路不稳）均已退役
-const { buildMarkers, buildPolylines, fitView } = require("./map-data.js");
+const { buildMarkers, buildTransitMarkers, buildPolylines, fitView } = require("./map-data.js");
 
 Page({
   data: {
@@ -39,7 +39,10 @@ Page({
       stayDays: visited.reduce((s, c) => s + (Number(c.days) || 0), 0),
       // 顶部标题避让状态栏（env(safe-area-inset-top) 部分环境为 0）
       brandPadTop: (win.statusBarHeight || 20) + 6,
-      markers: buildMarkers(visited),
+      // 到访光晕点（id=visited 下标，markertap 查 _visited 导航）+ 经停端点微点
+      //（id=visited.length 起，落 _visited 之外 markertap 静默返回——微点只是
+      // 航线网端点锚，不开手帖）
+      markers: buildMarkers(visited).concat(buildTransitMarkers(DB.journeys || [], visited)),
       // 辉光层（最底，bloom）+ 轨迹纹理层（低透明暖灰走廊，重复路段叠加变深）+
       // 航线事件层在上——缩放档位联动已退役：真机链路不稳导致轨迹整层不可见
       routes: buildPolylines(DB.journeys || [], DB.tracks || [], DB.glowTracks || []),

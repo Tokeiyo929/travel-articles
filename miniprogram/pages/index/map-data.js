@@ -172,6 +172,60 @@ function buildMarkers(visited) {
   });
 }
 
+// 经停端点微点（航旅纵横航线端点同款）：首帧包络框住全量 journeys 后，非到访
+// 经停城市（莫斯科/伊斯坦布尔/迪拜/雅加达…20 处）的弧线飞进画面却无点可落——
+// 端点微点补全航线网语义。12px 无光晕无标签（transit-dot.png，gen_marker.py 同
+// 源生成），视觉重量显著低于 24-32px 的到访点：地图只回答「航线从哪来到哪去」，
+// 经停城不开手帖（markerId 落在 visited 之外，markertap 查 _visited 落空静默
+// 返回）。同城异写（海参崴/符拉迪沃斯托克 2.9km）与坐标重合端点按城市级半径
+// 过滤——与 build.js buildVisited 的 40km 记天半径同语义，一个「城市级半径」
+// 贯穿两端，别名城市不会与到访点叠出双点
+const TRANSIT_STYLE = {
+  icon: "/assets/transit-dot.png",
+  width: 12,
+  height: 12,
+  anchor: { x: 0.5, y: 0.5 }
+};
+const TRANSIT_VISIT_RADIUS_KM = 40;
+const EARTH_R_KM = 6371;
+
+// 城市级 haversine 粗算（公里）：城市级半径下 GCJ 偏移无意义，WGS84 直接算
+// （build.js buildVisited 记天同款口径）；asin 入参 clamp 防 float 溢出
+function cityDistanceKm(a, b) {
+  const dLa = (b.lat - a.lat) * D2R, dLo = (b.lng - a.lng) * D2R;
+  const h = Math.sin(dLa / 2) ** 2
+    + Math.cos(a.lat * D2R) * Math.cos(b.lat * D2R) * Math.sin(dLo / 2) ** 2;
+  return 2 * EARTH_R_KM * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+// journeys 端点城市去重（同名端点多段共用只记一次），剔除落在任一 visited 城市
+// TRANSIT_VISIT_RADIUS_KM 内的端点——剩下的才是真经停城
+function transitCities(journeys, visited) {
+  const seen = new Map();
+  for (const j of journeys || []) {
+    for (const e of [j.from, j.to]) {
+      if (e && e.name && !seen.has(e.name)) seen.set(e.name, e);
+    }
+  }
+  const vs = visited || [];
+  return [...seen.values()].filter((e) =>
+    !vs.some((c) => cityDistanceKm(e, c) < TRANSIT_VISIT_RADIUS_KM)
+  );
+}
+
+// 经停微点标记：id = visited.length 起的连续整数（与 visited 的 0..n-1 不冲突，
+// markertap 对 transit id 查 _visited 落空静默返回）；无 callout/label——微点
+// 只是航线端点锚，不加文字保持全页 declutter 语义
+function buildTransitMarkers(journeys, visited) {
+  const base = (visited || []).length;
+  return transitCities(journeys, visited).map((e, k) => ({
+    id: base + k,
+    latitude: e.lat,
+    longitude: e.lng,
+    ...TRANSIT_STYLE
+  }));
+}
+
 // 航段折线：一段一条 polyline。形态按语义分——flight 大圆弧采样（航旅纵横同款，
 // 中途向高纬鼓出）；train 贴地走，两点直连实线（京沪高铁画成弧线是形态错误）。
 // 不带 arrowLine：弧线 49 采样点上沿段画箭头会挤成毛毛虫，航旅纵横本就是干净弧线
@@ -264,4 +318,4 @@ function fitView(visited, journeys) {
   };
 }
 
-module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, CALLOUT_STYLE, LABEL_STYLE, SIZE_TIERS, sizeForDays, labelText, labelHalfWidth, FIT_PAD, gcArc, buildMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };
+module.exports = { MODE_COLOR, TRACK_COLOR, TRACK_STYLE, GLOW_COLOR, GLOW_STYLE, MARKER_STYLE, TRANSIT_STYLE, TRANSIT_VISIT_RADIUS_KM, CALLOUT_STYLE, LABEL_STYLE, SIZE_TIERS, sizeForDays, labelText, labelHalfWidth, FIT_PAD, gcArc, cityDistanceKm, transitCities, buildMarkers, buildTransitMarkers, buildRoutes, buildTrackLines, buildGlowLines, buildPolylines, fitView };

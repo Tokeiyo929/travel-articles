@@ -149,6 +149,74 @@ ok(
     `${b.length}B`
   );
 }
+// 经停微点资产真实入库（transit-dot.png，gen_marker.py 同源生成）：PNG 魔数 +
+// IHDR 48x48 RGBA——48 = 显示 12px 的 4 倍，防手工替换错图幅
+{
+  const p = path.join(MP, "assets", "transit-dot.png");
+  const b = fs.existsSync(p) ? fs.readFileSync(p) : Buffer.alloc(0);
+  ok(
+    "S0 transit asset PNG magic",
+    b.length > 50 && b.slice(0, 8).toString("hex") === "89504e470d0a1a0a" &&
+      b.readUInt32BE(16) === 48 && b.readUInt32BE(20) === 48 && b[25] === 6,
+    `${b.length}B`
+  );
+}
+// 经停微点样式契约：12px 无光晕无标签——视觉重量显著低于 24-32px 到访点
+// （「住过的地方」与「路过的地方」分层），无 callout/label 保持全页 declutter
+ok(
+  "S0 TRANSIT_STYLE contract",
+  MD.TRANSIT_STYLE && MD.TRANSIT_STYLE.icon === "/assets/transit-dot.png" &&
+    MD.TRANSIT_STYLE.width === 12 && MD.TRANSIT_STYLE.height === 12 &&
+    MD.TRANSIT_STYLE.anchor && MD.TRANSIT_STYLE.anchor.x === 0.5 && MD.TRANSIT_STYLE.anchor.y === 0.5
+);
+// cityDistanceKm 城市级 haversine 真值对拍：海参崴→符拉迪沃斯托克 ~2.9km（同城
+// 异写，别名过滤的活证据）；北京→上海 ~1067km（量级锚，防公式写错数量级）
+{
+  const HK = MD.cityDistanceKm ? MD.cityDistanceKm({ lat: 43.1332, lng: 131.9113 }, { lat: 43.1155, lng: 131.8855 }) : -1;
+  const BJS = MD.cityDistanceKm ? MD.cityDistanceKm({ lat: 39.9042, lng: 116.4074 }, { lat: 31.2304, lng: 121.4737 }) : -1;
+  ok(
+    "S0 cityDistanceKm truth anchors",
+    HK > 2.5 && HK < 3.5 && BJS > 1040 && BJS < 1095,
+    `海参崴 ${HK.toFixed(1)}km / 京沪 ${BJS.toFixed(0)}km`
+  );
+}
+// transitCities 过滤契约（夹具直测）：同名端点去重（多段共用一城只记一次）；
+// 落 visited 城市 TRANSIT_VISIT_RADIUS_KM 内的端点剔除——0km 同名（金边形态）
+// 与 ~29km 异写（海参崴形态）都得滤掉，剩下的才是真经停城；双参缺省退空
+{
+  const TJ = [
+    { mode: "flight", from: { name: "A城", lat: 30, lng: 120 }, to: { name: "B城", lat: 35, lng: 125 } },
+    { mode: "flight", from: { name: "A城", lat: 30, lng: 120 }, to: { name: "C城", lat: 20, lng: 110 } },
+    { mode: "train", from: { name: "D城", lat: 30.2, lng: 120.2 }, to: { name: "E城", lat: 10, lng: 100 } }
+  ];
+  const TV = [{ name: "V城", lat: 30, lng: 120 }]; // A城 0km、D城 ~29km 同半径剔除
+  const tc = MD.transitCities ? MD.transitCities(TJ, TV) : [];
+  const tEmpty = MD.transitCities ? MD.transitCities([], []).length : -1;
+  const tUndef = MD.transitCities ? MD.transitCities(undefined, undefined).length : -1;
+  ok(
+    "S0 transitCities filter contract",
+    Array.isArray(tc) &&
+      tc.length === 3 && tc.map((e) => e.name).join(",") === "B城,C城,E城" &&
+      tEmpty === 0 && tUndef === 0,
+    tc.map((e) => e.name).join(",")
+  );
+}
+// buildTransitMarkers id 基线契约：id 从 visited.length 起连续（与 visited 的
+// 0..n-1 不冲突，markertap 查 _visited 落空静默返回）；无 callout/label 字段
+{
+  const TM = MD.buildTransitMarkers
+    ? MD.buildTransitMarkers(
+      [{ mode: "flight", from: { name: "X", lat: 1, lng: 1 }, to: { name: "Y", lat: 2, lng: 2 } }],
+      [{ name: "V", lat: 50, lng: 50 }]
+    )
+    : [];
+  ok(
+    "S0 buildTransitMarkers id base contract",
+    TM.length === 2 && TM[0].id === 1 && TM[1].id === 2 &&
+      TM.every((m) => m.icon === "/assets/transit-dot.png" && m.width === 12 && m.height === 12 &&
+        m.anchor.x === 0.5 && m.anchor.y === 0.5 && !m.callout && !m.label)
+  );
+}
 // wgs2gcj：腾讯地图国内瓦片是 GCJ02 底图，国内 GPS 轨迹不转换整体悬空离街
 // （实测中位偏移 579m）。真值断言=北京天安门 WGS 39.9042,116.4074 的标准转换值
 ok("S0 wgs2gcj exports", typeof WG.wgs2gcj === "function");
@@ -336,6 +404,33 @@ ok(
   "S1 marker ids aligned with visited",
   prodMarkers.length > 0 && prodMarkers.every((m, i) => m.id === i && m.latitude === visited[i].lat)
 );
+// 经停微点生产数据对拍（数量快照钉住端点集——新 journey 落地门禁红一次逼一次
+// 人工复核）：当前 24 个端点名，金边/新加坡/河内与 visited 同名 0km、海参崴与
+// 符拉迪沃斯托克 2.9km 同城异写，四者被 40km 半径剔除后恰 20 个；id 从
+// visited.length 起连续（markertap 落 _visited 之外静默返回的语义前提），12px
+// 微点皮肤、无 callout/label
+const prodTransit = MD.buildTransitMarkers ? MD.buildTransitMarkers(journeys, visited) : [];
+ok(
+  "S1 transit markers count & ids",
+  prodTransit.length === 20 &&
+    prodTransit.every((m, k) => m.id === visited.length + k &&
+      m.icon === "/assets/transit-dot.png" && m.width === 12 && m.height === 12 &&
+      m.anchor.x === 0.5 && m.anchor.y === 0.5 && !m.callout && !m.label),
+  String(prodTransit.length)
+);
+// 端点全覆盖（本轮动机的反向断言）：每个 journeys 端点城市要么落 visited 半径内
+// （到访光晕点已覆盖），要么恰有一个微点坐标精确重合——「弧线飞进画面无点可落」
+// 从机制上不可能复发
+{
+  const eps = MD.TRANSIT_VISIT_RADIUS_KM;
+  const covered = typeof MD.cityDistanceKm === "function" && DB.journeys.every((j) =>
+    [j.from, j.to].every((e) =>
+      visited.some((c) => MD.cityDistanceKm(e, c) < eps) ||
+      prodTransit.some((m) => m.latitude === e.lat && m.longitude === e.lng)
+    )
+  );
+  ok("S1 transit endpoint coverage", covered);
+}
 // 停留天数（构建端轨迹就近记天）：1..365 整数；max ≥ 4 防「全兜底 1 天」——
 // 轨迹记天管道断了时全城退 1 天，尺寸分级静默失效
 ok(
@@ -647,6 +742,13 @@ ok(
 ok("S3 js first frame full polylines", /routes:\s*buildPolylines\(/.test(js));
 // 辉光层接线：装配时显式传 DB.glowTracks（漏传=辉光整层静默不可见）
 ok("S3 js glowTracks wiring", js.includes("DB.glowTracks"));
+// 经停微点接线：buildTransitMarkers 必须引入并 concat 进 markers——撤接线则
+// 21 处经停端点无点可落（弧线飞进画面的锚缺失），门禁红
+ok(
+  "S3 js transit wiring",
+  js.includes("buildTransitMarkers") &&
+    /markers:\s*buildMarkers\(visited\)\.concat\(buildTransitMarkers\(/.test(js)
+);
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
