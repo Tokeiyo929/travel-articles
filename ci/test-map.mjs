@@ -1427,6 +1427,30 @@ try {
   if (csoGot !== '{"load":"t2","nav":""}|{"load":"1","nav":""}|{"load":null,"nav":"reLaunch:/pages/index/index"}') csoBad = "冷启动落位漂移: " + csoGot;
 } catch (e) { csoBad = "onLoad 异常: " + e.message; }
 ok("S3 mp trip onLoad cold-start", csoBad === "", csoBad);
+// mp trip.js previewFig 大图预览行为级对账（r104）：图文点开预览唯一入口三件套（空 src 守卫静默→current 用 src 定位预览起始图→urls 吃 data.gallery 全集），r97 gallery 装载派生之上的消费端兑现。
+// 动机——三件任一漂移直接挂预览可见性：守卫删则占位图点击（binderror 后 data-src 仍在）也弹 wx.previewImage（current undefined 原生退回首图，预览层在裂图位弹出错层）、current 丢则点第 3 张预览永远从第 1 张起播（源注释明言"块 index ≠ gallery index，src 是预览层唯一稳定键"——current 是预览定位键）、urls 换源则预览集错（只能在错图间滑动）——编译期无感（r97 只咬 loadTrip 里 gallery 的收集派生、wxml 只咬 bindtap 字面，previewFig 三件套唯本断言咬）。 取证——grep 既有断言面（[[gate-new-assertion-must-grep-existing]] 纪律）：previewFig/previewImage/this.data.gallery 门禁零引用（撤）、r97 loadTrip gallery 收集漂移 1167 行（撤——装载侧，本断言消费侧 mock data.gallery）、r99 media-mount 四方法（撤——另四方法）、116 行 src 唯一稳定键注释（撤——非断言）；主体取证——失效态三形态单行实测产出确定性（守卫删→态2 泄漏 n=1、current 丢→态1 current null、urls 换 sections→态1 urls ["s1"]、负控括号包裹→行为等价），红绿走人为失效态。
+// 机制——头 previewFig(e) { split 计数=1 唯一性先证，indexOf("\n  },") 收口（无正则零反斜杠，r99 加强版），eval 改装为 function (e, wx)（自由变量 wx 走参数遮蔽，ctx 由 fn.call 绑定 mock——data.gallery/sections 双源，r103 同款），mock wx.previewImage 记录 current/urls（?? null 兜底防 undefined 键坍缩），gate 内实跑两态（src "g2" 预览定位+全集、空 dataset 守卫静默），got join 竖线全串比对 {"n":1,"cur":"g2","current":"g2","urls":["g1","g2"]}|{"n":0,"cur":null,"current":null,"urls":null}，任一漂移报文带 got 直指，提取失败/eval 异常 try/catch 转 pfBad 直指。
+const pfH = "previewFig(e) {";
+let pfBad = "";
+try {
+  if (mpTripSrc.split(pfH).length - 1 !== 1) throw new Error("previewFig 头不唯一");
+  const pfI = mpTripSrc.indexOf(pfH);
+  const pfJ = mpTripSrc.indexOf("\n  },", pfI);
+  if (pfJ < 0) throw new Error("previewFig 收口未匹配");
+  const pfBody = mpTripSrc.slice(pfI + pfH.length, pfJ);
+  const pfF = eval("(function (e, wx) {" + pfBody + "})");
+  const pfRun = (ds) => {
+    const recs = [];
+    const wx = { previewImage: (p) => recs.push({ current: p.current ?? null, urls: p.urls ?? null }) };
+    const c = { data: { gallery: ["g1", "g2"], sections: ["s1"] } };
+    pfF.call(c, { currentTarget: { dataset: ds } }, wx);
+    const r = recs[0] || null;
+    return JSON.stringify({ n: recs.length, cur: ds.src ?? null, current: r ? r.current : null, urls: r ? r.urls : null });
+  };
+  const pfGot = [pfRun({ src: "g2" }), pfRun({})].join("|");
+  if (pfGot !== '{"n":1,"cur":"g2","current":"g2","urls":["g1","g2"]}|{"n":0,"cur":null,"current":null,"urls":null}') pfBad = "大图预览漂移: " + pfGot;
+} catch (e) { pfBad = "previewFig 异常: " + e.message; }
+ok("S3 mp trip previewFig preview", pfBad === "", pfBad);
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
