@@ -77,22 +77,27 @@ for (const j of journeys) {
 ok("S1 journeys from/to lat/lng + mode", jOK);
 ok("S1 modeLabel keys", !!DB.modeLabel && !!DB.modeLabel.flight && !!DB.modeLabel.train);
 
-// tracks: trackpoints 全天 GPS 记录，build.js 已 DP 抽稀
+// tracks: Neon track_points 全量（pull_trackpoints_all.py 120m 径向去抖 + DP167m 抽稀，
+// 相邻同地衔接日在 build 侧合并），{date, points} 纯轨迹、points 扁平 [lat,lng] 对——
+// 全时序足迹不按城市归属，city/trip 字段退役
+const TRACK_SEGS_MIN = 500;
+const TRACK_BUDGET = 30000;
 const tracks = DB.tracks || [];
-ok("S1 tracks >= 19 days", tracks.length >= 19, String(tracks.length));
+ok("S1 tracks >= segments floor", tracks.length >= TRACK_SEGS_MIN, String(tracks.length));
 let tOK = true;
 let tTotal = 0;
 for (const t of tracks) {
-  if (!t.city || typeof t.date !== "string") tOK = false;
+  if (typeof t.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(t.date)) tOK = false;
+  if ("city" in t || "trip" in t) tOK = false;
   if (!Array.isArray(t.points) || t.points.length < 2) tOK = false;
   for (const p of t.points || []) {
-    if (!isNum(p.lat) || !isNum(p.lng)) tOK = false;
-    if (p.lat < -90 || p.lat > 90 || p.lng < -180 || p.lng > 180) tOK = false;
+    if (!Array.isArray(p) || !isNum(p[0]) || !isNum(p[1])) tOK = false;
+    if (Array.isArray(p) && (p[0] < -90 || p[0] > 90 || p[1] < -180 || p[1] > 180)) tOK = false;
   }
   tTotal += (t.points || []).length;
 }
-ok("S1 tracks city/date/points", tracks.length > 0 && tOK);
-ok("S1 tracks point budget <= 6000", tTotal <= 6000 && tTotal > 0, String(tTotal));
+ok("S1 tracks date/points, no city/trip", tracks.length > 0 && tOK);
+ok("S1 tracks point budget", tTotal <= TRACK_BUDGET && tTotal > 0, `${tTotal} vs ${TRACK_BUDGET}`);
 
 // production wiring through map-data
 const prodMarkers = MD.buildMarkers ? MD.buildMarkers(visited) : [];
@@ -143,9 +148,9 @@ ok(
 );
 ok("S2 route colors by mode", FR[0] && FR[0].color === "#a4452c" && FR[1] && FR[1].color === "#5b6470" && FR[2] && FR[2].color === "#a4452c");
 ok("S2 route width/arrow", FR.length === 3 && FR.every((r) => r.width === 2 && r.arrowLine === true));
-// 轨迹线：虚线暖灰、坐标透传、不上箭头
+// 轨迹线：虚线暖灰、扁平 [lat,lng] 对按下标转 {latitude,longitude}、不上箭头
 const FT = [
-  { city: "A", date: "2024-01-01", trip: 1, points: [{ lat: 1, lng: 2 }, { lat: 3, lng: 4 }] }
+  { date: "2024-01-01", points: [[1, 2], [3, 4]] }
 ];
 const FTs = MD.buildTrackLines ? MD.buildTrackLines(FT) : [];
 ok(
@@ -188,8 +193,9 @@ ok(
   "S3 js markertap -> trip navigate",
   js.includes("onMarkerTap") && js.includes("markerId") && js.includes("/pages/trip/trip?id=")
 );
-ok("S3 js map context", js.includes('createMapContext("map")'));
 ok("S3 js no canvas engine", !/map-logic|map-draw|map-gesture|map-frame|createGesture|drawFrame|renderMap/.test(js));
+// 回到足迹退役：onHomeTap/createMapContext 零残留（地图手势全归组件）
+ok("S3 js no home-btn glue", !js.includes("onHomeTap") && !js.includes("createMapContext"));
 ok("S3 wxml native map", wxml.includes("<map") && wxml.includes('id="map"'));
 ok(
   "S3 wxml map attrs",
@@ -199,7 +205,10 @@ ok(
     wxml.includes("bindmarkertap")
 );
 ok("S3 wxml no canvas/catch", !wxml.includes("<canvas") && !/catch:touch/.test(wxml));
+ok("S3 wxml no home-btn", !wxml.includes("home-btn"));
 ok("S3 wxss map fullscreen", /\.map\s*\{[^}]*position:\s*absolute/.test(wxss.replace(/\r?\n/g, " ")));
+// 渐变褶皱与 home-btn 退役：浮层只留文字，无洗白底、无按钮样式
+ok("S3 wxss no fold/home-btn", !wxss.includes("linear-gradient") && !wxss.includes("home-btn"));
 
 // ---- S4 retirement ----
 for (const f of ["map-logic.js", "map-draw.js", "map-gesture.js", "map-frame.js"]) {

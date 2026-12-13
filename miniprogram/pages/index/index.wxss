@@ -1,6 +1,5 @@
-/* 地图即首页 v5：原生 map 组件（腾讯地图内核）铺底，纸色浮层保留。
-   Canvas 矢量引擎（手势状态机/瓦片金字塔/每帧 ctx 重绘）随本方案一并退役——
-   真实街道/地形瓦片与拖动缩放全由组件自理，页面只装配数据与处理点按 */
+/* 地图即首页 v6：原生 map 组件（腾讯地图内核）铺底，浮层只留文字不带底色——
+   上下渐变洗白「褶皱」与回到足迹按钮随本版退役，文字以浅投影保深色瓦片上可读 */
 
 .page {
   position: relative;
@@ -19,7 +18,8 @@
   height: 100%;
 }
 
-/* 浮层：品牌条（上）与统计条（下），不拦截地图拖动 */
+/* 浮层：品牌条（上）与统计条（下），只留文字不带底色（渐变洗白已撤），
+   浅投影保深色瓦片上可读；不拦截地图拖动 */
 .brand {
   position: absolute;
   left: 0;
@@ -27,11 +27,11 @@
   top: 0;
   /* 沉浸式全屏：避开状态栏与胶囊按钮（inline padding-top 精确避让，css 兜底） */
   padding: calc(12px + env(safe-area-inset-top)) 16px 10px;
-  background: linear-gradient(to bottom, rgba(248, 244, 236, 0.96), rgba(248, 244, 236, 0.75) 70%, rgba(248, 244, 236, 0));
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 3px;
   color: #2c2620;
+  text-shadow: 0 1px 3px rgba(248, 244, 236, 0.9), 0 0 6px rgba(248, 244, 236, 0.7);
   pointer-events: none;
 }
 .stats {
@@ -40,32 +40,11 @@
   right: 0;
   bottom: 0;
   padding: 10px 16px calc(14px + env(safe-area-inset-bottom));
-  background: linear-gradient(to top, rgba(248, 244, 236, 0.96), rgba(248, 244, 236, 0.75) 70%, rgba(248, 244, 236, 0));
   text-align: center;
   font-size: 13px;
   letter-spacing: 1px;
   color: #6b6257;
+  text-shadow: 0 1px 3px rgba(248, 244, 236, 0.9), 0 0 6px rgba(248, 244, 236, 0.7);
   pointer-events: none;
 }
 .accent { color: #a4452c; }
-/* 回到初始视野按钮：品牌纸色胶囊，与 brand/stats 渐变同源 */
-/* 外层 44px 触控热区（HIG 标准）：min-height 钉底 + flex 居中吸收内层行高浮动；
-   宽度 108px 本就达标只补垂直方向，bottom = 52 - (44-31)/2 ≈ 46px 视觉位置不变 */
-.home-btn {
-  position: absolute;
-  right: 16px;
-  bottom: 46px;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  font-size: 12px;
-}
-.home-btn-inner {
-  padding: 7px 14px;
-  background: rgba(248, 244, 236, 0.92);
-  border-radius: 999px;
-  letter-spacing: 1px;
-  color: #2c2620;
-  box-shadow: 0 1px 6px rgba(44, 38, 32, 0.18);
-}
-.home-btn:active .home-btn-inner { background: rgba(164, 69, 44, 0.92); color: #f8f4ec; }

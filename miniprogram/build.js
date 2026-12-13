@@ -87,7 +87,9 @@ function buildTrip(num) {
 
 function writeData(name, value) {
   const file = path.join(OUT_DIR, name);
-  fs.writeFileSync(file, `// 由 build.js 生成，勿手改\nmodule.exports = ${JSON.stringify(value, null, 2)};\n`);
+  // 紧凑序列化：生成文件勿手改，且 tracks 全量 2.5 万点 pretty-print 每坐标一行，
+  // 包体直接翻倍（1.67MB→0.85MB）
+  fs.writeFileSync(file, `// 由 build.js 生成，勿手改\nmodule.exports = ${JSON.stringify(value)};\n`);
   console.log(`[OK] data/${name}`);
 }
 
@@ -130,64 +132,41 @@ function buildJourneys() {
   return { journeys, modeLabel: MODE_LABEL };
 }
 
-// ---------- 足迹轨迹（trackpoints 全天 GPS 记录，抽稀上地图） ----------
+// ---------- 足迹轨迹（Neon track_points 全量，Python 侧抽稀好的地图专用产物） ----------
 
-// materials/<slug>/trackpoints_*.json → 地图轨迹；slug 与城市中文名对应，
-// trip 按城市名对上 visited（新山无 trackpoints，自然缺席）
-const TRACK_CITY = {
-  hanoi: "河内",
-  osaka: "大阪",
-  phnompenh: "金边",
-  singapore: "新加坡",
-  tokyo: "东京",
-  vladivostok: "符拉迪沃斯托克"
-};
+// materials/tracks/tracks_all.json ← pull_trackpoints_all.py 全量拉 Neon track_points：
+// 读侧精度过滤 + 同秒同位去重 + 径向去抖（40m 锚点合并 stationary 抖动）+ DP 抽稀
+// （0.0005°≈55m），只留 {date, points}，points 为扁平 [lat,lng] 对（4 位小数）。
+// 全时序足迹不按城市归属——city/trip 字段退役（19 天六城版的时代约束不再成立）。
+// 888 天一天一条 polyline 太重，相邻两天端点近于 MERGE_M（同地衔接，如连住家/
+// 同城连日）合并成一条；端点远离（换城/跨海）不合并，避免画出跨城假线
+const MERGE_M = 150;
 
-// Douglas-Peucker 抽稀：度平面近似，epsilon 0.0005°≈55m，去直线冗余保拐角，
-// 城市步行轨迹在街道级缩放仍贴合街巷走向
-function simplifyTrack(points, eps) {
-  if (points.length <= 2) return points.slice();
-  const keep = new Array(points.length).fill(false);
-  keep[0] = keep[points.length - 1] = true;
-  const stack = [[0, points.length - 1]];
-  while (stack.length) {
-    const [a, b] = stack.pop();
-    const ax = points[a].lng, ay = points[a].lat;
-    const dx = points[b].lng - ax, dy = points[b].lat - ay;
-    const len2 = dx * dx + dy * dy;
-    let maxD2 = 0, idx = -1;
-    for (let i = a + 1; i < b; i++) {
-      const px = points[i].lng - ax, py = points[i].lat - ay;
-      const t = len2 > 0 ? Math.max(0, Math.min(1, (px * dx + py * dy) / len2)) : 0;
-      const ex = px - t * dx, ey = py - t * dy;
-      const d2 = ex * ex + ey * ey;
-      if (d2 > maxD2) { maxD2 = d2; idx = i; }
-    }
-    if (idx >= 0 && maxD2 > eps * eps) {
-      keep[idx] = true;
-      stack.push([a, idx], [idx, b]);
-    }
-  }
-  return points.filter((_, i) => keep[i]);
+// 平面近似距离（米）：150m 量级够用，无需完整 haversine；输入为扁平 [lat,lng] 对
+function distM(a, b) {
+  const kx = 111320 * Math.cos((((a[0] + b[0]) / 2) * Math.PI) / 180);
+  const dx = (b[1] - a[1]) * kx;
+  const dy = (b[0] - a[0]) * 110540;
+  return Math.sqrt(dx * dx + dy * dy);
 }
 
-function buildTracks(visited) {
-  const tripOf = new Map(visited.map((c) => [c.name, c.trip || null]));
-  const dir = path.join(ROOT, "materials");
+function buildTracks() {
+  const src = path.join(ROOT, "materials", "tracks", "tracks_all.json");
+  if (!fs.existsSync(src)) {
+    throw new Error("materials/tracks/tracks_all.json 缺失：先跑 pull_trackpoints_all.py");
+  }
+  const doc = JSON.parse(fs.readFileSync(src, "utf8"));
+  const days = (doc.days || []).filter((d) => Array.isArray(d.points) && d.points.length >= 2);
   const tracks = [];
-  for (const slug of Object.keys(TRACK_CITY)) {
-    const sub = path.join(dir, slug);
-    if (!fs.existsSync(sub)) continue;
-    const files = fs.readdirSync(sub).filter((n) => /^trackpoints_.*\.json$/.test(n)).sort();
-    for (const f of files) {
-      const d = JSON.parse(fs.readFileSync(path.join(sub, f), "utf8"));
-      const raw = (d.raw || []).filter((p) => typeof p.lat === "number" && typeof p.lng === "number");
-      if (raw.length < 2) continue;
-      const pts = simplifyTrack(raw, 0.0005).map((p) => ({ lat: +p.lat.toFixed(5), lng: +p.lng.toFixed(5) }));
-      tracks.push({ city: TRACK_CITY[slug], date: d.date || "", trip: tripOf.get(TRACK_CITY[slug]) ?? null, points: pts });
+  for (const d of days) {
+    const prev = tracks[tracks.length - 1];
+    if (prev && distM(prev.points[prev.points.length - 1], d.points[0]) <= MERGE_M) {
+      prev.points = prev.points.concat(d.points);
+    } else {
+      tracks.push({ date: d.date, points: d.points });
     }
   }
-  console.log(`[OK] tracks: ${tracks.length} 段 / ${tracks.reduce((s, t) => s + t.points.length, 0)} 点（DP 55m 抽稀）`);
+  console.log(`[OK] tracks: ${tracks.length} 段（${days.length} 天合并）/ ${tracks.reduce((s, t) => s + t.points.length, 0)} 点（Neon 全量抽稀）`);
   return tracks;
 }
 
@@ -212,7 +191,7 @@ function main() {
     articles,
     visited,
     ...buildJourneys(),
-    tracks: buildTracks(visited)
+    tracks: buildTracks()
   });
 }
 

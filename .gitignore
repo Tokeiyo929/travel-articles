@@ -20,6 +20,9 @@ Thumbs.db
 # 地理数据缓存（可再生成）
 world-countries.cache.json
 
+# Neon trackpoints 调参缓存（可由 Neon 重建，只入库抽稀产物 tracks_all.json）
+materials/tracks/_raw_days_cache.json
+
 # 放在根目录的临时二维码
 tmp-qr-*.png
 

@@ -77,11 +77,11 @@ function buildRoutes(journeys) {
   }));
 }
 
-// 足迹轨迹：trackpoints 全天 GPS 记录（build.js 已 DP 抽稀），虚线暖灰，
-// 一天一段 polyline；points 由页面端原样透传（{latitude,longitude} 已在 build 转好）
+// 足迹轨迹：trackpoints 全天 GPS 记录（build.js 已 DP 抽稀，扁平 [lat,lng] 对），
+// 虚线暖灰，一天（或连续同地多日合并）一段 polyline；这里按下标转 {latitude,longitude}
 function buildTrackLines(tracks) {
   return (tracks || []).map((t) => ({
-    points: (t.points || []).map((p) => ({ latitude: p.lat, longitude: p.lng })),
+    points: (t.points || []).map((p) => ({ latitude: p[0], longitude: p[1] })),
     color: TRACK_COLOR,
     width: 2,
     dottedLine: true,

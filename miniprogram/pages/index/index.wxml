@@ -15,7 +15,5 @@
   ></map>
 
   <view class="brand" style="padding-top: {{brandPadTop}}px;">山河手帖 · TRAVEL ATLAS</view>
-  <!-- 回到足迹（MapContext.includePoints 重适配城市包围盒） -->
-  <view class="home-btn fade-in" bind:tap="onHomeTap"><view class="home-btn-inner">⌂ 回到足迹</view></view>
   <view class="stats fade-in">到过 <text class="accent">{{cityCount}}</text> 座城市 · <text class="accent">{{countryCount}}</text> 个国家 · 点标记开手帖</view>
 </view>

@@ -39,10 +39,6 @@ Page({
       centerLng: fit.center.longitude
     });
   },
-  onReady() {
-    // 地图上下文供「回到足迹」重适配城市包围盒（组件手势自理，页面不再驱动帧）
-    this._mapCtx = wx.createMapContext("map");
-  },
   // 标记点按：markerId 即 visited 下标。500ms 节流：双击缩放与标记点按并存，
   // 双击第一击也点按，防 navigateTo 双跳
   onMarkerTap(e) {
@@ -59,14 +55,6 @@ Page({
     } else {
       wx.showToast({ title: `${name} · 手帖未至`, icon: "none" });
     }
-  },
-  // 回到足迹：重适配城市包围盒（padding 四周留白避免城市贴边）
-  onHomeTap() {
-    if (!this._mapCtx || !this._visited) return;
-    this._mapCtx.includePoints({
-      points: this._visited.map((c) => ({ latitude: c.lat, longitude: c.lng })),
-      padding: [80, 40, 80, 40]
-    });
   },
   // 分享卡片（内容型小程序标配）：无声明时转发卡=默认截图+小程序名，无品牌语境；
   // 文案带 cityCount 动态数字。imageUrl 省略=当前页截图，地图页截图天然是分享图
