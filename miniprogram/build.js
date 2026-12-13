@@ -91,31 +91,20 @@ function writeData(name, value) {
   console.log(`[OK] data/${name}`);
 }
 
-// ---------- 旅程地图 ----------
+// ---------- 旅程地图（原生 map 组件：标记/航线用真实经纬度） ----------
 
-// 地图投影：等距圆柱，纬度裁到 83N ~ 60S（标准世界地图裁法，去南极）
-const MAP_W = 1000;
-const MAP_H = 500;
-const LAT_TOP = 83;
-const LAT_BOTTOM = -60;
-const projX = (lng) => ((lng + 180) / 360) * MAP_W;
-const projY = (lat) => ((LAT_TOP - lat) / (LAT_TOP - LAT_BOTTOM)) * MAP_H;
-// 页面叠层用百分比（与 svg viewBox 同一投影）
-const pctX = (lng) => +(((lng + 180) / 360) * 100).toFixed(2);
-const pctY = (lat) => +(((LAT_TOP - lat) / (LAT_TOP - LAT_BOTTOM)) * 100).toFixed(2);
-
+// 城市直发真实 lat/lng（原生地图消费 WGS84 城市级坐标，不投影不量化）；
+// 旧等距圆柱平面投影 x/y/side 随 Canvas 矢量地图一并退役
 function buildVisited() {
   const raw = JSON.parse(fs.readFileSync(path.join(ROOT, "visited-cities.json"), "utf8"));
   const cities = raw.cities.map((c) => {
     if (typeof c.lat !== "number" || typeof c.lng !== "number") throw new Error(`城市缺坐标: ${c.name}`);
-    const x = pctX(c.lng);
     return {
       name: c.name,
       country: c.country || "",
       trip: c.trip || null,
-      x,
-      y: pctY(c.lat),
-      side: x > 70 ? "left" : "right" // 靠右缘的城市标签放点左侧
+      lat: c.lat,
+      lng: c.lng
     };
   });
   console.log(`[OK] visited: ${cities.length} 城市 / ${new Set(cities.map((c) => c.country)).size} 国家`);
@@ -124,7 +113,6 @@ function buildVisited() {
 
 // ---------- 行程（航班/车次） ----------
 
-const MODE_COLOR = { flight: "#a4452c", train: "#5b6470" };
 const MODE_LABEL = { flight: "航班", train: "车次" };
 
 function buildJourneys() {
@@ -140,54 +128,6 @@ function buildJourneys() {
   journeys.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   console.log(`[OK] journeys: ${journeys.length} 段（${journeys.filter((j) => j.mode === "flight").length} 飞 / ${journeys.filter((j) => j.mode === "train").length} 车）`);
   return { journeys, modeLabel: MODE_LABEL };
-}
-
-// ---------- Canvas 矢量地图数据 ----------
-
-// 量化整数坐标：viewBox 1000×500 投影值 ×10（0.1 单位精度），绘制时 /10。
-// Canvas 2D 逐帧重绘要的是数字数组而非 SVG path 文本；0.1 单位在 SCALE_MAX=48
-// DPR3 时约 2.8px 顶格偏移，只落在 110m 源数据本就稀疏的顶点上，量化无可见损失
-const q10 = (v) => Math.round(v * 10);
-
-// 与 journeyPath 同公式：预投影的航线 Q 控制点（弓向北），运行时 quadraticCurveTo 直进
-function qCurve(from, to) {
-  const x1 = projX(from.lng);
-  const y1 = projY(from.lat);
-  const x2 = projX(to.lng);
-  const y2 = projY(to.lat);
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const dist = Math.hypot(dx, dy);
-  if (dist < 1) return null;
-  let nx = -dy / dist;
-  let ny = dx / dist;
-  if (ny > 0) { nx = -nx; ny = -ny; } // 弓向北
-  const bow = dist * 0.12;
-  return [x1, y1, x1 + dx / 2 + nx * bow, y1 + dy / 2 + ny * bow, x2, y2];
-}
-
-// journeys.json → data/map-geo.js：只余航线段（矢量陆地退役——地形瓦片金字塔即
-// 唯一底图，world 国家面数据不再生成）。自定义紧凑序列化（writeData 的 pretty
-// JSON 会把每个数字拆一行，体积×20）
-function buildMapGeo() {
-  const routes = [];
-  const raw = JSON.parse(fs.readFileSync(path.join(ROOT, "journeys.json"), "utf8"));
-  for (const j of raw.journeys || []) {
-    const c = qCurve(j.from, j.to);
-    if (c) routes.push([...c.map(q10), j.mode === "train" ? 1 : 0]);
-  }
-  console.log(`[OK] map-geo: ${routes.length} 段航线`);
-  return { routes };
-}
-
-// 紧凑写出：条目级 JSON.stringify——体积与可读性折中。世界底图走线上地形瓦片
-// （images/terrain/），map-geo 只承载航线
-function writeMapGeo(value) {
-  const file = path.join(OUT_DIR, "map-geo.js");
-  const ser = (arr) => JSON.stringify(arr);
-  const body = `// 由 build.js 生成，勿手改\n// 量化整数坐标（viewBox×10，绘制时 /10）；routes: [x1,y1,cx,cy,x2,y2,mode]（陆地底图=地形瓦片，world 已退役）\nmodule.exports = {\n  routes: [\n${value.routes.map(ser).join(",\n")}\n  ]\n};\n`;
-  fs.writeFileSync(file, body);
-  console.log(`[OK] data/map-geo.js（${(fs.statSync(file).size / 1024).toFixed(0)}KB）`);
 }
 
 function main() {
@@ -211,8 +151,6 @@ function main() {
     visited: buildVisited(),
     ...buildJourneys()
   });
-  // Canvas 地图引擎的航线数据（陆地底图=线上地形瓦片），与 articles.js 同源同批生成
-  writeMapGeo(buildMapGeo());
 }
 
 main();

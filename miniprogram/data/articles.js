@@ -2417,57 +2417,50 @@ module.exports = {
       "name": "河内",
       "country": "越南",
       "trip": 1,
-      "x": 79.4,
-      "y": 43.34,
-      "side": "left"
+      "lat": 21.0285,
+      "lng": 105.8542
     },
     {
       "name": "金边",
       "country": "柬埔寨",
       "trip": 2,
-      "x": 79.15,
-      "y": 49.96,
-      "side": "left"
+      "lat": 11.5564,
+      "lng": 104.9282
     },
     {
       "name": "大阪",
       "country": "日本",
       "trip": 3,
-      "x": 87.64,
-      "y": 33.78,
-      "side": "left"
+      "lat": 34.6937,
+      "lng": 135.5023
     },
     {
       "name": "东京",
       "country": "日本",
       "trip": 4,
-      "x": 88.79,
-      "y": 33.09,
-      "side": "left"
+      "lat": 35.6762,
+      "lng": 139.6503
     },
     {
       "name": "符拉迪沃斯托克",
       "country": "俄罗斯",
       "trip": 5,
-      "x": 86.63,
-      "y": 27.89,
-      "side": "left"
+      "lat": 43.1155,
+      "lng": 131.8855
     },
     {
       "name": "新加坡",
       "country": "新加坡",
       "trip": 6,
-      "x": 78.84,
-      "y": 57.1,
-      "side": "left"
+      "lat": 1.3521,
+      "lng": 103.8198
     },
     {
       "name": "新山",
       "country": "马来西亚",
       "trip": 7,
-      "x": 78.82,
-      "y": 57,
-      "side": "left"
+      "lat": 1.4921,
+      "lng": 103.7414
     }
   ],
   "journeys": [

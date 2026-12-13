@@ -1,16 +1,21 @@
-<view
-  class="page"
-  catch:touchstart="onMapTouchStart"
-  catch:touchmove="onMapTouchMove"
-  catch:touchend="onMapTouchEnd"
-  catch:touchcancel="onMapTouchCancel"
->
-  <!-- Canvas 矢量地图：手势状态机在逻辑层算完每帧 ctx 重绘，全程零 setData；
-       陆地/航线/标记全画进 canvas（标记屏幕恒定尺寸），点按命中走屏幕坐标测试 -->
-  <canvas type="2d" id="map" class="map"></canvas>
+<view class="page">
+  <!-- 原生地图（腾讯地图内核）：真实街道/地形瓦片、拖动缩放、世界环绕由组件自理；
+       标记=到过的城市（callout 恒显城名），折线=航段（按交通方式配色），点标记开手帖 -->
+  <map
+    id="map"
+    class="map"
+    latitude="{{centerLat}}"
+    longitude="{{centerLng}}"
+    markers="{{markers}}"
+    polyline="{{routes}}"
+    include-points="{{includePoints}}"
+    enable-rotate="{{false}}"
+    enable-overlooking="{{false}}"
+    bindmarkertap="onMarkerTap"
+  ></map>
 
   <view class="brand" style="padding-top: {{brandPadTop}}px;">山河手帖 · TRAVEL ATLAS</view>
-  <!-- 回到初始视野（手势状态机 home()：收敛动画帧驱动回初值） -->
+  <!-- 回到足迹（MapContext.includePoints 重适配城市包围盒） -->
   <view class="home-btn fade-in" bind:tap="onHomeTap"><view class="home-btn-inner">⌂ 回到足迹</view></view>
-  <view class="stats fade-in">到过 <text class="accent">{{cityCount}}</text> 座城市 · <text class="accent">{{countryCount}}</text> 个国家 · 双击/双指缩放</view>
+  <view class="stats fade-in">到过 <text class="accent">{{cityCount}}</text> 座城市 · <text class="accent">{{countryCount}}</text> 个国家 · 点标记开手帖</view>
 </view>
