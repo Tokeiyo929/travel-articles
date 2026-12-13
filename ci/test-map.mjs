@@ -953,21 +953,29 @@ sec("3 map-draw mock ctx");
 // ---- 4 map-geo 数据形状校验 -------------------------------------------------
 sec("4 map-geo 数据形状");
 {
-  // world: [国名, 环组...]，环=[x,y,x,y,...] 量化整数（viewBox×10 → 0..10000/0..5000）
+  // world: [国名, [环...]] 二元，环=[x,y,x,y,...] 量化整数（viewBox×10 → 0..10000/0..5000）
   ok("world 非空且首元素为国名", GEO.world.length > 0 && typeof GEO.world[0][0] === "string");
+  ok("每国恰 [国名, 环数组] 二元（多段多环全在索引 1，绘制侧 c[1] 全环消费）",
+    GEO.world.every((c) => c.length === 2 && Array.isArray(c[1]) && c[1].length > 0 && Array.isArray(c[1][0])));
   let badRing = null, badInt = null;
   for (const c of GEO.world) {
-    for (let g = 1; g < c.length; g++) {
-      for (const ring of c[g]) {
-        if (!Array.isArray(ring) || ring.length < 4 || ring.length % 2 !== 0) badRing = c[0];
-        for (let i = 0; i < ring.length; i++) {
-          if (!Number.isInteger(ring[i]) || ring[i] < -100 || ring[i] > 10000) badInt = c[0];
-        }
+    for (const ring of c[1]) {
+      if (!Array.isArray(ring) || ring.length < 4 || ring.length % 2 !== 0) badRing = c[0];
+      for (let i = 0; i < ring.length; i++) {
+        if (!Number.isInteger(ring[i]) || ring[i] < -100 || ring[i] > 10000) badInt = c[0];
       }
     }
   }
   ok("环为偶长≥4 的整数数组（裁切线微量出界容忍 ±10 单位）", badRing === null, badRing);
   ok("陆地坐标落在量化整数域 [-100,10000]", badInt === null, badInt);
+  // 多段多环国家的环必须全保留在 c[1]（序列化错位曾只留首环：中国/俄罗斯整块空白）
+  {
+    const cn = GEO.world.find((c) => c[0] === "China");
+    const ru = GEO.world.find((c) => c[0] === "Russia");
+    ok("多段多环国家全环保留（中国≥2 环、俄罗斯≥10 环）",
+      cn && cn[1].length >= 2 && ru && ru[1].length >= 10,
+      cn && ru ? `cn=${cn[1].length} ru=${ru[1].length}` : "缺中国或俄罗斯");
+  }
   let badRoute = null;
   for (const r of GEO.routes) {
     const okShape = Array.isArray(r) && r.length === 7 && r.every(Number.isInteger)
@@ -1274,6 +1282,18 @@ sec("9 陆地路径 Path2D 缓存");
     const merged = landMergeds(calls)[0];
     ok(`合并路径子路径序=旧直绘逐位（${tag}）`,
       !!merged && JSON.stringify(flatten(merged)) === JSON.stringify(legacyLand(st)));
+  }
+
+  // 多环国家绘制消费回归（数据形状错位曾致绘制侧只读首环：29 个多段国家只剩
+  // 第一碎环可见，中国/俄罗斯整块空白）——直绘帧中国全环首点必须都在陆地路径里
+  {
+    const stCN = { tx: -600, ty: -100, s: 1 }; // 视锥覆盖中国全境
+    const pts = new Set(
+      legacyLand(stCN).filter((o) => o[0] === "moveTo").map((o) => o[1] + "," + o[2]));
+    const cn = GEO.world.find((c) => c[0] === "China");
+    ok("中国全环首点都在直绘陆地路径（多段多环全环入画）",
+      cn && cn[1].length >= 2 && cn[1].every((r) => pts.has(r[0] / 10 + "," + r[1] / 10)),
+      cn ? `cn环=${cn[1].length} moveTo=${pts.size}` : "缺中国");
   }
 
   // 探测拒绝（采样点不暗）→ 永退旧直绘，WeakMap 记 null 不重探

@@ -2428,6 +2428,46 @@ module.exports = {
       "x": 79.15,
       "y": 49.96,
       "side": "left"
+    },
+    {
+      "name": "大阪",
+      "country": "日本",
+      "trip": 3,
+      "x": 87.64,
+      "y": 33.78,
+      "side": "left"
+    },
+    {
+      "name": "东京",
+      "country": "日本",
+      "trip": 4,
+      "x": 88.79,
+      "y": 33.09,
+      "side": "left"
+    },
+    {
+      "name": "符拉迪沃斯托克",
+      "country": "俄罗斯",
+      "trip": 5,
+      "x": 86.63,
+      "y": 27.89,
+      "side": "left"
+    },
+    {
+      "name": "新加坡",
+      "country": "新加坡",
+      "trip": 6,
+      "x": 78.84,
+      "y": 57.1,
+      "side": "left"
+    },
+    {
+      "name": "新山",
+      "country": "马来西亚",
+      "trip": 7,
+      "x": 78.82,
+      "y": 57,
+      "side": "left"
     }
   ],
   "journeys": [

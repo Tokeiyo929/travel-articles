@@ -224,7 +224,10 @@ function buildMapGeo() {
   for (const f of geo.features) {
     if (f.id === "ATA" || (f.properties && f.properties.name === "Antarctica")) continue;
     const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
-    const rings = polys.flat().map(ringToFlat).filter((r) => r.length);
+    // flatMap：多段多环国家（俄罗斯 12 面/加拿大 30 面）与跨 ±180 断环的全部段
+    // 打平成一国一个环数组——world[c][1] 即可直接遍历绘制（此前 map 留嵌套 + 序列化
+    // 再错位，绘制侧只读 c[1]，29 个多段国家只剩第一碎环可见）
+    const rings = polys.flat().flatMap(ringToFlat);
     if (rings.length) world.push([f.properties ? f.properties.name : f.id, rings]);
   }
   const routes = [];
@@ -237,11 +240,12 @@ function buildMapGeo() {
   return { world, routes };
 }
 
-// 紧凑写出：数字数组一行、国家一环一行，条目级 JSON.stringify——体积与可读性折中
+// 紧凑写出：条目级 JSON.stringify——体积与可读性折中。world[c][1] 是完整环数组
+// （[[x,y,...],[x,y,...]]，含多段多环国家），整体序列化不再逐环拆顶层元素
 function writeMapGeo(value) {
   const file = path.join(OUT_DIR, "map-geo.js");
   const ser = (arr) => JSON.stringify(arr);
-  const body = `// 由 build.js 生成，勿手改\n// 量化整数坐标（viewBox×10，绘制时 /10）；world: [国名, [环...] ]，环=[x,y,x,y,...]；routes: [x1,y1,cx,cy,x2,y2,mode]\nmodule.exports = {\n  world: [\n${value.world.map((c) => `    [${JSON.stringify(c[0])},${c[1].map(ser).join(",")}]`).join(",\n")}\n  ],\n  routes: [\n${value.routes.map(ser).join(",\n")}\n  ]\n};\n`;
+  const body = `// 由 build.js 生成，勿手改\n// 量化整数坐标（viewBox×10，绘制时 /10）；world: [国名, [环...] ]，环=[x,y,x,y,...]；routes: [x1,y1,cx,cy,x2,y2,mode]\nmodule.exports = {\n  world: [\n${value.world.map((c) => `    [${JSON.stringify(c[0])},${ser(c[1])}]`).join(",\n")}\n  ],\n  routes: [\n${value.routes.map(ser).join(",\n")}\n  ]\n};\n`;
   fs.writeFileSync(file, body);
   console.log(`[OK] data/map-geo.js（${(fs.statSync(file).size / 1024).toFixed(0)}KB）`);
 }
