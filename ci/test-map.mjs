@@ -1352,6 +1352,29 @@ for (const d of fs.readdirSync(path.join(MP, "pages"), { withFileTypes: true }))
 }
 ok("S4 wxml root field inventory", fieldBad.length === 0, fieldBad.join(","));
 
+// wxml class 对 wxss 选择器对账（r44）：class 名 typo 时元素静默裸奔无样式，
+// 编译器不报错（wx:key r40 / 事件绑定 r42 / 根字段 r43 同层第四洞）。提取
+// 静态 class="..." 逐 token，要求页面 wxss 或 app.wxss（小程序全局层并入每
+// 页）存在 .token 选择器（后界字符类：复合选择器 .a.b 的 b 以 . 起头算命中，
+// h1 不许被 .h1-bar 前缀骗过）。字面量级：动态 class="{{...}}" 表达式态不在
+// 提取面（本库两页 wxml class 全静态，动态态上线时再扩展）。
+const cssBad = [];
+const appCss = fs.readFileSync(path.join(MP, "app.wxss"), "utf8");
+for (const d of fs.readdirSync(path.join(MP, "pages"), { withFileTypes: true })) {
+  if (!d.isDirectory()) continue;
+  const wxml = path.join(MP, "pages", d.name, d.name + ".wxml");
+  if (!fs.existsSync(wxml)) continue;
+  const css = fs.readFileSync(path.join(MP, "pages", d.name, d.name + ".wxss"), "utf8");
+  const tokens = new Set();
+  for (const m of fs.readFileSync(wxml, "utf8").matchAll(/class="([^"]*)"/g))
+    for (const t of m[1].trim().split(/\s+/)) if (t && !t.includes("{")) tokens.add(t);
+  for (const t of tokens) {
+    const sel = new RegExp("\\." + t + "(?=[\\s,{.:#+~>:[\\]])");
+    if (!sel.test(css) && !sel.test(appCss)) cssBad.push(`${d.name}.wxml .${t}`);
+  }
+}
+ok("S4 wxml class selector inventory", cssBad.length === 0, cssBad.join(","));
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {

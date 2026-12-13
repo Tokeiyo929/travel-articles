@@ -38,6 +38,14 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+.spot {
+  font-size: 12px;
+  line-height: 1;
+  padding: 6px 10px;
+  border-radius: 2px;
+  background: #e8e0d2;
+  color: #6b6257;
+}
 
 /* 小标题：上松下紧（WeUI 层级节奏） */
 .h1 {
@@ -171,6 +179,9 @@
   color: #a4452c;
   font-weight: 700;
   margin-right: 8px;
+}
+.li-x {
+  flex: 1;
 }
 .li-lead {
   font-weight: 700;
