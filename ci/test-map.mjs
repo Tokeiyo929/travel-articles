@@ -593,6 +593,29 @@ ok(
   );
   ok("S1 transit endpoint coverage", covered);
 }
+// 同名城坐标单值对账（r64 跨源分裂面）：同名端点在 visited（build 管线 GPS 生成）
+// 与 journeys（手维护）两侧各现一次，transitCities 按名去重首现静默取值、上行
+// coverage 对到访同名端点走 40km 半径分支放行——同名坐标漂移后弧线端点不落到
+// 到访光晕点/微点（最多 40km 内悬空），编译期无感。契约是一个城名恰一个坐标
+// 真源（上方「金边/新加坡/河内与 visited 同名 0km」注释的值面）；同城异写别名
+//（海参崴/符拉迪沃斯托克 2.9km）不同名不在本面，仍由半径语义自理。非到访同名
+// 分裂与上行 coverage 的精确坐标分支双红同根（防御纵深），到访同名集体漂移是
+// 本断言独占面
+{
+  const nameCoords = new Map();
+  const bindName = (name, lat, lng) => {
+    if (!name) return;
+    if (!nameCoords.has(name)) nameCoords.set(name, new Set());
+    nameCoords.get(name).add(`${lat},${lng}`);
+  };
+  for (const c of visited) bindName(c.name, c.lat, c.lng);
+  for (const j of journeys) for (const e of [j.from, j.to]) bindName(e.name, e.lat, e.lng);
+  const coordSplit = [];
+  for (const [name, coords] of nameCoords) {
+    if (coords.size > 1) coordSplit.push(`${name}:${[...coords].join("|")}`);
+  }
+  ok("S1 same-name city coords single value", coordSplit.length === 0, coordSplit.join(", "));
+}
 // 停留天数（构建端轨迹就近记天）：1..365 整数；max ≥ 4 防「全兜底 1 天」——
 // 轨迹记天管道断了时全城退 1 天，尺寸分级静默失效
 ok(
