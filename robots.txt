@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://tokeiyo929.github.io/travel-articles/sitemap.xml

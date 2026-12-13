@@ -57,8 +57,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -n "$(git status --porcelain -- 'trip*.html' trips-config.json miniprogram/data)" ]; then
-            git add trip*.html trips-config.json miniprogram/data
+          if [ -n "$(git status --porcelain -- 'trip*.html' trips-config.json sitemap.xml miniprogram/data)" ]; then
+            git add trip*.html trips-config.json sitemap.xml miniprogram/data
             git commit -m "站页与数据产物自动同步：md/脚本变更后 rebuild + 门禁"
             git push
           else

@@ -134,6 +134,27 @@ def save_json(path, data):
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
+def write_sitemap(config):
+    """sitemap.xml 爬虫发现面（r32）：loc 集合 = 站根 + 全部 trip 页，lastmod 取
+    front-matter date（首页取全站最新一篇——站更新以最新内容为准）。每次 build
+    后重生成（config 已同步），CI --rebuild 回推路径包含它。"""
+    trips = sorted(config.get("trips", []), key=lambda t: t.get("id", 0))
+    dates = [t.get("date", "") for t in trips if t.get("date")]
+    rows = [f"  <url>\n    <loc>{SITE_BASE}/</loc>\n    <lastmod>{max(dates)}</lastmod>\n  </url>"]
+    rows += [
+        f"  <url>\n    <loc>{SITE_BASE}/{escape(t['link'])}</loc>\n"
+        f"    <lastmod>{escape(t.get('date', ''))}</lastmod>\n  </url>"
+        for t in trips
+    ]
+    body = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + "\n".join(rows) + "\n</urlset>\n"
+    )
+    with open("sitemap.xml", "w", encoding="utf-8", newline="\n") as f:
+        f.write(body)
+
+
 def first_paragraph(body):
     for block in re.split(r"\n\s*\n", body):
         clean = re.sub(r"!\[[^\]]*\]\([^)]*\)|#.*|\*.*|\n", " ", block).strip()
@@ -180,6 +201,7 @@ def build_trip(md_path):
     config["trips"].append(entry)
     config["trips"].sort(key=lambda t: t.get("id", 0))
     save_json(TRIPS_CONFIG, config)
+    write_sitemap(config)
     print(f"[OK] {html_path} 已生成, {TRIPS_CONFIG} 已更新: {title}")
     notify_aigf()
 

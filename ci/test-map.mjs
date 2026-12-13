@@ -1084,6 +1084,44 @@ ok(
     (idxImg || "").startsWith(SITE_BASE + "/") &&
     fs.existsSync(path.join(ROOT, idxImg.slice(SITE_BASE.length + 1)))
 );
+// ---- S3 crawler discovery surfaces (sitemap.xml + robots.txt, r32) ----
+// 爬虫发现守卫：meta 告诉爬虫"这页是什么"（r31），sitemap/robots 告诉它"还有哪些
+// 页、多久更新"——sitemap 缺失或漏页，搜索引擎只靠链接爬，站根之外的页收录不稳
+// sitemap.xml：loc 集合必须恰好等于站根+全部 trip 页（多页少页都红）
+const sitemapPath = path.join(ROOT, "sitemap.xml");
+const sitemapXml = fs.existsSync(sitemapPath) ? fs.readFileSync(sitemapPath, "utf8") : "";
+const sitemapEntries = [...sitemapXml.matchAll(/<url>\s*<loc>([^<]*)<\/loc>\s*<lastmod>([^<]*)<\/lastmod>\s*<\/url>/g)];
+const sitemapMap = Object.fromEntries(sitemapEntries.map((m) => [m[1], m[2]]));
+const expectLocs = [SITE_BASE + "/", ...socialTripPages.map((f) => `${SITE_BASE}/${f}`)].sort();
+const gotLocs = Object.keys(sitemapMap).sort();
+ok(
+  "S3 sitemap urls == site pages",
+  sitemapXml.includes("http://www.sitemaps.org/schemas/sitemap/0.9") &&
+    sitemapXml.includes('encoding="UTF-8"') &&
+    expectLocs.length === gotLocs.length &&
+    expectLocs.every((u, i) => u === gotLocs[i]),
+  `expect ${expectLocs.length} locs, got ${gotLocs.length}${gotLocs.length ? ": " + gotLocs.join(",") : ""}`
+);
+// lastmod 与数据源对账：trip 页==config date（front-matter 唯一真源），首页==全站
+// 最新一篇 date（站更新以最新内容为准）
+const cfgDates = socialTripPages.map((f) => socialCfgByLink[f]?.date || "");
+const lastmodBad = expectLocs.filter((u) => {
+  const want = u === SITE_BASE + "/"
+    ? cfgDates.slice().sort().at(-1)
+    : socialCfgByLink[u.slice(SITE_BASE.length + 1)]?.date || "";
+  return sitemapMap[u] !== want;
+});
+ok("S3 sitemap lastmod == config dates", lastmodBad.length === 0, lastmodBad.join(","));
+// robots.txt：全放行 + 声明 sitemap 绝对地址（相对声明对跨域爬虫无效）
+const robotsTxt = fs.existsSync(path.join(ROOT, "robots.txt"))
+  ? fs.readFileSync(path.join(ROOT, "robots.txt"), "utf8") : "";
+ok(
+  "S3 robots.txt declares sitemap",
+  /^User-agent: \*\s*$/m.test(robotsTxt) &&
+    /^Allow: \/\s*$/m.test(robotsTxt) &&
+    robotsTxt.includes(`Sitemap: ${SITE_BASE}/sitemap.xml`),
+  robotsTxt ? "content mismatch" : "file missing"
+);
 
 // ---- S4 retirement ----
 for (const f of ["map-logic.js", "map-draw.js", "map-gesture.js", "map-frame.js"]) {
