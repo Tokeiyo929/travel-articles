@@ -1176,10 +1176,19 @@ for (const page of ["index.html", ...socialTripPages,
   const mdRef = (html.match(/data-markdown="([^"]+)"/) || [])[1];
   if (mdRef && !fs.existsSync(path.join(ROOT, mdRef))) assetBad.push(`${page} -> ${mdRef}`);
 }
-// md 正文图片实存：trip.js 渲染出的 img 路径相对站根，md 改图名无门禁会拦
+// md 正文图片实存：trip.js 渲染出的 img 路径相对站根，md 改图名无门禁会拦。
+// video 的 src/poster 同样在 md 正文里（trip1/trip2 原生 <video> 形态，r38）：
+// 产物页是空壳（trip.js 运行时 fetch data-markdown 渲染），页面壳 href/src 扫描
+// 够不着 md 里的 video 标签，改错名时此前全绿、线上海报黑框
 for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.md$/.test(f))) {
-  const refs = [...fs.readFileSync(path.join(ROOT, f), "utf8").matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)]
-    .map((m) => m[1]).filter((u) => !/^(https?:|data:)/.test(u));
+  const mdSrc = fs.readFileSync(path.join(ROOT, f), "utf8");
+  // video 属性两段式提取（r38 假绿实锤：`<video[^>]*\s(src|poster)="` 单正则被
+  // [^>]* 贪婪回溯吞点——每标签只命中最后一个 src=，poster 全部漏网）
+  const videoRefs = [...mdSrc.matchAll(/<video\b[^>]*>/g)]
+    .flatMap((m) => [...m[0].matchAll(/\s(?:src|poster)="([^"]+)"/g)].map((x) => x[1]));
+  const refs = [...mdSrc.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)]
+    .map((m) => m[1]).concat(videoRefs)
+    .filter((u) => !/^(https?:|data:)/.test(u));
   for (const r of [...new Set(refs)]) {
     if (!fs.existsSync(path.join(ROOT, r))) assetBad.push(`${f} -> ${r}`);
   }
