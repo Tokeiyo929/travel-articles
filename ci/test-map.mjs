@@ -1859,6 +1859,43 @@ else
   }
 ok("S3 trip front-matter stripped", fmBad === "", fmBad);
 
+// r88: 站页 index.js stat-places 地点去重统计行为级对账（首页「N 个地方」口径）。
+// 首页头部统计由 location 前缀（· 分隔前半段国家/地区）去重推导：split 分隔符
+// 漂移（'·' 写成 '、'）后同国多市整串不归并统计虚高、.trim() 删后前导空格变体
+// 不归并虚高、filter(Boolean) 删后缺 location 项空串计入虚高——数字直接挂首页
+// 头部，编译期无感（1136 行只咬 id 词汇在档、1387 行起 r77 只锁 published→
+// vocabulary 数据词汇单方向且同公式读 config 数据非运行时、r84 只咬 trips 排序
+// 行为、r82 只咬 escapeHtml 转义——统计推导行为唯本断言咬）。行为级：提取 stat-places 赋值表达式（stat-places 在
+// index.js 源码 getElementById 引用 1 次唯一锚），eval 改装为函数实跑，三用例
+// 对账：同国多市归并+空串不计、前导空格 trim 归并、空列表归零（失效态三形态
+// 单行实测产出 3/2/3 vs 基线 2/1/0 后落用例）。
+let statBad = "";
+const statSeg = idxSrc.match(/document\.getElementById\('stat-places'\)\.textContent\s*=\s*[\s\S]*?\.size;/);
+if (!statSeg) statBad = "stat-places 统计语句未匹配";
+else
+  try {
+    const dedup = eval(
+      "((trips) => " +
+        statSeg[0].replace(/document\.getElementById\('stat-places'\)\.textContent\s*=\s*/, "").replace(/;$/, "") +
+      ")"
+    );
+    const cases = [
+      [[{ location: "中国·云南" }, { location: "中国·四川" }, { location: "日本·京都" }, { location: "" }], 2],
+      [[{ location: " 中国·云南" }, { location: "中国·四川" }], 1],
+      [[], 0],
+    ];
+    for (let i = 0; i < cases.length; i++) {
+      const got = dedup(cases[i][0]);
+      if (got !== cases[i][1]) {
+        statBad = `stat-places 统计行为漂移 用例${i + 1}: got=${got} 期望=${cases[i][1]}`;
+        break;
+      }
+    }
+  } catch (e) {
+    statBad = `stat-places 统计 eval 异常: ${e.message}`;
+  }
+ok("S3 index stat-places dedup count", statBad === "", statBad);
+
 // ---- S3/S4 css url targets (r56) ----
 // CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
 // 磁盘实存，css 文件内部 url() 无人咬——vendor/fontawesome/all.min.css 引
