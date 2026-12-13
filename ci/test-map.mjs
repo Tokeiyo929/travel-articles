@@ -1181,6 +1181,62 @@ else
     loadBad = `loadTrip eval 异常: ${e.message}`;
   }
 ok("S3 mp trip loadTrip derive", loadBad === "", loadBad);
+// r98: 小程序 index.js onLoad 冷启动装配行为级对账（地图页首帧唯一装配点，S3
+// fitView/markers/transit/_lineBase 四组 regex 字面之上的运行时兑现）。动机——
+// onLoad 派生面任一漂移直接挂首帧可见：win 主源 getWindowInfo 抛错（极老基础库）
+// 不降级 getSystemInfoSync 则 brandPadTop 漂移、includePoints 不吃 fit 结果则
+// 首帧包络失配（航段弧顶被屏边裁断）、_visited 装载丢则标记点按查空死锁——
+// 编译期无感（S3 三组 regex 只咬调用/接线字面，r95 onMarkerTap 行为面 mock
+// _visited 上下文，生产侧装载唯本断言咬）。取证——grep 既有断言面（纪律）：
+// S2 fitView 契约/950 token 面/1003 _lineBase regex/r89 countryCount 表达式契约/
+// r94 r95 行为面（消费侧 mock 上下文）全撤；主体取证——失效态三形态单行实测
+// 产出确定性（win 换源→pad 105、includePoints 丢→ip []、_visited 丢→引用断、
+// 负控括号包裹→行为等价），红绿走人为失效态。机制——match onLoad() { 到 \n  },
+// Page 对象方法唯一收口，eval 改装 function (DB, wx, buildMarkers,
+// buildTransitMarkers, buildPolylines, fitView)（六自由变量参数遮蔽——gate
+// 顶层 const DB 真值同名参数零冲突，r97 同款），map-data 四桩 tag 标记（内部
+// 行为 S2 已咬、本断言只咬 onLoad 对它们的接线与结果消费），gate 内实跑两态
+// （冷启动全量派生全串比对 + getWindowInfo 抛错降级 getSystemInfoSync）。
+let onLoadBad = "";
+const olSeg = js.match(/onLoad\(\)\s*\{[\s\S]*?\n  \},/);
+if (!olSeg) onLoadBad = "onLoad 未匹配";
+else
+  try {
+    const olFn = eval("(function (DB, wx, buildMarkers, buildTransitMarkers, buildPolylines, fitView) {" + olSeg[0].replace(/^onLoad\(\)\s*\{/, "").replace(/\n  \},$/, "") + "})");
+    const olV = [
+      { name: "北京", country: "中国", days: 4 },
+      { name: "迪拜", country: "阿联酋", days: 3 },
+      { name: "伊斯坦布尔", country: "土耳其" }
+    ];
+    const olJ = [{ from: { name: "北京" }, to: { name: "迪拜" }, mode: "flight" }];
+    const olDb = { visited: olV, journeys: olJ, tracks: [[1], [2]] };
+    const olCtx = () => ({ data: {}, setData: function (o) { Object.assign(this.data, o); }, _visited: null, _lineBase: 0, _journeys: null, _transit: null });
+    const olRun = (wxm) => {
+      const c = olCtx();
+      olFn.call(c, olDb, wxm,
+        () => olV.map((x, i) => ({ id: i, vis: 1 })),
+        () => [{ id: olV.length, transit: 1 }],
+        () => ["P"],
+        () => ({ includePoints: ["IP"], center: { latitude: 31, longitude: 121 } }));
+      return JSON.stringify({
+        cityCount: c.data.cityCount, countryCount: c.data.countryCount, stayDays: c.data.stayDays,
+        pad: c.data.brandPadTop, markers: (c.data.markers || []).length, routes: c.data.routes,
+        ip: c.data.includePoints, lat: c.data.centerLat, lng: c.data.centerLng,
+        lineBase: c._lineBase, transitLen: (c._transit || []).length,
+        visSame: c._visited === olV, jSame: c._journeys === olJ
+      });
+    };
+    const olExp = JSON.stringify({ cityCount: 3, countryCount: 3, stayDays: 7, pad: 50, markers: 4, routes: ["P"], ip: ["IP"], lat: 31, lng: 121, lineBase: 2, transitLen: 1, visSame: true, jSame: true });
+    const g1 = olRun({ getWindowInfo: () => ({ windowWidth: 390, statusBarHeight: 44 }), getSystemInfoSync: () => ({ windowWidth: 999, statusBarHeight: 99 }) });
+    if (g1 !== olExp) onLoadBad = "冷启动装配漂移: " + g1;
+    else {
+      const g2 = olRun({ getWindowInfo: () => { throw new Error("deprecated"); }, getSystemInfoSync: () => ({ windowWidth: 999, statusBarHeight: 99 }) });
+      if (g2 !== olExp.replace('"pad":50', '"pad":105')) onLoadBad = "win 回退漂移: " + g2;
+    }
+  } catch (e) {
+    onLoadBad = `onLoad eval 异常: ${e.message}`;
+  }
+ok("S3 mp index onLoad assembly", onLoadBad === "", onLoadBad);
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
