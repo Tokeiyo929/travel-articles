@@ -1824,6 +1824,41 @@ else
   }
 ok("S3 trip heading levels shifted +1", upgBad === "", upgBad);
 
+// r87: trip.js front-matter 剥离行为级对账（站页正文渲染转换链最上游）。
+// loadMarkdown 拿到 md 文本先剥 front-matter（元数据由 create_trip.py 生成到
+// 页面头部，正文不该带 yaml 块）——正则丢 \uFEFF? 后带 BOM 文件整段残留
+// （yaml 进正文顶）、[\s\S]*? 改 .* 后多行 front-martment 不剥（. 不跨行整段
+// 残留）、尾 \n---\s*\n 漂移后残留首空行——编译期无感（r60 只咬 front-matter
+// 键集数据面、r50 只咬 data-markdown 数据源自引用、S1 只咬 md 媒体磁盘面——
+// 运行时剥离行为唯本断言咬）。行为级：提取剥离语句（const content =
+// markdownText.replace( 全文件 1 次唯一锚），eval 改装为函数实跑，四用例
+// 对账：正常剥、BOM 容忍剥、无 front-matter 原样通过、首行 --- 带空格剥。
+let fmBad = "";
+const fmSeg = tripSrc.match(/const content = markdownText\.replace\([^\n]*\);/);
+if (!fmSeg) fmBad = "front-matter 剥离语句未匹配";
+else
+  try {
+    const stripFm = eval(
+      "((markdownText) => " + fmSeg[0].replace(/^const content = /, "").replace(/;$/, "") + ")"
+    );
+    const cases = [
+      ["---\ntitle: x\ndate: 2024-01-01\n---\n正文", "正文"],
+      ["\uFEFF---\ntitle: x\n---\n正文", "正文"],
+      ["正文", "正文"],
+      ["---  \nt: 1\n---\n正文", "正文"],
+    ];
+    for (let i = 0; i < cases.length; i++) {
+      const got = stripFm(cases[i][0]);
+      if (got !== cases[i][1]) {
+        fmBad = `front-matter 剥离行为漂移 用例${i + 1}: got=${JSON.stringify(got)} 期望=${JSON.stringify(cases[i][1])}`;
+        break;
+      }
+    }
+  } catch (e) {
+    fmBad = `front-matter 剥离 eval 异常: ${e.message}`;
+  }
+ok("S3 trip front-matter stripped", fmBad === "", fmBad);
+
 // ---- S3/S4 css url targets (r56) ----
 // CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
 // 磁盘实存，css 文件内部 url() 无人咬——vendor/fontawesome/all.min.css 引
