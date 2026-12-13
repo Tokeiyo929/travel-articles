@@ -1785,6 +1785,45 @@ else
   }
 ok("S3 trip wrapFigures wraps standalone images", wrapBad === "", wrapBad);
 
+// r86: trip.js 标题降级替换 h1-5→h2-6 行为级对账（站页正文标题层级映射链）。
+// loadMarkdown 在 marked.parse 后、wrapFigures 前把 h1-5 整体 +1 降一级——
+// html 模板只有 h1 作文章标题位、正文最高标题须从 h2 起。正则 [1-5] 扩到
+// [1-6] 后 h6 也被吃升成 h7（HTML 无此标签、css h2-h6 样式链外裸渲染）、
+// 闭标签捕获 (\/?) 删掉后 </h2> 不随升级（开 h3 闭 h2 开闭不匹配、浏览器
+// 解析器静默纠错结构乱）、${attrs} 删掉后 id/class 锚点丢（文内跳转/#锚
+// 失效）——编译期无感（r74 只咬模板注入 h1 静态值面、r69 只咬 md blocks
+// h1 序数据面、r85 只咬 wrapFigures 图包面——运行时层级映射唯本断言咬）。
+// 行为级：提取替换语句（html = html.replace( 全文件 1 次唯一锚——58 行是
+// markdownText.replace 不撞前缀），eval 改装为函数实跑，三用例对账：五级
+// 链各 +1 含 h5→h6 闭环、闭标签同步+attrs 保留+h6 边界豁免（与探针失效
+// 态单行实测同串）、空属性形态升级。
+let upgBad = "";
+const upgSeg = tripSrc.match(/html = html\.replace\([\s\S]*?\);/);
+if (!upgSeg) upgBad = "标题升级语句未匹配";
+else
+  try {
+    const upgrade = eval(
+      "((html) => " + upgSeg[0].replace(/^html = /, "").replace(/\);$/, ")") + ")"
+    );
+    const cases = [
+      ["<h1>A</h1><h2>B</h2><h3>C</h3><h4>D</h4><h5>E</h5>",
+       "<h2>A</h2><h3>B</h3><h4>C</h4><h5>D</h5><h6>E</h6>"],
+      ['<h2 id="a">章</h2><h6>条</h6><h5>b</h5>',
+       '<h3 id="a">章</h3><h6>条</h6><h6>b</h6>'],
+      ["<h2>x</h2>", "<h3>x</h3>"],
+    ];
+    for (let i = 0; i < cases.length; i++) {
+      const got = upgrade(cases[i][0]);
+      if (got !== cases[i][1]) {
+        upgBad = `标题升级行为漂移 用例${i + 1}: got=${JSON.stringify(got)} 期望=${JSON.stringify(cases[i][1])}`;
+        break;
+      }
+    }
+  } catch (e) {
+    upgBad = `标题升级 eval 异常: ${e.message}`;
+  }
+ok("S3 trip heading levels shifted +1", upgBad === "", upgBad);
+
 // ---- S3/S4 css url targets (r56) ----
 // CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
 // 磁盘实存，css 文件内部 url() 无人咬——vendor/fontawesome/all.min.css 引
