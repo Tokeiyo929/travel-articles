@@ -1499,6 +1499,68 @@ try {
   if (stGot !== '{"title":"T1","query":"id=t9","imageUrl":"c1.jpg"}') stBad = "朋友圈分享漂移: " + stGot;
 } catch (e) { stBad = "onShareTimeline 异常: " + e.message; }
 ok("S3 mp trip onShareTimeline", stBad === "", stBad);
+// r107: mp index.js 双分享卡 title 模板串行为级对账（转发卡/朋友圈卡品牌语境唯
+// 一出口，r98 onLoad 装载 cityCount/countryCount 之上的消费端兑现）。动机——
+// 模板串任一漂移直接挂分享卡文案：值不吃 this.data.cityCount 则卡片退成静态
+// 文案（转发卡不再随城市数更新，r98 装载的 countryCount 3 真值错落进卡）、文
+// 案字面漂移则品牌语境挂、双通道不同串则转发卡与朋友圈卡文案错落——编译期
+// 无感（r46 只咬 trip 页分享 path 字面、r106 只咬 trip 页朋友圈卡三件套、1663
+// og:site_name 与 1704 站页 title 是站端异面，index 分享卡 title 唯本断言咬）。
+// 取证——grep 既有断言面（[[gate-new-assertion-must-grep-existing]] 纪律）：
+// r46 路由对账/r106 trip onShareTimeline/r98 onLoad 装载面全撤（异页异面）；
+// gate 内 this.data.cityCount/山河手帖/到过 在 1663/1697/1704 之外零断言引用
+// （撤）；主体取证——失效态三形态单行实测产出确定性（app 值换源→3/7 错落、
+// tl 静态化→两通道断串、文案漂移→品牌串断、负控括号包裹→行为等价），红绿走
+// 人为失效态。机制——ci/test-map.mjs 新增 S3 mp index share title（紧贴 r106
+// 段同族，复用 r94 已读的 mp index.js 源 js）：双头 onShareAppMessage() { /
+// onShareTimeline() { split 计数=1 唯一性先证，app 用 indexOf("\n  },") 收口、
+// tl 是 Page 末位方法无逗号用 indexOf("\n  }") 收口（r106 同款变体——"\n  }"
+// 不匹配体内四空格 "};"），双 eval 改装 function ()（唯一自由变量 this 走
+// fn.call 绑定 mock——data.cityCount 7/countryCount 3 分值），gate 内单态整对
+// 象全串比对 {"app":{"title":"…7…"},"tl":{"title":"…7…"}}（两通道同串对称、
+// JSON 书写序确定），任一漂移报文带 got 直指，提取失败/eval 异常 try/catch 转
+// ixShareBad 直指。红绿验证——绿基线 218/0（r106 217 +1 恰本断言）。 死出口
+// ——A 值换源：app 体切片内 this.data.cityCount→this.data.countryCount（文件
+// 级 2 次双方法共用、切片内 1 次自证）恰 1 红直指（218 pass / 1 fail 计数取
+// 证；独占面实锤：r46/r106/r98/og:site_name/站页 title 全绿不咬 index 分享卡；
+// 「index 分享卡文案漂移: {"app":{"title":"…到过 3 座…"},"tl":{"title":"…到
+// 过 7 座…"}}」直指——与单行实测同形，r98 装载的 countryCount 3 错落进卡）；
+// B tl 静态化：tl 体切片内整个模板串→"山河手帖 · 旅行手帖"字面量（文件级 2 次
+// 共用、切片内 1 次）恰 1 红直指（「…{"tl":{"title":"山河手帖 · 旅行手帖"}}」
+// 直指——动态数字插值丢、两通道断串）；C 文案漂移：app 体切片内 "到过"→"走过"
+// （文件级 2 次共用、切片内 1 次）恰 1 红直指（「…{"app":{"title":"山河手帖
+// · 走过 7 座…"}}…」直指——品牌语境断）；负控 D 等价改写：app 体切片内
+// ${this.data.cityCount}→${(this.data.cityCount)}（括号包裹纯语法等价）恒
+// 218/0——等价重构不假红（行为级对账纪律防字面锚脆断，r82~r106 同款）。三出
+// 口红条数各恰 1（gate 217 pass / 1 fail 计数取证），四出口还原均 218/0，探针
+// 零残留（git status 只剩门禁、index.js checkout 零 diff、restore clean）。
+// r107 机制段——报文/期望串 \u 转义保持纯 ASCII 落盘（r105 直传教训）。
+const ixAppH = "onShareAppMessage() {";
+const ixTlH = "onShareTimeline() {";
+let ixShareBad = "";
+try {
+  if (js.split(ixAppH).length - 1 !== 1) throw new Error("onShareAppMessage \u5934\u4e0d\u552f\u4e00");
+  if (js.split(ixTlH).length - 1 !== 1) throw new Error("onShareTimeline \u5934\u4e0d\u552f\u4e00");
+  const ixAppI = js.indexOf(ixAppH);
+  const ixAppJ = js.indexOf("\n  },", ixAppI);
+  if (ixAppJ < 0) throw new Error("onShareAppMessage \u6536\u53e3\u672a\u5339\u914d");
+  const ixTlI = js.indexOf(ixTlH);
+  const ixTlJ = js.indexOf("\n  }", ixTlI);
+  if (ixTlJ < 0) throw new Error("onShareTimeline \u6536\u53e3\u672a\u5339\u914d");
+  const ixFn = eval("(function () {" + js.slice(ixAppI + ixAppH.length, ixAppJ) + "})");
+  const ixTlFn = eval("(function () {" + js.slice(ixTlI + ixTlH.length, ixTlJ) + "})");
+  const ixRun = () => {
+    const c = { data: { cityCount: 7, countryCount: 3 } };
+    return JSON.stringify({ app: ixFn.call(c), tl: ixTlFn.call(c) });
+  };
+  const ixT = "\u5c71\u6cb3\u624b\u5e16 \u00b7 \u5230\u8fc7 7 \u5ea7\u57ce\u5e02\u7684\u65c5\u884c\u624b\u5e16";
+  const ixExp = JSON.stringify({ app: { title: ixT }, tl: { title: ixT } });
+  const ixG1 = ixRun();
+  if (ixG1 !== ixExp) ixShareBad = "index \u5206\u4eab\u5361\u6587\u6848\u6f02\u79fb: " + ixG1;
+} catch (e) {
+  ixShareBad = "index \u5206\u4eab\u5361\u5f02\u5e38: " + e.message;
+}
+ok("S3 mp index share title", ixShareBad === "", ixShareBad);
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
