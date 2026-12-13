@@ -1581,6 +1581,44 @@ for (const [n, f] of dkCollect(mpIdxJs, ["trip", "t"])) {
 }
 ok("S4 data key consumption inventory", dkBad.length === 0, dkBad.join(", "));
 
+// ---- S4 派生键注入对账（r53）：loadTrip 派生注入键 ↔ wxml 派生成员读取 ----
+// 动机：r47 对 blockIdx 派生注入整体豁免（DERIVED_FIELDS 只对账块字段）、gallery
+// 分支整体豁免（派生形态不落 data）、r52 只提取 trip./next./t. 三个根前缀不碰
+// im./item 派生成员——中间面：trip.js loadTrip 两个注入锚点改键名后 wxml
+// {{im.blockIdx}}/{{item.blockIdx}}/item.imgs 静默空，imgFail/playing/data-idx
+// 挂载表按块 index 寻址全失效，编译期无感。消费侧提取三形态字面量：\bim\.X\b
+// （gallery swiper-item）、\bitem\.blockIdx\b（直渲 data-idx 寻址）、\bitem\.imgs\b
+// + item.imgs[...].X（图注随 current 取值，alt；[] 内嵌一层下标用交替正则容）；
+// wx:key="blockIdx" 的 sections 循环对 gallery section 体本无 blockIdx（原生回落
+// index，现状合法）不咬，im 循环已被 im.blockIdx 覆盖。注入侧两个锚点分别咬
+// （改 L16 破 gallery 挂载、改 L21 破直渲 data-idx，单点都该红）：imgs.push({...})
+// 捕获组要求含消费到的全部 im.*/imgs[...].* 键，Object.assign 捕获组要求含
+// item.blockIdx，imgs 数组本体经 sections.push({t:"gallery",imgs}) 形态实存。
+// 字面量级：注入经计算键展开会假红，本库无此形态（r47 同注）。
+const dvBad = [];
+const dvImKeys = new Set(
+  [...mpTripWxml.matchAll(/\bim\.([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1])
+);
+for (const m of mpTripWxml.matchAll(
+  /item\.imgs\[(?:[^\[\]]|\[[^\]]*\])*\]\.([A-Za-z_][A-Za-z0-9_]*)/g
+))
+  dvImKeys.add(m[1]);
+const dvDirectIdx = /\bitem\.blockIdx\b/.test(mpTripWxml);
+const dvNeedImgs = /\bitem\.imgs\b/.test(mpTripWxml);
+const dvGallery = mpTripJsSrc.match(/imgs\.push\(\{([^}]*)\}\)/);
+if (!dvGallery) dvBad.push("trip.js gallery 注入锚点 imgs.push({...}) 未命中");
+else
+  for (const k of dvImKeys)
+    if (!new RegExp(`\\b${k}\\s*:`).test(dvGallery[1]))
+      dvBad.push(`trip.js gallery 注入缺 ${k}:`);
+const dvDirect = mpTripJsSrc.match(/Object\.assign\(\{\}, b, \{([^}]*)\}\)/);
+if (!dvDirect) dvBad.push("trip.js 直渲注入锚点 Object.assign({}, b, {...}) 未命中");
+else if (dvDirectIdx && !/\bblockIdx\s*:/.test(dvDirect[1]))
+  dvBad.push("trip.js 直渲注入缺 blockIdx:");
+if (dvNeedImgs && !/t:\s*"gallery",\s*imgs\b/.test(mpTripJsSrc))
+  dvBad.push("trip.js gallery 派生缺 imgs 数组本体");
+ok("S4 derived key injection inventory", dvBad.length === 0, dvBad.join(", "));
+
 // ---- S5 站页 DOM id 契约（r49）：wxml 根字段洞（r43）的站页同构静默面 ----
 // trip.js/index.js getElementById 引用 id 在对应 HTML 不存在 → null 解引用运行时
 // 炸，站页无编译器咬（删 HTML 元素忘改 JS / 改 JS 变量名忘改 HTML 双向同族）。
