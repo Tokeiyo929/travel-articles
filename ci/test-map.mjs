@@ -1231,6 +1231,39 @@ for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.md$/.test(f))) {
   if (keys.join(",") !== want.join(",")) fmtKeysBad.push(`${f} front-matter keys=${keys.join(",") || "(empty)"}`);
 }
 ok("S3 md front-matter key inventory", fmtKeysBad.length === 0, fmtKeysBad.join(","));
+// r63: trips-config ↔ tripN.md 前置元数据值面同源对账（双源同键静默漂移面）。
+// 站页卡片与 og meta 由 config 驱动（index.js fetch、create_trip.py 注入），trip
+// 正文页 title/location/date/hero cover 由 md 驱动——同键不同值时两表面静默分裂
+// 编译期无感：r58 只咬 date 格式、r32 只咬 lastmod==config date、r59 只咬 link/
+// cover 磁盘实存、r60 只咬 md 键集、r37 只咬 og:image 最新篇、og:title 断言只咬
+// html↔config 注入一致——值面相等无归属。标量五键 byte 相等；spots 两侧形态
+// 不同（config 数组 / md 逗号串）按列表归一比对（split+trim，容忍空白风格，
+// 咬成员漂移）
+{
+  const mdMeta = {};
+  for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.md$/.test(f))) {
+    const m = fs.readFileSync(path.join(ROOT, f), "utf8").match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (m) {
+      const o = {};
+      for (const line of m[1].split(/\r?\n/)) {
+        const k = line.match(/^([A-Za-z_-]+):\s*(.*)$/);
+        if (k) o[k[1]] = k[2].trim();
+      }
+      mdMeta[f] = o;
+    }
+  }
+  const syncBad = [];
+  for (const t of cfgTrips) {
+    const md = mdMeta[t.link.replace(".html", ".md")];
+    if (!md) { syncBad.push(`trip${t.id} md missing`); continue; }
+    for (const k of ["title", "date", "location", "cover", "excerpt"]) {
+      if ((t[k] || "") !== (md[k] || "")) syncBad.push(`trip${t.id} ${k} cfg≠md`);
+    }
+    const norm = (v) => (Array.isArray(v) ? v : String(v || "").split(",")).map((s) => s.trim()).filter(Boolean);
+    if (norm(t.spots).join("|") !== norm(md.spots).join("|")) syncBad.push(`trip${t.id} spots cfg≠md`);
+  }
+  ok("S3 config md front-matter value sync", syncBad.length === 0, syncBad.join(","));
+}
 // robots.txt：全放行 + 声明 sitemap 绝对地址（相对声明对跨域爬虫无效）
 const robotsTxt = fs.existsSync(path.join(ROOT, "robots.txt"))
   ? fs.readFileSync(path.join(ROOT, "robots.txt"), "utf8") : "";
