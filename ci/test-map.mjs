@@ -1515,6 +1515,29 @@ for (let i = 0; i < branchTs.length; i++) {
 }
 ok("S4 section required field inventory", reqBad.length === 0, reqBad.join(","));
 
+// ---- S5 站页 DOM id 契约（r49）：wxml 根字段洞（r43）的站页同构静默面 ----
+// trip.js/index.js getElementById 引用 id 在对应 HTML 不存在 → null 解引用运行时
+// 炸，站页无编译器咬（删 HTML 元素忘改 JS / 改 JS 变量名忘改 HTML 双向同族）。
+// 页面↔脚本映射从 HTML 的 script src 动态建（404.html 无站页 js 自然零断言；
+// vendor/*.js 不在提取面）；只取 getElementById('X') 字面量（全库 9 处全字面量，
+// 变量拼接会假红，注释写明），querySelector('img') 是动态灯箱面豁免；反向死 id
+// 方向不咬（id 还被 CSS/锚点消费，静态难判，同族留给后续轮）
+const jsDomIds = {}; // js 文件名 -> Set<id>
+for (const jf of ["index.js", "trip.js"]) {
+  const src = fs.readFileSync(path.join(ROOT, jf), "utf8");
+  jsDomIds[jf] = new Set([...src.matchAll(/getElementById\('([^']+)'\)/g)].map((m) => m[1]));
+}
+let domIdBad = "";
+for (const f of fs.readdirSync(ROOT).filter((f) => f.endsWith(".html"))) {
+  const html = fs.readFileSync(path.join(ROOT, f), "utf8");
+  for (const m of html.matchAll(/src="((?:index|trip)\.js)"/g)) {
+    for (const id of jsDomIds[m[1]]) {
+      if (!html.includes(`id="${id}"`) && !domIdBad) domIdBad = `${f} missing id="${id}" (used by ${m[1]})`;
+    }
+  }
+}
+ok("S5 dom id inventory", domIdBad === "", domIdBad);
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
