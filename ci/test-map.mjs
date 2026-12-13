@@ -84,9 +84,10 @@ sec("1 map-logic 纯函数");
   ok("pinchAnchor 起手地图点锁定新中心", near((120 - pa.tx) / 4, 314.84, 1e-9) && near((300 - pa.ty) / 4, 224.9, 1e-9));
 
   const s0v = 1.334;
-  ok("dblTapTarget 放大 2 倍封顶", logic.dblTapTarget(1.334, s0v, 4) === 2.668 && logic.dblTapTarget(2.0, s0v, 4) === 2.668);
-  ok("dblTapTarget 已放大（>1.6·s0）回 s0", logic.dblTapTarget(2.7, s0v, 4) === s0v);
-  ok("dblTapTarget 封顶 maxS", logic.dblTapTarget(1.334, 1.334, 1.5) === 1.5);
+  ok("dblTapTarget 阶梯放大（每击 ×2）", logic.dblTapTarget(1.334, s0v, 48) === 2.668 && logic.dblTapTarget(2.668, s0v, 48) === 5.336);
+  ok("dblTapTarget 越阶封顶 maxS 不越阶", logic.dblTapTarget(30, s0v, 48) === 48);
+  ok("dblTapTarget 已到 maxS 回 s0", logic.dblTapTarget(48, s0v, 48) === s0v);
+  ok("dblTapTarget 小上限封顶", logic.dblTapTarget(1.334, 1.334, 1.5) === 1.5);
   ok("tapDragFactor 128px=1 档", Math.abs(logic.tapDragFactor(128) - 2) < 1e-12
     && logic.tapDragFactor(0) === 1 && Math.abs(logic.tapDragFactor(-128) - 0.5) < 1e-12
     && Math.abs(logic.tapDragFactor(64) - Math.SQRT2) < 1e-12);
@@ -265,15 +266,26 @@ sec("2 map-gesture 沙盒手势");
     ok("双击点位锚定不漂移",
       near((200 - v.tx) / v.s, (200 - pre.tx) / pre.s, 1e-9)
       && near((350 - v.ty) / v.s, (350 - pre.ty) / pre.s, 1e-9));
-    // 第二对双击（s > 1.6·s0）→ 回 s0；锚定后恰好回初始视野
-    r.g.touchstart(ev(1600, [mkF(200, 350, 0)]));
-    r.g.touchend(ev(1600, [mkF(200, 350, 0)], [mkF(200, 350, 0)]));
-    r.g.touchstart(ev(1700, [mkF(200, 350, 0)]));
-    r.g.touchend(ev(1700, [mkF(200, 350, 0)], [mkF(200, 350, 0)]));
-    ok("放大态双击回 s0", r.phases.filter((p) => p === "dbl").length === 2);
+    // 阶梯连点：每击 ×2 封顶 SCALE_MAX——2.668→5.336→10.672→21.344→42.688→48（5 对到顶）
+    let t = 1600;
+    for (let i = 0; i < 5; i++) {
+      r.g.touchstart(ev(t, [mkF(200, 350, 0)]));
+      r.g.touchend(ev(t, [mkF(200, 350, 0)], [mkF(200, 350, 0)]));
+      r.g.touchstart(ev(t + 100, [mkF(200, 350, 0)]));
+      r.g.touchend(ev(t + 100, [mkF(200, 350, 0)], [mkF(200, 350, 0)]));
+      pump(30); // 每击动画落定（下一击从落定 s 起阶梯）
+      t += 500;
+    }
+    ok("阶梯连点封顶 SCALE_MAX", near(r.g.view().s, logic.SCALE_MAX, 1e-9), JSON.stringify(r.g.view()));
+    // 顶格再双击 → 一键回 s0（出概览）；锚定后恰好回初始视野
+    r.g.touchstart(ev(t, [mkF(200, 350, 0)]));
+    r.g.touchend(ev(t, [mkF(200, 350, 0)], [mkF(200, 350, 0)]));
+    r.g.touchstart(ev(t + 100, [mkF(200, 350, 0)]));
+    r.g.touchend(ev(t + 100, [mkF(200, 350, 0)], [mkF(200, 350, 0)]));
+    ok("顶格双击进 dbl 动画", r.phases.filter((p) => p === "dbl").length === 7);
     pump(30);
     const v2 = r.g.view();
-    ok("双击往返恰好回初始视野", near(v2.s, v0.s0, 1e-9) && near(v2.tx, v0.tx, 1e-9)
+    ok("顶格双击一键回初始视野", near(v2.s, v0.s0, 1e-9) && near(v2.tx, v0.tx, 1e-9)
       && near(v2.ty, v0.ty, 1e-9), JSON.stringify(v2));
   }
 
@@ -389,10 +401,10 @@ sec("2 map-gesture 沙盒手势");
     const r = rig();
     r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
     r.g.touchstart(ev(T, [mkF(150, 300, 0), mkF(210, 300, 1)]));
-    r.g.touchmove(ev(T + 10, [mkF(50, 300, 0), mkF(310, 300, 1)])); // d1=260 → s 显示 ≈ 5.78
-    ok("捏合出界显示橡皮筋", r.g.view().s > logic.SCALE_MAX && r.g.view().s < v0.s0 * (260 / 60),
+    r.g.touchmove(ev(T + 10, [mkF(-1120, 300, 0), mkF(1480, 300, 1)])); // d1=2600 → s 显示 ≈ 57.8 越过 maxS=48
+    ok("捏合出界显示橡皮筋", r.g.view().s > logic.SCALE_MAX && r.g.view().s < v0.s0 * (2600 / 60),
       JSON.stringify(r.g.view()));
-    r.g.touchend(ev(T + 10, [], [mkF(50, 300, 0), mkF(310, 300, 1)]));
+    r.g.touchend(ev(T + 10, [], [mkF(-1120, 300, 0), mkF(1480, 300, 1)]));
     pump(40);
     ok("捏合松手钳回 maxS", r.g.view().s === logic.SCALE_MAX, JSON.stringify(r.g.view()));
   }
@@ -505,10 +517,10 @@ sec("2 map-gesture 沙盒手势");
     r.g.touchstart(ev(T, [mkF(187.5, 333.5, 0)]));
     r.g.touchend(ev(T, [mkF(187.5, 333.5, 0)], [mkF(187.5, 333.5, 0)]));
     r.g.touchstart(ev(T + 100, [mkF(187.5, 333.5, 0)])); // 窗内同点位 → dz 待命
-    r.g.touchmove(ev(T + 120, [mkF(187.5, 653.5, 0)])); // dy=320 → k=2^2.5 → 显示 s 超上限
+    r.g.touchmove(ev(T + 120, [mkF(187.5, 1229.5, 0)])); // dy=896 → k=2^7 → 显示 s≈170 超上限
     const rubber = r.g.view();
     ok("dz 橡皮筋显示超 maxS", rubber.s > logic.SCALE_MAX, JSON.stringify(rubber));
-    r.g.touchend(ev(T + 120, [mkF(187.5, 653.5, 0)], [mkF(187.5, 653.5, 0)]));
+    r.g.touchend(ev(T + 120, [mkF(187.5, 1229.5, 0)], [mkF(187.5, 1229.5, 0)]));
     pump(20); // 无测速样本 → settle 收界
     const v = r.g.view();
     ok("dz 松手收界回 maxS", v.s === logic.SCALE_MAX, JSON.stringify(v));
@@ -525,8 +537,8 @@ sec("2 map-gesture 沙盒手势");
     r.g.touchstart(ev(T, [mkF(187.5, 333.5, 0)]));
     r.g.touchend(ev(T, [mkF(187.5, 333.5, 0)], [mkF(187.5, 333.5, 0)]));
     r.g.touchstart(ev(T + 100, [mkF(187.5, 333.5, 0)]));
-    r.g.touchmove(ev(T + 120, [mkF(187.5, 653.5, 0)]));
-    r.g.touchcancel(ev(T + 130, [mkF(187.5, 653.5, 0)], [mkF(187.5, 653.5, 0)]));
+    r.g.touchmove(ev(T + 120, [mkF(187.5, 1229.5, 0)]));
+    r.g.touchcancel(ev(T + 130, [mkF(187.5, 1229.5, 0)], [mkF(187.5, 1229.5, 0)]));
     const v = r.g.view();
     ok("touchcancel 收界回 maxS", v.s === logic.SCALE_MAX, JSON.stringify(v));
     ok("touchcancel 不走动画", r.phases.length === 0, JSON.stringify(r.phases));
@@ -537,13 +549,13 @@ sec("2 map-gesture 沙盒手势");
   {
     const r = rig();
     r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
-    // 双指起手：中心即视口中心，指距 100；一把撑到 350 → 显示 s 约 4.33 越过 maxS=4
+    // 双指起手：中心即视口中心，指距 100；一把撑到 3900 → 显示 s 约 52 越过 maxS=48
     r.g.touchstart(ev(T, [mkF(137.5, 333.5, 0), mkF(237.5, 333.5, 0)]));
-    r.g.touchmove(ev(T + 16, [mkF(12.5, 333.5, 0), mkF(362.5, 333.5, 0)]));
+    r.g.touchmove(ev(T + 16, [mkF(-1762.5, 333.5, 0), mkF(2137.5, 333.5, 0)]));
     const rubber = r.g.view();
     ok("end-pinch 橡皮筋显示超 maxS", rubber.s > logic.SCALE_MAX, JSON.stringify(rubber));
     const planeC = (187.5 - rubber.tx) / rubber.s; // 捏合中心下被锁定的地图点
-    r.g.touchend(ev(T + 32, [], [mkF(12.5, 333.5, 0), mkF(362.5, 333.5, 0)]));
+    r.g.touchend(ev(T + 32, [], [mkF(-1762.5, 333.5, 0), mkF(2137.5, 333.5, 0)]));
     pump(1); // 收界动画首帧：锚定插值（tx/s 同因子线性插值恒保锁）当帧即成立
     const v1 = r.g.view();
     ok("end-pinch 动画首帧捏合中心不漂", near((187.5 - v1.tx) / v1.s, planeC, 1e-9), JSON.stringify(v1));
@@ -561,10 +573,10 @@ sec("2 map-gesture 沙盒手势");
     const r = rig();
     r.g.configure({ ...D, initTx: v0.tx, initTy: v0.ty, initS: v0.s0 });
     r.g.touchstart(ev(T, [mkF(137.5, 333.5, 0), mkF(237.5, 333.5, 0)]));
-    r.g.touchmove(ev(T + 16, [mkF(12.5, 333.5, 0), mkF(362.5, 333.5, 0)]));
+    r.g.touchmove(ev(T + 16, [mkF(-1762.5, 333.5, 0), mkF(2137.5, 333.5, 0)]));
     const rubber = r.g.view();
     const planeC = (187.5 - rubber.tx) / rubber.s;
-    r.g.touchcancel(ev(T + 20, [], [mkF(12.5, 333.5, 0), mkF(362.5, 333.5, 0)]));
+    r.g.touchcancel(ev(T + 20, [], [mkF(-1762.5, 333.5, 0), mkF(2137.5, 333.5, 0)]));
     const v = r.g.view();
     ok("cancel 捏合收界回 maxS 不走动画", v.s === logic.SCALE_MAX && r.phases.length === 0, JSON.stringify(v));
     ok("cancel 捏合收界捏合中心不漂", near((187.5 - v.tx) / v.s, planeC, 1e-9), JSON.stringify(v));

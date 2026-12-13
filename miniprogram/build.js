@@ -180,8 +180,8 @@ function buildJourneys() {
 // ---------- Canvas 矢量地图数据 ----------
 
 // 量化整数坐标：viewBox 1000×500 投影值 ×10（0.1 单位精度），绘制时 /10。
-// Canvas 2D 逐帧重绘要的是数字数组而非 SVG path 文本；0.1 单位 ≈ s=4 DPR3 时
-// 半个物理像素，110m 源数据本身精度在屏幕上不可辨，量化无视觉损失
+// Canvas 2D 逐帧重绘要的是数字数组而非 SVG path 文本；0.1 单位在 SCALE_MAX=48
+// DPR3 时约 2.8px 顶格偏移，只落在 110m 源数据本就稀疏的顶点上，量化无可见损失
 const q10 = (v) => Math.round(v * 10);
 
 // 与 journeyPath 同公式：预投影的航线 Q 控制点（弓向北），运行时 quadraticCurveTo 直进
@@ -202,20 +202,32 @@ function qCurve(from, to) {
 }
 
 // 地理数据 → data/map-geo.js：国家多边形（量化扁平坐标）+ 航线段。
-// 环经线（±180）跳变处断开与 ringToPath 同规则；南极不画同先例。
+// 环经线（±180）跳变处按穿线纬度裁断补边界点（见 ringToFlat）；南极不画同先例。
 // 自定义紧凑序列化（writeData 的 pretty JSON 会把每个数字拆一行，体积×20）
 function buildMapGeo() {
   const geo = loadGeoData();
+  // 跨 ±180 不是简单断开：断开会让两岸各连一条横贯全图的直线（白令海峡两岸
+  // 楚科奇→阿拉斯加、斐济群岛尤甚，真机呈现为巨大畸形块）。按相邻两点连线穿过
+  // ±180 的纬度把环裁断，两侧段各自闭合到地图边缘—— Leaflet/maplibre 用的
+  // world-atlas 预裁数据同思想，在构建期一次算好
   const ringToFlat = (ring) => {
     const segs = [];
     let cur = [];
+    const push = (lng, lat) => cur.push(q10(projX(lng)), q10(projY(lat)));
     for (let i = 0; i < ring.length; i += 1) {
       const [lng, lat] = ring[i];
       if (cur.length && Math.abs(lng - ring[i - 1][0]) > 180) {
+        const [plng, plat] = ring[i - 1];
+        // 穿线比例：短路径上从 plng 侧顶到 ±180 的经度距离 / 两岸经度总距；
+        // |plng|+|lng| 即两岸总距（对侧符号、|差|>180 时恒成立）
+        const t = (180 - Math.abs(plng)) / (Math.abs(plng) + Math.abs(lng));
+        const latAt = plat + (lat - plat) * t;
+        push(plng > 0 ? 180 : -180, latAt); // 本段闭合到对岸的镜像边
         segs.push(cur);
         cur = [];
+        push(lng > 0 ? 180 : -180, latAt); // 新段从本侧镜像边起步
       }
-      cur.push(q10(projX(lng)), q10(projY(lat)));
+      push(lng, lat);
     }
     if (cur.length) segs.push(cur);
     return segs.filter((s) => s.length >= 6); // <3 点的碎段不画（SVG 版同滤）

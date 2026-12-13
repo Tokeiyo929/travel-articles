@@ -20,7 +20,11 @@ var FADES = {
 var MAP_W = 1000;
 var MAP_H = 500;
 var SCALE_MIN = 1;
-var SCALE_MAX = 4;
+// SCALE_MAX 4 → 48：新加坡（1.35N 103.82E）与新山（1.49N 103.74E）相距约 18km，
+// 平面单位距离 ≈0.54——s=4 时两点中心只差 2px 根本分不开；s=48 时 26px（dot 直径
+// 14px 外留 12px 空隙，两个标签框也不相压）。q10 量化 0.1 单位 = s=48 DPR3 时
+// 2.8px 顶格偏移，只落在 110m 源数据本就稀疏的顶点上，海岸线无可见劣化
+var SCALE_MAX = 48;
 var RUBBER_C = 0.55; // WebKit iOS 橡皮筋刚度系数（UIScrollView 同款）
 var DOUBLE_SLOP = 40; // 双击两击最大间距 px（Flutter GestureDetector doubleTapSlop 惯例，平方比较）
 var TAP_MOVE = 8;     // tap slop：单指触摸累计位移门槛 px——双击判定与标记点按共用（拖动后不算 tap）
@@ -172,9 +176,11 @@ function pinchAnchor(mx, my, cx, cy, s) {
   return { tx: cx - mx * s, ty: cy - my * s };
 }
 
-// 双击目标 scale：相对初始视野 s0 的 2 倍往返（已放大过 1.6*s0 则回 s0），封顶 maxS
+// 双击目标 scale：阶梯放大（每击 ×2 封顶 maxS，Leaflet zoomIn/maplibre clickZoom
+// 连点惯例；SCALE_MAX 4→48 后旧「2 倍往返」只能到 2 倍视野，新加坡/新山依旧叠着）。
+// 已到 maxS 再双击回初始视野 s0——顶格时用户多半想出来，一键回概览
 function dblTapTarget(s, s0, maxS) {
-  return s > s0 * 1.6 ? s0 : Math.min(s0 * 2, maxS);
+  return s >= maxS ? s0 : Math.min(s * 2, maxS);
 }
 
 // 标签贴边自动换边（Leaflet tooltip 自动换向思想）：默认边放不下且对侧放得下才换，

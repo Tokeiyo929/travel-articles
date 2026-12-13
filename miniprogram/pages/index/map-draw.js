@@ -64,16 +64,23 @@ function screenToPlane(st, x, y) {
 }
 
 // 标记命中：屏幕坐标距 dot 中心 ≤ HIT_R（22px 热区同旧 .marker），返回标记或 null。
-// 倒序遍历让后画的（上层）标记优先命中
+// 全量扫描取最近者：SCALE_MAX 4→48 后新加坡/新山两点虽可分开，低倍视野下热区仍
+// 相互重叠——谁近命中谁，点哪半边开哪篇（旧倒序遍历谁后画谁赢，近端半边点不开）
 function hitMarker(st, x, y, markers) {
+  let best = null;
+  let bestD2 = Infinity;
   for (let i = markers.length - 1; i >= 0; i--) {
     const m = markers[i];
     const p = planeToScreen(st, cityPlane(m)[0], cityPlane(m)[1]);
     const dx = x - p[0];
     const dy = y - p[1];
-    if (dx * dx + dy * dy <= HIT_R * HIT_R) return m;
+    const d2 = dx * dx + dy * dy;
+    if (d2 <= HIT_R * HIT_R && d2 < bestD2) {
+      bestD2 = d2;
+      best = m;
+    }
   }
-  return null;
+  return best;
 }
 
 // 国家面 bbox 缓存（Leaflet 渲染管线核心思想：视口外不画）：首次绘制时对每国环集
