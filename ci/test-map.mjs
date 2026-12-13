@@ -1337,6 +1337,26 @@ ok("S3 md front-matter key inventory", fmtKeysBad.length === 0, fmtKeysBad.join(
   }
   ok("S3 config articles spots sync", spotsBad.length === 0, spotsBad.join(","));
 }
+// r68: tripN.md 正文图序 ↔ articles.js blocks 图序同源对账（正文图两表面分裂面）。
+// 站页正文由 md 渲染、小程序正文由 blocks 渲染——r48 只咬 blocks basename↔磁盘实存、
+// r51/r59 只咬各侧磁盘实存——同篇正文图只改一侧（换图/增删/换序）后站页正文与小程序
+// 正文图集静默分裂，编译期无感。两侧依序抽 basename：长度 + 逐项 byte 全等（序咬），
+// video/poster 等非 img 块与非 webp 引用不在此面
+{
+  const imgSeqBad = [];
+  for (const t of cfgTrips) {
+    const mdPath = path.join(ROOT, `trip${t.id}.md`);
+    const md = fs.existsSync(mdPath) ? fs.readFileSync(mdPath, "utf8") : "";
+    const mdSeq = [...md.matchAll(/!\[[^\]]*\]\(([^)\s]+\.webp)/g)].map((m) => m[1].split("/").pop());
+    const blkSeq = ((DB.articles[String(t.id)] || {}).blocks || [])
+      .filter((b) => b.t === "img")
+      .map((b) => String(b.src || "").split("/").pop());
+    const same = mdSeq.length === blkSeq.length && mdSeq.every((x, i) => x === blkSeq[i]);
+    if (mdSeq.length === 0 || !same)
+      imgSeqBad.push(`trip${t.id} 图序 md(${mdSeq.length})≠blk(${blkSeq.length})`);
+  }
+  ok("S3 md blocks image sequence sync", imgSeqBad.length === 0, imgSeqBad.join(","));
+}
 // robots.txt：全放行 + 声明 sitemap 绝对地址（相对声明对跨域爬虫无效）
 const robotsTxt = fs.existsSync(path.join(ROOT, "robots.txt"))
   ? fs.readFileSync(path.join(ROOT, "robots.txt"), "utf8") : "";
