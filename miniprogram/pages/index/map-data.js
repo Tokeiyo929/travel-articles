@@ -5,8 +5,9 @@
 // <map> 的 markers/polyline/include-points 三件套。交通方式配色是品牌真源，
 // 页面与门禁同源引用。
 
-// flight 赭红与品牌强调色同源；train 石灰与旧 Canvas 航线配色同源
-const MODE_COLOR = { flight: "#a4452c", train: "#5b6470" };
+// flight 赭红与品牌强调色同源；train/bus 石灰与旧 Canvas 航线配色同源（陆路同族——
+// bus 夜行巴士贴地走与 train 语义同侧，视觉族一致、点按 toast 文案区分）
+const MODE_COLOR = { flight: "#a4452c", train: "#5b6470", bus: "#5b6470" };
 // 足迹轨迹：暖灰实线走廊，垫在航线下面（航线是「计划」，轨迹是「实际走过」）。
 // 分层语法（Strava/derive 热力图同款）：轨迹是纹理层——半透明宽线走廊，重复走过
 // 的路段经 alpha 叠加自然变深，概览视野读成「生活强度」而非逐点轨迹；航线是
@@ -229,11 +230,12 @@ function journeySegmentAtLine(lineIndex, lineBase, journeys) {
 }
 
 // 航段折线：一段一条 polyline。形态按语义分——flight 大圆弧采样（航旅纵横同款，
-// 中途向高纬鼓出）；train 贴地走，两点直连实线（京沪高铁画成弧线是形态错误）。
+// 中途向高纬鼓出）；train/bus 贴地走，两点直连实线（京沪高铁画成弧线是形态错误，
+// 夜行巴士同款陆路语义）。
 // 不带 arrowLine：弧线 49 采样点上沿段画箭头会挤成毛毛虫，航旅纵横本就是干净弧线
 function buildRoutes(journeys) {
   return (journeys || []).map((j) => ({
-    points: j.mode === "train"
+    points: j.mode === "train" || j.mode === "bus"
       ? [
           { latitude: j.from.lat, longitude: j.from.lng },
           { latitude: j.to.lat, longitude: j.to.lng }

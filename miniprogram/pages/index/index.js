@@ -88,7 +88,7 @@ Page({
     const idx = e && e.detail && e.detail.lineIndex != null ? e.detail.lineIndex : e.lineIndex;
     const j = journeySegmentAtLine(idx, this._lineBase, this._journeys);
     if (!j) return;
-    const tag = j.flight || (j.mode === "train" ? "列车" : "航班");
+    const tag = j.flight || (j.mode === "train" ? "列车" : j.mode === "bus" ? "巴士" : "航班");
     wx.showToast({ title: `${tag} · ${j.from.name}—${j.to.name}`, icon: "none" });
   },
   // 分享卡片（内容型小程序标配）：无声明时转发卡=默认截图+小程序名，无品牌语境；

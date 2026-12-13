@@ -148,12 +148,14 @@ function buildVisited() {
 
 // ---------- 行程（航班/车次） ----------
 
-const MODE_LABEL = { flight: "航班", train: "车次" };
+const MODE_LABEL = { flight: "航班", train: "车次", bus: "巴士" };
 
 function buildJourneys() {
   const raw = JSON.parse(fs.readFileSync(path.join(ROOT, "journeys.json"), "utf8"));
   const journeys = (raw.journeys || []).map((j) => ({
-    mode: j.mode === "train" ? "train" : "flight",
+    // 三值归一：bus 夜行巴士是陆路第三枚举（直连形态与 train 同侧），未知 mode 退
+    // flight 弧（ferry 等先例）
+    mode: j.mode === "train" || j.mode === "bus" ? j.mode : "flight",
     date: j.date || "",
     from: j.from,
     to: j.to,
@@ -161,7 +163,7 @@ function buildJourneys() {
     trip: j.trip || null
   }));
   journeys.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-  console.log(`[OK] journeys: ${journeys.length} 段（${journeys.filter((j) => j.mode === "flight").length} 飞 / ${journeys.filter((j) => j.mode === "train").length} 车）`);
+  console.log(`[OK] journeys: ${journeys.length} 段（${journeys.filter((j) => j.mode === "flight").length} 飞 / ${journeys.filter((j) => j.mode === "train").length} 车 / ${journeys.filter((j) => j.mode === "bus").length} 巴士）`);
   return { journeys, modeLabel: MODE_LABEL };
 }
 

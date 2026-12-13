@@ -52,7 +52,8 @@ ok("S0 map-data exports buildPolylines", typeof MD.buildPolylines === "function"
 ok("S0 map-data exports fitView", typeof MD.fitView === "function");
 ok(
   "S0 MODE_COLOR contract",
-  MD.MODE_COLOR && MD.MODE_COLOR.flight === "#a4452c" && MD.MODE_COLOR.train === "#5b6470"
+  MD.MODE_COLOR && MD.MODE_COLOR.flight === "#a4452c" && MD.MODE_COLOR.train === "#5b6470" &&
+    MD.MODE_COLOR.bus === "#5b6470"
 );
 // polyline 无独立 alpha 属性：半透明写进 color 的 8 位十六进制（#RRGGBBAA），
 // 0xc0 = 192/255 ≈ 0.75——走廊纹理，重复路段经 alpha 叠加自然变深（Strava 热力
@@ -277,10 +278,17 @@ for (const j of journeys) {
     break;
   }
   if (!isNum(j.from.lat) || !isNum(j.from.lng) || !isNum(j.to.lat) || !isNum(j.to.lng)) jOK = false;
-  if (j.mode !== "flight" && j.mode !== "train") jOK = false;
+  if (j.mode !== "flight" && j.mode !== "train" && j.mode !== "bus") jOK = false;
 }
 ok("S1 journeys from/to lat/lng + mode", jOK);
-ok("S1 modeLabel keys", !!DB.modeLabel && !!DB.modeLabel.flight && !!DB.modeLabel.train);
+ok("S1 modeLabel keys", !!DB.modeLabel && !!DB.modeLabel.flight && !!DB.modeLabel.train && !!DB.modeLabel.bus);
+// bus 段真实存在（trip4 大阪→东京夜行巴士 2024-12-13，轨迹 12-13 深夜关西机场→
+// 12-14 晨东京 220 点连续走廊）：buildJourneys 归一化只认 train/flight 时 bus 会被
+// 折成 flight 画成大圆弧——本断言钉死产物枚举不被归一化吞掉
+ok(
+  "S1 journeys has bus leg 大阪→东京",
+  (DB.journeys || []).some((j) => j.mode === "bus" && j.from.name === "大阪" && j.to.name === "东京")
+);
 
 // tracks: Neon track_points 全量（pull_trackpoints_all.py 120m 径向去抖 + DP55m 抽稀，
 // build 侧再二段 DP 600m 走廊抽稀 + 相邻同地衔接日 700m 合并），{date, points} 纯
@@ -435,17 +443,18 @@ ok(
 const prodTransit = MD.buildTransitMarkers ? MD.buildTransitMarkers(journeys, visited) : [];
 ok(
   "S1 transit markers count & ids",
-  prodTransit.length === 20 &&
+  prodTransit.length === 21 &&
     prodTransit.every((m, k) => m.id === visited.length + k &&
       m.iconPath === "/assets/transit-dot.png" && m.width === 12 && m.height === 12 &&
       m.anchor.x === 0.5 && m.anchor.y === 0.5 && !m.callout && !m.label && !!m.name),
   String(prodTransit.length)
 );
-// 点名抽核：莫斯科/伊斯坦布尔/迪拜/雅加达四处包络外经停城的名字必须真实在位
-// （20 个 name 里找得到这四处，防端点数据被静默换名后点名失效）
+// 点名抽核：莫斯科/伊斯坦布尔/迪拜/雅加达四处包络外经停城 + 上海（trip4 红眼航班
+// 端点新微点）的名字必须真实在位（21 个 name 里找得到这五处，防端点数据被静默
+// 换名后点名失效）
 ok(
   "S1 transit names spot check",
-  ["莫斯科", "伊斯坦布尔", "迪拜", "雅加达"].every((n) =>
+  ["莫斯科", "伊斯坦布尔", "迪拜", "雅加达", "上海"].every((n) =>
     prodTransit.some((m) => m.name === n)
   )
 );
@@ -592,7 +601,8 @@ ok(
 const FJ = [
   { mode: "flight", from: { lat: 35, lng: 100 }, to: { lat: 20, lng: -30 } },
   { mode: "train", from: { lat: 1, lng: 2 }, to: { lat: 3, lng: 4 } },
-  { mode: "ferry", from: { lat: 0, lng: 0 }, to: { lat: 1, lng: 1 } }
+  { mode: "ferry", from: { lat: 0, lng: 0 }, to: { lat: 1, lng: 1 } },
+  { mode: "bus", from: { lat: 5, lng: 5 }, to: { lat: 6, lng: 6 } }
 ];
 const FR = MD.buildRoutes ? MD.buildRoutes(FJ) : [];
 ok(
@@ -602,7 +612,7 @@ ok(
     Math.abs(FR[0].points[FR[0].points.length - 1].longitude + 30) < 1e-9
 );
 // 形态按语义分：flight 大圆弧 49 采样、ferry（未知 mode 同 flight 弧）49 采样、
-// train 贴地直连恰 2 点（京沪高铁画成弧线是形态错误）
+// train/bus 陆路贴地直连恰 2 点（京沪高铁画成弧线是形态错误；夜行巴士同款陆路）
 ok("S2 route flight arc 49 samples", FR[0] && FR[0].points.length === 49);
 ok("S2 route ferry (unknown mode) arc 49 samples", FR[2] && FR[2].points.length === 49);
 ok(
@@ -610,6 +620,11 @@ ok(
   FR[1] && FR[1].points.length === 2 &&
     Math.abs(FR[1].points[0].latitude - 1) < 1e-9 && Math.abs(FR[1].points[0].longitude - 2) < 1e-9 &&
     Math.abs(FR[1].points[1].latitude - 3) < 1e-9 && Math.abs(FR[1].points[1].longitude - 4) < 1e-9
+);
+ok(
+  "S2 route bus direct line 2 pts",
+  FR[3] && FR[3].points.length === 2 &&
+    Math.abs(FR[3].points[0].latitude - 5) < 1e-9 && Math.abs(FR[3].points[1].latitude - 6) < 1e-9
 );
 // 北半球西向航班大圆弧向高纬（北）鼓出，高于起讫直线中点（航旅纵横同款弧形）
 const ARC = MD.gcArc ? MD.gcArc(34.6937, 135.5023, 43.1155, 131.8855) : [];
@@ -623,9 +638,9 @@ ok(
   "S2 gcArc degenerate = 2 pts",
   MD.gcArc && MD.gcArc(1, 2, 1, 2).length === 2 && MD.gcArc(1, 2, 1, 2)[0].latitude === 1
 );
-ok("S2 route colors by mode", FR[0] && FR[0].color === "#a4452c" && FR[1] && FR[1].color === "#5b6470" && FR[2] && FR[2].color === "#a4452c");
+ok("S2 route colors by mode", FR[0] && FR[0].color === "#a4452c" && FR[1] && FR[1].color === "#5b6470" && FR[2] && FR[2].color === "#a4452c" && FR[3] && FR[3].color === "#5b6470");
 // 航线不带箭头：49 采样点上 arrowLine 沿段画箭头挤成毛毛虫（航旅纵横本就是干净弧线）
-ok("S2 route width no arrow", FR.length === 3 && FR.every((r) => r.width === 3 && !r.arrowLine));
+ok("S2 route width no arrow", FR.length === 4 && FR.every((r) => r.width === 3 && !r.arrowLine));
 // 轨迹线：走廊纹理层（宽 2 实线低透明——半透明写进 TRACK_COLOR 8 位色，无独立
 // alpha 属性）、扁平 [lat,lng] 对按下标转 {latitude,longitude}、不上箭头
 const FT = [
@@ -647,9 +662,9 @@ ok(
 const FP = MD.buildPolylines ? MD.buildPolylines(FJ, FT) : [];
 ok(
   "S2 polylines order tracks-under-routes",
-  FP.length === 4 && FP[0].dottedLine === false && FP[0].arrowLine === false &&
+  FP.length === 5 && FP[0].dottedLine === false && FP[0].arrowLine === false &&
     FP[0].color === MD.TRACK_COLOR && FP[0].width === MD.TRACK_STYLE.width &&
-    FP[3].width === 3 && !FP[3].arrowLine
+    FP[4].width === 3 && !FP[4].arrowLine && FP[4].color === "#5b6470"
 );
 // 生产数据装配量数
 const prodTracks = MD.buildTrackLines ? MD.buildTrackLines(tracks) : [];
