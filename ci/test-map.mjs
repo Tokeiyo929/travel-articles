@@ -2721,6 +2721,74 @@ else
     imgLazyBad = `img lazy eval 异常: ${e.message}`;
   }
 ok("S3 trip img lazy error-alt", imgLazyBad === "", imgLazyBad);
+// r109——站端 trip.js setupLightbox 灯箱交互行为级对账（图文点开大图唯一交互链
+// 四行为：点图开箱+src/alt 吃点击图、点箱关、Esc 关、双守卫静默——非 img 点击与
+// contains 外图都不进箱）。动机——任一漂移直接挂大图可见性：守卫删则非 img 点击
+// 解引用 null 崩（closest 失配下 img 为 null，src 赋值行首读 .src 即 TypeError）、
+// src 赋值丢则开箱空图（alt '' 兜底链同挂）、open 增删丢则开箱不可见或关不掉——
+// 编译期无感（2241 行 css-token 面 .lightbox.open 只咬类名 token 被样式表覆盖、
+// 2252 行 class-token 静态面只咬 className/classList.add 字面量收集、3273 行注释
+// 明言 querySelector('img') 是动态灯箱面豁免死 id 面——灯箱运行时行为唯本断言咬）。
+// 取证——grep 既有断言面（[[gate-new-assertion-must-grep-existing]] 纪律）：
+// r85 wrapFigures/r86 标题降级/r87 front-matter/r92 showError/r93 img lazy 全撤
+// （loadMarkdown 族五面已咬，本断言灯箱族）；主体取证——失效态三形态单行实测产出
+// 确定性（守卫删→非 img 态 TypeError 崩、src 丢→[1,"","A1"]、open 丢→[0,...]|
+// [-1,...] 负计数确定性伪影、负控括号包裹→行为等价），红绿走人为失效态。
+
+// ---- r109: site trip.js setupLightbox lightbox interaction (behavior gate) ----
+const lbSeg = tripSrc.match(/function setupLightbox\(\) \{[\s\S]*?\n    \}/);
+let lbBad = "";
+let lbGot = "";
+const lbIMGA = { src: "p1.jpg", alt: "A1" };
+const lbIMGB = { src: "p2.jpg", alt: "" };
+const lbIMGC = { src: "p3.jpg", alt: "C3" };
+if (!lbSeg) {
+  lbBad = "setupLightbox \u51fd\u6570\u4f53\u672a\u5339\u914d";
+} else {
+  try {
+    const lbBody = lbSeg[0].replace("function setupLightbox() {", "").replace(/\n    \}$/, "");
+    const lbFn = eval("(function (document, contentContainer) {" + lbBody + "\n})");
+    const lbRun = (contains) => {
+      const boxImg = { src: "", alt: "" };
+      let open = 0;
+      const box = {
+        className: "", innerHTML: "",
+        classList: {
+          add: (c) => { if (c === "open") open++; },
+          remove: (c) => { if (c === "open") open--; },
+        },
+        addEventListener: (t, fn) => { box["h_" + t] = fn; },
+        querySelector: (s) => (s === "img" ? boxImg : null),
+      };
+      const doc = {
+        createElement: () => box, body: { append: () => {} },
+        addEventListener: (t, fn) => { doc["h_" + t] = fn; },
+      };
+      const cc = {
+        addEventListener: (t, fn) => { cc["h_" + t] = fn; },
+        contains: (el) => contains(el),
+      };
+      lbFn(doc, cc);
+      const rec = () => [open, boxImg.src, boxImg.alt];
+      const recs = [];
+      cc.h_click({ target: { closest: () => lbIMGA } }); recs.push(rec());
+      box.h_click(); recs.push(rec());
+      cc.h_click({ target: { closest: () => lbIMGB } }); recs.push(rec());
+      doc.h_keydown({ key: "Escape" }); recs.push(rec());
+      doc.h_keydown({ key: "a" }); recs.push(rec());
+      cc.h_click({ target: { closest: () => null } }); recs.push(rec());
+      cc.h_click({ target: { closest: () => lbIMGC } }); recs.push(rec());
+      return recs.map((r) => JSON.stringify(r)).join("|");
+    };
+    lbGot = lbRun((el) => el === lbIMGA || el === lbIMGB);
+    const lbExpect = "[1,\"p1.jpg\",\"A1\"]|[0,\"p1.jpg\",\"A1\"]|[1,\"p2.jpg\",\"\"]|[0,\"p2.jpg\",\"\"]|[0,\"p2.jpg\",\"\"]|[0,\"p2.jpg\",\"\"]|[0,\"p2.jpg\",\"\"]";
+    if (lbGot !== lbExpect) lbBad = "\u706f\u7bb1\u4ea4\u4e92\u6f02\u79fb: " + lbGot;
+  } catch (e) {
+    lbBad = "setupLightbox eval/\u8fd0\u884c\u5f02\u5e38: " + e.message;
+  }
+}
+ok("S3 trip setupLightbox behavior", lbBad === "", lbBad);
+
 
 // ---- S3/S4 css url targets (r56) ----
 // CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
