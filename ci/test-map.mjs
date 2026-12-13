@@ -84,7 +84,7 @@ ok("S0 map-data exports buildGlowLines", typeof MD.buildGlowLines === "function"
 // anchor 0.5/0.5 圆点中心即城市坐标；24px 光晕点（触达面积 16→24 翻倍，重量集中芯）
 ok(
   "S0 MARKER_STYLE contract (halo dot 24px)",
-  MD.MARKER_STYLE && MD.MARKER_STYLE.icon === "/assets/marker-dot.png" &&
+  MD.MARKER_STYLE && MD.MARKER_STYLE.iconPath === "/assets/marker-dot.png" &&
     MD.MARKER_STYLE.width === 24 && MD.MARKER_STYLE.height === 24 &&
     MD.MARKER_STYLE.anchor && MD.MARKER_STYLE.anchor.x === 0.5 && MD.MARKER_STYLE.anchor.y === 0.5
 );
@@ -165,7 +165,7 @@ ok(
 // （「住过的地方」与「路过的地方」分层），无 callout/label 保持全页 declutter
 ok(
   "S0 TRANSIT_STYLE contract",
-  MD.TRANSIT_STYLE && MD.TRANSIT_STYLE.icon === "/assets/transit-dot.png" &&
+  MD.TRANSIT_STYLE && MD.TRANSIT_STYLE.iconPath === "/assets/transit-dot.png" &&
     MD.TRANSIT_STYLE.width === 12 && MD.TRANSIT_STYLE.height === 12 &&
     MD.TRANSIT_STYLE.anchor && MD.TRANSIT_STYLE.anchor.x === 0.5 && MD.TRANSIT_STYLE.anchor.y === 0.5
 );
@@ -215,7 +215,7 @@ ok(
     "S0 buildTransitMarkers id base contract",
     TM.length === 2 && TM[0].id === 1 && TM[1].id === 2 &&
       TM[0].name === "X" && TM[1].name === "Y" &&
-      TM.every((m) => m.icon === "/assets/transit-dot.png" && m.width === 12 && m.height === 12 &&
+      TM.every((m) => m.iconPath === "/assets/transit-dot.png" && m.width === 12 && m.height === 12 &&
         m.anchor.x === 0.5 && m.anchor.y === 0.5 && !m.callout && !m.label)
   );
 }
@@ -437,7 +437,7 @@ ok(
   "S1 transit markers count & ids",
   prodTransit.length === 20 &&
     prodTransit.every((m, k) => m.id === visited.length + k &&
-      m.icon === "/assets/transit-dot.png" && m.width === 12 && m.height === 12 &&
+      m.iconPath === "/assets/transit-dot.png" && m.width === 12 && m.height === 12 &&
       m.anchor.x === 0.5 && m.anchor.y === 0.5 && !m.callout && !m.label && !!m.name),
   String(prodTransit.length)
 );
@@ -530,7 +530,7 @@ ok(
   "S1 markers sized by days tiers",
   prodMarkers.length > 0 && prodMarkers.every((m, i) => {
     const tier = visited[i].days >= 4 ? 32 : visited[i].days >= 2 ? 28 : 24;
-    return m.icon === "/assets/marker-dot.png" && m.width === m.height &&
+    return m.iconPath === "/assets/marker-dot.png" && m.width === m.height &&
       [24, 28, 32].includes(m.width) && m.width === tier && m.anchor.x === 0.5;
   })
 );

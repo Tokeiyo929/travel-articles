@@ -29,7 +29,7 @@ const GLOW_STYLE = { width: 6, dottedLine: false };
 // 真机点不准；24px 光晕点把视觉面积翻倍且重量仍集中在芯。assets 由 gen_marker.py
 // 生成（96x96 = 显示 24px 的 4 倍），anchor 0.5/0.5 圆点中心即城市坐标
 const MARKER_STYLE = {
-  icon: "/assets/marker-dot.png",
+  iconPath: "/assets/marker-dot.png",
   width: 24,
   height: 24,
   anchor: { x: 0.5, y: 0.5 }
@@ -181,7 +181,7 @@ function buildMarkers(visited) {
 // 过滤——与 build.js buildVisited 的 40km 记天半径同语义，一个「城市级半径」
 // 贯穿两端，别名城市不会与到访点叠出双点
 const TRANSIT_STYLE = {
-  icon: "/assets/transit-dot.png",
+  iconPath: "/assets/transit-dot.png",
   width: 12,
   height: 12,
   anchor: { x: 0.5, y: 0.5 }
