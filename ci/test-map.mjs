@@ -1748,6 +1748,43 @@ else
   }
 ok("S3 index trip sort newest-first", sortBad === "", sortBad);
 
+// r85: trip.js wrapFigures 图片转 figure 行为级对账（站页正文渲染转换链）。
+// loadMarkdown 把 marked.parse+标题升级后的 html 经 wrapFigures 再 sanitize 后
+// 插正文——r83 只咬「innerHTML 必经 DOMPurify.sanitize」，wrapFigures 转换行为
+// 无人咬：正则 \s* 删掉后 <p> <img 带空格段不再包 figure（图注样式静默退化）、
+// figcaption 三元空 alt 分支删掉后空图注产出空 <figcaption></figcaption> 节点、
+// /g 标记丢失后多图只包首个——编译期无感（r50 只咬 data-markdown 数据源自引用、
+// S1 只咬 md 媒体磁盘面、r83 只咬 sanitize 守卫——转换行为唯本断言咬）。行为级：
+// 提取函数体（function wrapFigures 全文件 1 次唯一锚，到首个顶层 4 空格 \n    }
+// 闭花括号——函数体内 8+ 空格缩进不碰撞），gate 内 eval 实跑（严格模式 ESM 用
+// eval(body+";wrapFigures") 末尾表达式带函数出作用域，r82/r84 同族），五用例
+// 对账：正常图注包 figure+figcaption、空 alt 只包 figure 无 figcaption、行内图
+// 原样通过（仅独立成段）、<p> <img 带空格段仍包（\s* 面）、双图逐个（/g 面）
+let wrapBad = "";
+const wrapFn = tripSrc.match(/function wrapFigures\(html\) \{[\s\S]*?\n    \}/);
+if (!wrapFn) wrapBad = "wrapFigures 函数体未匹配";
+else
+  try {
+    const wrap = eval(wrapFn[0] + "\n;wrapFigures");
+    const cases = [
+      ['<p><img src="a.jpg" alt="图注"></p>', '<figure><img src="a.jpg" alt="图注"><figcaption>图注</figcaption></figure>'],
+      ['<p><img src="a.jpg" alt=""></p>', '<figure><img src="a.jpg" alt=""></figure>'],
+      ['<p>文字<img src="a.jpg" alt="x"></p>', '<p>文字<img src="a.jpg" alt="x"></p>'],
+      ['<p> <img src="a.jpg" alt="x"> </p>', '<figure><img src="a.jpg" alt="x"><figcaption>x</figcaption></figure>'],
+      ['<p><img src="a.jpg" alt="A"></p><p><img src="b.jpg" alt="B"></p>', '<figure><img src="a.jpg" alt="A"><figcaption>A</figcaption></figure><figure><img src="b.jpg" alt="B"><figcaption>B</figcaption></figure>'],
+    ];
+    for (let i = 0; i < cases.length; i++) {
+      const got = wrap(cases[i][0]);
+      if (got !== cases[i][1]) {
+        wrapBad = `wrapFigures 行为漂移 用例${i + 1}: got=${JSON.stringify(got)} 期望=${JSON.stringify(cases[i][1])}`;
+        break;
+      }
+    }
+  } catch (e) {
+    wrapBad = `wrapFigures eval 异常: ${e.message}`;
+  }
+ok("S3 trip wrapFigures wraps standalone images", wrapBad === "", wrapBad);
+
 // ---- S3/S4 css url targets (r56) ----
 // CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
 // 磁盘实存，css 文件内部 url() 无人咬——vendor/fontawesome/all.min.css 引
