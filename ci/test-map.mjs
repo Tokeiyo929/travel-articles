@@ -362,6 +362,24 @@ for (const t of DB.trips || []) {
   }
 }
 ok("S1 md/js media set parity", mdJsSetOk, mdJsSetBad);
+// articles cover disk inventory（r51）：cover 是 trips/articles 元数据字段，
+// 不在 md 块流内——r48 parity 只对块内 img/vsrc/vposter、r36 rebuild 不验图
+// 实存，cover 404 时首页列表卡 / next-card / og:image 消费点破图且无感。
+// 只咬本站 URL（剥 origin 后磁盘实存），其他 origin 外链豁免（r48 同豁免语义）
+let coverOk = true, coverBad = "";
+const coverCheck = (id, c) => {
+  if (coverOk) {
+    if (typeof c !== "string" || !/^https?:\/\/tokeiyo929\.github\.io\//.test(c)) {
+      coverOk = false; coverBad = `trip${id} cover not local URL: ${String(c).slice(0, 40)}`; return;
+    }
+    // URL 首段 travel-articles/ 是 Pages 项目路径，磁盘根即仓库——剥掉
+    const p = c.replace(/^https?:\/\/[^/]+\//, "").replace(/^travel-articles\//, "");
+    if (!fs.existsSync(path.join(ROOT, p))) { coverOk = false; coverBad = `trip${id} cover missing ${p}`; }
+  }
+};
+for (const t of DB.trips || []) coverCheck(t.id, t.cover);
+for (const [id, a] of Object.entries(DB.articles || {})) coverCheck(id, a.cover);
+ok("S1 articles cover disk inventory", coverOk, coverBad);
 const visited = DB.visited || [];
 ok("S1 visited >= 7 cities", visited.length >= 7, String(visited.length));
 let vOK = true;
