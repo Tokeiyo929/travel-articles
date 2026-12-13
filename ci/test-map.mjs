@@ -1249,6 +1249,25 @@ for (const b of readmeSrc.matchAll(/```[^\n]*\n([\s\S]*?)```/g)) {
 }
 ok("S3 README referenced files all exist", readmeBad.length === 0, readmeBad.join(","));
 
+// 示例篇号对账（r41）：README 围栏示例命令硬编码 tripN.md（lint_trip.py/
+// create_trip.py 照着跑的对象）——r37 index og:image 同族的最新篇手工同步面：
+// 发新篇忘改时示例静默指向旧篇，r35 只查文件实存（tripN.md 永远在库）零反应。
+// 对账：围栏内具体篇号必须 == config date 最新一篇；tripN 占位不算（r35 同款
+// 排除），围栏内一个具体篇号都没有也算红（示例要能照着跑）。
+const newestNo = socialTripPages
+  .slice()
+  .sort((a, b) => (socialCfgByLink[a]?.date || "").localeCompare(socialCfgByLink[b]?.date || ""))
+  .at(-1)
+  .match(/^trip(\d+)\.html$/)[1];
+const fenceTripNos = [];
+for (const b of readmeSrc.matchAll(/```[^\n]*\n([\s\S]*?)```/g))
+  for (const m of b[1].matchAll(/\btrip(\d+)\.md\b/g)) fenceTripNos.push(m[1]);
+ok(
+  "S3 README example targets newest trip",
+  fenceTripNos.length > 0 && fenceTripNos.every((n) => n === newestNo),
+  `fenced tripN.md = ${fenceTripNos.join(",") || "(none)"}, newest = trip${newestNo}`
+);
+
 // ---- S4 retirement ----
 for (const f of ["map-logic.js", "map-draw.js", "map-gesture.js", "map-frame.js"]) {
   ok("S4 retired " + f, !fs.existsSync(path.join(IDX, f)));
