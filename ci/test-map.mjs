@@ -1533,6 +1533,54 @@ for (let i = 0; i < branchTs.length; i++) {
 }
 ok("S4 section required field inventory", reqBad.length === 0, reqBad.join(","));
 
+// ---- S4 数据键消费对账（r52'）：build 产物顶层键 ↔ 消费侧字段读取 ----
+// 动机：r43 咬 wxml 根字段在 page.js data 存在、r47 咬 blocks 子字段——中间面：
+// trip.js loadTrip 原样透传 DB.articles[id]（trip: trip 无重组），数据键改名后
+// trip.X 渲染 undefined 字样、分享卡空标题破图；r43 只查 page.js 侧字段名存在
+// （数据键漂移后 data.trip 仍在）照绿，r36 rebuild 咬的是产物↔生成器自洽
+// （生成器改键名后产物跟着变，自洽照绿）——两层都咬不住。真源
+// trips-config.json 是站页 index.js 直接 fetch 消费的另一个同构面（link/excerpt
+// 键，articles.js 没有 link）。消费读取只取字面量三个形态（\btrip\.X\b /
+// \bnext\.X\b / \bt\.X\b；b.t === "img" 的 t 后无点不匹配、b.src 不在提取面，
+// wx:for="{{trip.spots}}" 同咬）；行注释剥掉再提取（两个消费文件均无
+// https://，剥 // 安全）。数据侧三组键集各自要求同构（build.js/create_trip.py
+// 同构生成——某篇缺键/多键漂移同样红）；trip.* 归 articles 段键集（含 blocks），
+// next.*/t.* 归 trips 段键集，站页 index.js 全量归 trips-config.json 键集。
+// 反向死键方向（数据侧有键无人读）不咬：excerpt 在小程序侧无人消费是正常态
+// （share 卡/列表卡各取所需），同族留给后续轮。
+const stripCommentsOneLine = (s) => s.replace(/\/\/.*$/gm, "");
+const mpTripWxml = stripCommentsOneLine(fs.readFileSync(path.join(MP, "pages", "trip", "trip.wxml"), "utf8"));
+const mpTripJsSrc = stripCommentsOneLine(fs.readFileSync(path.join(MP, "pages", "trip", "trip.js"), "utf8"));
+const mpIdxJs = stripCommentsOneLine(fs.readFileSync(path.join(ROOT, "index.js"), "utf8"));
+const dkAllSame = (rows) => new Set(rows.map((r) => Object.keys(r).sort().join(","))).size === 1;
+const dkMpTrips = DB.trips || [];
+const dkMpArticles = Object.values(DB.articles || {});
+const dkCfgTrips = JSON.parse(fs.readFileSync(path.join(ROOT, "trips-config.json"), "utf8")).trips || [];
+const dkBad = [];
+if (!dkAllSame(dkMpTrips)) dkBad.push("articles.js trips 键集不同构");
+if (!dkAllSame(dkMpArticles)) dkBad.push("articles.js articles 键集不同构");
+if (!dkAllSame(dkCfgTrips)) dkBad.push("trips-config.json 键集不同构");
+const dkMpTripsKeys = new Set(Object.keys(dkMpTrips[0] || {}));
+const dkMpArtKeys = new Set(Object.keys(dkMpArticles[0] || {}));
+const dkCfgKeys = new Set(Object.keys(dkCfgTrips[0] || {}));
+const dkCollect = (src, names) => {
+  const out = [];
+  for (const n of names) for (const m of src.matchAll(new RegExp(`\\b${n}\\.([A-Za-z_][A-Za-z0-9_]*)`, "g"))) out.push([n, m[1]]);
+  return out;
+};
+for (const [n, f] of dkCollect(mpTripWxml, ["trip", "next"])) {
+  const pool = n === "trip" ? dkMpArtKeys : dkMpTripsKeys;
+  if (!pool.has(f)) dkBad.push(`trip.wxml {{${n}.${f}}} 无数据键`);
+}
+for (const [n, f] of dkCollect(mpTripJsSrc, ["trip", "next", "t"])) {
+  const pool = n === "trip" ? dkMpArtKeys : dkMpTripsKeys;
+  if (!pool.has(f)) dkBad.push(`trip.js ${n}.${f} 无数据键`);
+}
+for (const [n, f] of dkCollect(mpIdxJs, ["trip", "t"])) {
+  if (!dkCfgKeys.has(f)) dkBad.push(`index.js ${n}.${f} 无数据键`);
+}
+ok("S4 data key consumption inventory", dkBad.length === 0, dkBad.join(", "));
+
 // ---- S5 站页 DOM id 契约（r49）：wxml 根字段洞（r43）的站页同构静默面 ----
 // trip.js/index.js getElementById 引用 id 在对应 HTML 不存在 → null 解引用运行时
 // 炸，站页无编译器咬（删 HTML 元素忘改 JS / 改 JS 变量名忘改 HTML 双向同族）。
