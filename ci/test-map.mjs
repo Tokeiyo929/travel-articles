@@ -1256,6 +1256,39 @@ for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.md$/.test(f))) {
 }
 ok("S3 site assets all exist on disk", assetBad.length === 0, assetBad.join(","));
 
+// ---- S3/S4 css url targets (r56) ----
+// CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
+// 磁盘实存，css 文件内部 url() 无人咬——vendor/fontawesome/all.min.css 引
+// webfonts 六件字体，改名或漏入库后 css 本体照常 200、全站图标方块化编译期无感。
+// 小程序 wxss 同规则（background-image 引包内图，url 相对 wxss 所在目录），两页
+// 零 url 现状只是面干净不是豁免。data:/绝对 URL/# 片段/CSS 变量不落磁盘语义跳过；
+// query 串剥掉后对账（磁盘文件无 query 维度）
+const cssUrlBad = [];
+const collectCssUrls = (bad, label, cssPath, baseDir) => {
+  const txt = fs.readFileSync(cssPath, "utf8");
+  for (const m of txt.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)) {
+    const u = m[2].trim();
+    if (/^(https?:|data:|#)/.test(u) || u.startsWith("var(")) continue;
+    const target = u.split("#")[0].split("?")[0];
+    if (!target) continue;
+    if (!fs.existsSync(path.join(baseDir, target))) bad.push(`${label} -> ${u}`);
+  }
+};
+for (const cf of ["index.css", "trip.css", "vendor/fontawesome/all.min.css"])
+  collectCssUrls(cssUrlBad, cf, path.join(ROOT, cf), path.dirname(path.join(ROOT, cf)));
+ok("S3 css url targets exist on disk", cssUrlBad.length === 0, cssUrlBad.join(","));
+
+const wxssUrlBad = [];
+const scanWxss = [[path.join(MP, "app.wxss"), "app.wxss"]];
+for (const d of fs.readdirSync(path.join(MP, "pages"), { withFileTypes: true }))
+  if (d.isDirectory())
+    scanWxss.push([path.join(MP, "pages", d.name, d.name + ".wxss"), `pages/${d.name}/${d.name}.wxss`]);
+for (const [wf, label] of scanWxss) {
+  if (!fs.existsSync(wf)) continue;
+  collectCssUrls(wxssUrlBad, `miniprogram/${label}`, wf, path.dirname(wf));
+}
+ok("S4 wxss url targets exist on disk", wxssUrlBad.length === 0, wxssUrlBad.join(","));
+
 // ---- S3 404 page (r34) ----
 // GitHub Pages 项目站的未匹配路径由 404.html 接管：缺省时 GitHub 默认 404 页
 // 脱离站点风格与 CSP 授权面，且访客没有回首页的路。守卫钉死存在性/授权面/回流
@@ -1455,11 +1488,13 @@ for (const d of fs.readdirSync(path.join(MP, "pages"), { withFileTypes: true }))
   for (const t of used) usedAll.add(t);
   const css = fs.readFileSync(path.join(MP, "pages", d.name, d.name + ".wxss"), "utf8");
   const dead = new Set();
-  for (const m of css.matchAll(/\.([A-Za-z_][A-Za-z0-9_-]*)/g))
+  // url(...) 括号内容先剥（r56 探针实锤：url("img/a.png") 的文件名 .png 被
+  // .token 正则当选择器抓成假死规则——wxss 引包内图后 r45 必假红，提取面收口）
+  for (const m of css.replace(/url\([^)]*\)/g, "").matchAll(/\.([A-Za-z_][A-Za-z0-9_-]*)/g))
     if (!used.has(m[1])) dead.add(m[1]);
   for (const t of dead) deadCss.push(`${d.name}.wxss .${t}`);
 }
-for (const m of appCss.matchAll(/\.([A-Za-z_][A-Za-z0-9_-]*)/g))
+for (const m of appCss.replace(/url\([^)]*\)/g, "").matchAll(/\.([A-Za-z_][A-Za-z0-9_-]*)/g))
   if (!usedAll.has(m[1])) deadCss.push(`app.wxss .${m[1]}`);
 ok("S4 wxss dead rule inventory", deadCss.length === 0, deadCss.join(","));
 
