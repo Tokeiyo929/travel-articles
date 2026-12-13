@@ -1561,6 +1561,76 @@ try {
   ixShareBad = "index \u5206\u4eab\u5361\u5f02\u5e38: " + e.message;
 }
 ok("S3 mp index share title", ixShareBad === "", ixShareBad);
+// r108——mp trip.js onShareAppMessage 转发卡三件套行为级对账（转发卡唯一出
+// 口：title 吃 trip.title→卡标题、path 吃 _tripId→冷落地参数、imageUrl 吃
+// trip.cover→卡图，r103 onLoad 兜底链的入参供给端；r106 已咬朋友圈通道、
+// 本断言咬转发通道对称面）。选面教训——先探 onPageScroll 后撞 r100 已咬
+// （「S3 mp trip onPageScroll backtop」1336 行），段文撤弃重选；[[gate-new-
+// assertion-must-grep-existing]] 的 grep 必须对全量 ok( 断言名清单做，不能只
+// 对变量/锚点串。
+// 动机——三件任一漂移直接挂转发冷落地：title 换源 trip.id 则卡标题显形内部
+// id（转发出去给好友看的是 "t9" 串）、path 已被 r21 字面锁死（换源类死出口撞
+// r21 双红不选，本断言只比对不设 path 出口）、imageUrl 换源则卡图错（好友看
+// 到的是标题文本图）、trip 源换 this.data.sections 则 title/imageUrl 解引用
+// undefined——JSON 序列化静默丢键，微信原生回退默认卡（标题变小程序名、图变
+// logo）——编译期无感（r21 只咬 path 字面、r106 只咬朋友圈通道、loadTrip 70
+// 行 setNavigationBarTitle 共用 title: trip.title 字面但语义异面，转发卡唯本断言咬）。
+// 取证——grep 既有断言面（[[gate-new-assertion-must-grep-existing]] 纪律，
+// 全量 ok( 清单核对后选面）：r21 path 字面（撤——path 出口不设）、r106
+// onShareTimeline 三件套（撤——朋友圈通道、本断言转发通道）、r97 loadTrip
+// 派生（撤——装载侧）、r103 onLoad（撤——路由侧）、70 行 title: trip.title
+// 字面 3x 共用（切片内替换自证规避）；主体取证——失效态三形态单行实测产出
+// 确定性（title 换源→"t9"、imageUrl 换源→"T1"、trip 源崩→title/imageUrl
+// 键静默消失、负控括号包裹→行为等价），红绿走人为失效态。
+// 机制——ci/test-map.mjs 新增 S3 mp trip onShareAppMessage forward（紧贴
+// r107 index share 段同族，复用 mpTripSrc）：头 onShareAppMessage() { split
+// 计数=1 唯一性先证、indexOf("\n  },") 收口（无正则零反斜杠，r99 加强版），
+// eval 改装 function ()（无自由变量，ctx 由 fn.call 绑定 mock——data.trip
+// 三字段+data.sections+_tripId，r106 同款），gate 内单态整对象全串比对
+// {"title":"T1","path":"/pages/trip/trip?id=t9","imageUrl":"c1.jpg"}（JSON
+// 书写序按 return 三行确定），任一漂移报文带 got 直指，提取失败/eval 异常
+// try/catch 转 fwBad 直指。
+// 红绿验证——绿基线 219/0（r107 218 +1 恰本断言）。
+// 死出口——A title 换源：app 体切片内 title: trip.title,→title: trip.id,
+// （文件级 3x 三处共用、切片内 1 次自证——r103 教训切片内计数）恰 1 红直指
+// （218 pass / 1 fail 计数取证；独占面实锤：r21 path 字面/r106 朋友圈卡/r97
+// 装载侧全绿不咬转发卡；「转发卡漂移: {"title":"t9",...}」直指——与单行实测
+// 同串，卡标题显内部 id）；B imageUrl 换源：app 体切片内 imageUrl:
+// trip.cover→imageUrl: trip.title（文件级 2x 双卡共用、切片内 1 次）恰 1 红
+// 直指（「转发卡漂移: {..."imageUrl":"T1"}」直指——卡图错）；C trip 源崩：
+// app 体切片内 const trip = this.data.trip;→const trip = this.data.sections;
+// （文件级 2x 双方法共用、切片内 1 次）恰 1 红直指（「转发卡漂移:
+// {"path":"..."}」直指——title/imageUrl 解引用 undefined 键静默消失、卡退
+// 默认标题与默认图）；负控 D 等价改写：app 体切片内 title: trip.title,→
+// title: (trip.title),（括号包裹纯语法等价；不动 path 行避 r21 字面假红）恒
+// 219/0——等价重构不假红（行为级对账纪律防字面锚脆断，r82~r107 同款）。
+// 三出口红条数各恰 1（gate 218 pass / 1 fail 计数取证），四出口还原均 219/0，
+// 探针零残留（git status 只剩门禁、trip.js checkout 零 diff、restore clean）。
+// 等价性——纯门禁层：ci/test-map.mjs +40，README/trip*.md/trip*.html/
+// articles.js/trips-config/visited-cities/index.js/index.css/trip.css/
+// miniprogram 其余零涉，不上传微信（无产品变化）；站页断言随 push 上 Pages，
+// ci 在 r36 触发面首跑应 rebuild 零 diff。
+// r108 机制段——报文/期望串 \u 转义保持纯 ASCII 落盘（r105 直传教训）。
+const fwH = "onShareAppMessage() {";
+let fwBad = "";
+try {
+  if (mpTripSrc.split(fwH).length - 1 !== 1) throw new Error("onShareAppMessage \u5934\u4e0d\u552f\u4e00");
+  const fwI = mpTripSrc.indexOf(fwH);
+  const fwJ = mpTripSrc.indexOf("\n  },", fwI);
+  if (fwJ < 0) throw new Error("onShareAppMessage \u6536\u53e3\u672a\u5339\u914d");
+  const fwFn = eval("(function () {" + mpTripSrc.slice(fwI + fwH.length, fwJ) + "})");
+  const fwRun = () => {
+    const c = { data: { trip: { title: "T1", id: "t9", cover: "c1.jpg" }, sections: ["s1"] }, _tripId: "t9" };
+    return JSON.stringify(fwFn.call(c));
+  };
+  const fwExp = JSON.stringify({ title: "T1", path: "/pages/trip/trip?id=t9", imageUrl: "c1.jpg" });
+  const fwG1 = fwRun();
+  if (fwG1 !== fwExp) fwBad = "\u8f6c\u53d1\u5361\u6f02\u79fb: " + fwG1;
+} catch (e) {
+  fwBad = "\u8f6c\u53d1\u5361\u5f02\u5e38: " + e.message;
+}
+ok("S3 mp trip onShareAppMessage forward", fwBad === "", fwBad);
+
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
