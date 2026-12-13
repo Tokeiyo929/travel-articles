@@ -24,9 +24,17 @@ const mini = await automator.connect({ wsEndpoint: "ws://127.0.0.1:9420" });
 // mini.screenshot 能截到——断言截图文件落盘即交互证据，无视觉断言（toast 文案
 // 由门禁 S3 字面量断言兜住）
 async function tap(method, arg, name) {
+  // DevTools 长活自动化窗口实测怪癖：默认时长(1500ms)的原生 toast 撑不到 +400ms
+  // 截图（四案例差分 ci/tmp-toast-probe.mjs：直调默认时长无 toast、显式 duration
+  // 3000 出画），这里 capture 前猴子补丁强制 duration 3000——只影响取证截图，
+  // 线上真机默认 1500ms 产品行为不变
   await mini.evaluate((m, a) => {
     const pages = getCurrentPages();
-    pages[pages.length - 1][m](a);
+    const pg = pages[pages.length - 1];
+    const orig = wx.showToast.bind(wx);
+    wx.showToast = (o) => orig(Object.assign({}, o, { duration: 3000 }));
+    pg[m](a); // onMarkerTap/onLineTap 同步调用 showToast，补丁即撤
+    wx.showToast = orig;
   }, method, arg);
   await new Promise((r) => setTimeout(r, 600));
   await mini.screenshot({ path: `ci/out/${name}.png` });

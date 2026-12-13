@@ -296,7 +296,18 @@ function buildPolylines(journeys, tracks, glowTracks) {
 // 并入点集撑出视口；纬度 ±85/经度 ±180 clamp 防越界。
 // journeys 缺省退纯城市包络（向后兼容单参调用）
 const FIT_PAD = 0.12;
-function fitView(visited, journeys) {
+// 最小缩放视口几何：scale 3 一屏世界宽 2048px（ci/probe-region.mjs getRegion 实测：
+// 390px 视口容纳 68.51° 经度 = 5.689 px/° = 2048/360），即每逻辑像素对应 360/2048
+// 度经度。include-points 请求的全量包络（含 12% 外扩）宽过 5.689×windowWidth 度时
+// 地图钳在 scale 3——真机 scale 下限 3，钳制不可越，弧线全量入画与到访点框定在该
+// 视野下不可兼得。且钳制下组件的居中不受控：实测全量包络仍按包络经度中心居中
+// （84.31°E 精确吻合包络中心），7 个到访点被挤进屏幕右缘 1/4、莫斯科/东京/大阪/
+// 符拉迪沃斯托克整点出画，首帧 3/4 是空旷内陆。装不下时退「到访点框定」：弧线
+// 照常绘制、端点出画是「网络延伸到屏外」的诚实信号（Google Maps fitBounds 最小
+// 缩放钳制同款行为），画得下才走全量几何包络。windowWidth 缺省视作无穷宽（老
+// 调用/门禁沙盒保持全量包络语义）
+const MIN_ZOOM_PX_PER_DEG = 2048 / 360;
+function fitView(visited, journeys, windowWidth) {
   const pts = (visited || []).map((c) => ({ latitude: c.lat, longitude: c.lng }));
   const arcPts = (journeys || []).flatMap((j) =>
     j.mode === "train"
@@ -306,27 +317,34 @@ function fitView(visited, journeys) {
         ]
       : gcArc(j.from.lat, j.from.lng, j.to.lat, j.to.lng)
   );
-  const all = [...pts, ...arcPts];
-  const minLat = Math.min(...all.map((p) => p.latitude));
-  const maxLat = Math.max(...all.map((p) => p.latitude));
-  const minLng = Math.min(...all.map((p) => p.longitude));
-  const maxLng = Math.max(...all.map((p) => p.longitude));
-  const padLat = (maxLat - minLat) * FIT_PAD, padLng = (maxLng - minLng) * FIT_PAD;
-  const corners = [
-    [minLat - padLat, minLng - padLng],
-    [minLat - padLat, maxLng + padLng],
-    [maxLat + padLat, minLng - padLng],
-    [maxLat + padLat, maxLng + padLng]
-  ].map(([la, ln]) => ({
-    latitude: Math.max(-85, Math.min(85, la)),
-    longitude: Math.max(-180, Math.min(180, ln))
-  }));
+  const view = (points) => {
+    const minLat = Math.min(...points.map((p) => p.latitude));
+    const maxLat = Math.max(...points.map((p) => p.latitude));
+    const minLng = Math.min(...points.map((p) => p.longitude));
+    const maxLng = Math.max(...points.map((p) => p.longitude));
+    const padLat = (maxLat - minLat) * FIT_PAD, padLng = (maxLng - minLng) * FIT_PAD;
+    const corners = [
+      [minLat - padLat, minLng - padLng],
+      [minLat - padLat, maxLng + padLng],
+      [maxLat + padLat, minLng - padLng],
+      [maxLat + padLat, maxLng + padLng]
+    ].map(([la, ln]) => ({
+      latitude: Math.max(-85, Math.min(85, la)),
+      longitude: Math.max(-180, Math.min(180, ln))
+    }));
+    return {
+      corners,
+      center: { latitude: (minLat + maxLat) / 2, longitude: (minLng + maxLng) / 2 },
+      lngSpan: Math.max(...corners.map((c) => c.longitude)) - Math.min(...corners.map((c) => c.longitude))
+    };
+  };
+  const full = view([...pts, ...arcPts]); // 全量几何极值（弧线中途点/越境端点计入）
+  const vis = view(pts); // 到访点极值（钳制分支的框定语义）
+  // 全量包络（含外扩）在最小缩放下一屏放不下 → 退到访点框定
+  const sel = full.lngSpan > (windowWidth || Infinity) / MIN_ZOOM_PX_PER_DEG ? vis : full;
   return {
-    includePoints: [...pts, ...corners], // 视口点集仍是城市点+外扩角（弧线极值已进包围盒）
-    center: {
-      latitude: (minLat + maxLat) / 2,
-      longitude: (minLng + maxLng) / 2
-    }
+    includePoints: [...pts, ...sel.corners], // 视口点集仍是城市点+外扩角（弧线极值已进包围盒）
+    center: sel.center
   };
 }
 

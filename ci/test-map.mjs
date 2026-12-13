@@ -742,6 +742,43 @@ ok(
     FITT && Math.abs(FITT.center.latitude - 27.5) < 1e-9 && FITT.includePoints.length === 6
   );
 }
+// 最小缩放钳制分支（scale 3 下限语义）：全量包络（含 12% 外扩）宽过
+// 5.689×windowWidth 度时地图钳在 scale 3、组件居中不受控（实测 7 个到访点被挤
+// 进屏幕右缘 1/4、莫斯科/东京/大阪/符拉迪沃斯托克整点出画）——装不下时退「到访
+// 点框定」：弧线照常绘制、端点出画是「网络延伸到屏外」的诚实信号。夹具到访 2 城
+// （上海 31.2/121.5、广州 23.1/113.3）+ flight 航段去伦敦（51.5/-0.1）：全量包络
+// 外扩后 lng 跨 151° > 390px 视口最小缩放 68.56° → 钳制分支，include-points 退
+// 纯到访点几何（外扩角 lat 22.128..32.172 / lng 112.312..122.488，center 27.15/117.4）；
+// 宽视口 1500px（阈值 263.7°）画得下 → 保持全量包络（伦敦端外扩角 lng -14.78 在列）
+{
+  const FITW = [
+    { name: "S", country: "CN", trip: 1, lat: 31.2, lng: 121.5 },
+    { name: "G", country: "CN", trip: 2, lat: 23.1, lng: 113.3 }
+  ];
+  const FITJ = [{ from: { lat: 31.2, lng: 121.5 }, to: { lat: 51.5, lng: -0.1 }, mode: "flight" }];
+  const FITCL = MD.fitView ? MD.fitView(FITW, FITJ, 390) : null;
+  ok(
+    "S2 fitView min-zoom clamp falls back to visited envelope",
+    FITCL && FITCL.includePoints.length === 6 &&
+      Math.abs(FITCL.center.latitude - 27.15) < 1e-9 &&
+      Math.abs(FITCL.center.longitude - 117.4) < 1e-9 &&
+      FITCL.includePoints.every((p) => p.longitude > 100) && // 伦敦端/弧线西极值不入包络
+      FITCL.includePoints.some((p) => Math.abs(p.latitude - 22.128) < 1e-9 && Math.abs(p.longitude - 112.316) < 1e-9) &&
+      FITCL.includePoints.some((p) => Math.abs(p.latitude - 32.172) < 1e-9 && Math.abs(p.longitude - 122.484) < 1e-9)
+  );
+  const FITFI = MD.fitView ? MD.fitView(FITW, FITJ, 1500) : null;
+  ok(
+    "S2 fitView wide viewport keeps full-geometry envelope",
+    FITFI && FITFI.includePoints.length === 6 &&
+      FITFI.includePoints.some((p) => p.longitude < -10) // 伦敦端入包络 = 全量几何路径
+  );
+  // windowWidth 缺省视作无穷宽（老调用/单参兼容，全量包络语义不变）
+  const FITLN = MD.fitView ? MD.fitView(FITW, FITJ) : null;
+  ok(
+    "S2 fitView width-omitted keeps full-geometry envelope",
+    FITLN && FITLN.includePoints.some((p) => p.longitude < -10)
+  );
+}
 
 // ---- S3 page wiring ----
 const js = fs.readFileSync(path.join(IDX, "index.js"), "utf8");
@@ -754,8 +791,13 @@ ok(
     js.includes("DB.tracks") && js.includes("includePoints")
 );
 // 首帧包络双参接线：fitView 必须吃到 journeys（弧线中途极值计入包络，fitBounds
-// 完整 geometry 语义）——退回单参则 FV5802 弧顶 61°N 被视口上缘裁断，门禁红
-ok("S3 js fitView two-arg wiring", /fitView\(visited,\s*DB\.journeys/.test(js));
+// 完整 geometry 语义）——退回单参则 FV5802 弧顶 61°N 被视口上缘裁断，门禁红；
+// 第三参窗口宽供最小缩放钳制判定（scale 3 装不下退到访点框定），撤参退回无穷宽
+// 全量包络 = 钳制分支永不触发，门禁红
+ok(
+  "S3 js fitView two-arg wiring",
+  /fitView\(visited,\s*DB\.journeys\s*\|\|\s*\[\],\s*win\.windowWidth\)/.test(js)
+);
 ok(
   "S3 js markertap -> trip navigate",
   js.includes("onMarkerTap") && js.includes("markerId") && js.includes("/pages/trip/trip?id=")

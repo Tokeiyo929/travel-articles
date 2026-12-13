@@ -23,12 +23,6 @@ Page({
     // bindlinetap 回传整包下标，onLineTap 减基线才是 journeys 段
     this._lineBase = (DB.glowTracks || []).length + (DB.tracks || []).length;
     this._journeys = DB.journeys || [];
-    // 首帧包络含 journeys 全量几何（fitBounds 完整 geometry 语义——伊斯坦布尔/
-    // 莫斯科/迪拜段与 61°N 弧顶、雅加达弧都在 visited 城市包络之外，只并城市点
-    // 则航段被屏边裁断）
-    const fit = fitView(visited, DB.journeys || []);
-    // 经停微点点名（id→城名索引，markertap 渐进披露用）：与 markers 装配同源同份
-    this._transit = buildTransitMarkers(DB.journeys || [], visited);
     // 窗口信息一次取齐（getSystemInfoSync 已废弃，官方迁移指南推荐 getWindowInfo）；
     // 极老基础库保底走 getSystemInfoSync
     let win;
@@ -37,6 +31,13 @@ Page({
     } catch (e) {
       win = wx.getSystemInfoSync();
     }
+    // 首帧包络含 journeys 全量几何（fitBounds 完整 geometry 语义——伊斯坦布尔/
+    // 莫斯科/迪拜段与 61°N 弧顶、雅加达弧都在 visited 城市包络之外，只并城市点
+    // 则航段被屏边裁断）；第三参窗口宽供 fitView 判最小缩放钳制（scale 3 下全量
+    // 包络放不下时退到访点框定，见 map-data.js 注释）
+    const fit = fitView(visited, DB.journeys || [], win.windowWidth);
+    // 经停微点点名（id→城名索引，markertap 渐进披露用）：与 markers 装配同源同份
+    this._transit = buildTransitMarkers(DB.journeys || [], visited);
     this.setData({
       cityCount: visited.length,
       countryCount: new Set(visited.map((c) => c.country).filter(Boolean)).size,
