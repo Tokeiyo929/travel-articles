@@ -61,7 +61,7 @@ function sizeForDays(days) {
 const CALLOUT_STYLE = {
   display: "ALWAYS",
   color: "#2c2620",
-  bgColor: "#fffdf8d9",
+  bgColor: "#fffdf8ff",
   borderWidth: 0,
   borderRadius: 3,
   padding: 3,
@@ -81,7 +81,7 @@ const CALLOUT_STYLE = {
 // 字段与 CALLOUT_STYLE 同源，标签视觉一致
 const LABEL_STYLE = {
   color: "#2c2620",
-  bgColor: "#fffdf8d9",
+  bgColor: "#fffdf8ff",
   borderWidth: 0,
   borderRadius: 3,
   padding: 3,

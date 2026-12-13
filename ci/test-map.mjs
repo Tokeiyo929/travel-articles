@@ -88,12 +88,13 @@ ok(
     MD.MARKER_STYLE.width === 24 && MD.MARKER_STYLE.height === 24 &&
     MD.MARKER_STYLE.anchor && MD.MARKER_STYLE.anchor.x === 0.5 && MD.MARKER_STYLE.anchor.y === 0.5
 );
-// 标签式 callout（cairn 风）：半透明象牙纸底 8 位色（0xd9=217/255≈85%）、无框
-// （borderWidth 0，marker 点描边承担轮廓）、小圆角小字——白底大气泡退役
+// 标签式 callout（cairn 风）：象牙纸底 8 位色实底（0xff 全不透明——21 段弧线在
+// 标签层下穿行，半透明底让弧线透字，航旅纵横胶囊/Google Maps POI label 同款实底）、
+// 无框（borderWidth 0，marker 点描边承担轮廓）、小圆角小字——白底大气泡退役
 ok(
   "S0 CALLOUT_STYLE contract (cairn label)",
-  MD.CALLOUT_STYLE && MD.CALLOUT_STYLE.bgColor === "#fffdf8d9" &&
-    parseInt(MD.CALLOUT_STYLE.bgColor.slice(7), 16) === 0xd9 &&
+  MD.CALLOUT_STYLE && MD.CALLOUT_STYLE.bgColor === "#fffdf8ff" &&
+    parseInt(MD.CALLOUT_STYLE.bgColor.slice(7), 16) === 0xff &&
     MD.CALLOUT_STYLE.borderWidth === 0 &&
     MD.CALLOUT_STYLE.borderRadius === 3 &&
     MD.CALLOUT_STYLE.padding === 3 &&
@@ -492,9 +493,9 @@ ok(
   prodMarkers.length > 0 && prodMarkers.every((m) =>
     (!!m.callout) !== (!!m.label) &&
     (!m.label || (m.label.content && m.label.anchorX === -halfOf(m.label.content) && m.label.anchorY === m.width / 2 + 2 &&
-      m.label.bgColor === "#fffdf8d9" && m.label.fontSize === 10)) &&
+      m.label.bgColor === "#fffdf8ff" && m.label.fontSize === 10)) &&
     (!m.callout || (m.callout.display === "ALWAYS" &&
-      m.callout.bgColor === "#fffdf8d9" && m.callout.borderWidth === 0 &&
+      m.callout.bgColor === "#fffdf8ff" && m.callout.borderWidth === 0 &&
       m.callout.fontSize === 10 && m.callout.content))
   )
 );
@@ -609,10 +610,10 @@ ok(
 ok(
   "S2 callout cairn label style",
   FM[0] && FM[0].callout &&
-    FM[0].callout.bgColor === "#fffdf8d9" &&
+    FM[0].callout.bgColor === "#fffdf8ff" &&
     FM[0].callout.borderWidth === 0 &&
     FM[0].callout.fontSize === 10 &&
-    FM[1] && FM[1].callout && FM[1].callout.bgColor === "#fffdf8d9"
+    FM[1] && FM[1].callout && FM[1].callout.bgColor === "#fffdf8ff"
 );
 // 夹具分派互斥断言（字面量断言非 MD.LABEL_STYLE 引用——回滚后引用常量是
 // undefined TypeError 崩溃而非优雅红，4506ed2 同款教训，字面量更硬）：C · 5天
@@ -621,7 +622,7 @@ ok(
   "S2 label below dispatch",
   FM[2] && FM[2].label && FM[2].label.content === "C · 5天" &&
     FM[2].label.anchorX === -23 && FM[2].label.anchorY === 18 &&
-    FM[2].label.bgColor === "#fffdf8d9" && !FM[2].callout
+    FM[2].label.bgColor === "#fffdf8ff" && !FM[2].callout
 );
 const FJ = [
   { mode: "flight", from: { lat: 35, lng: 100 }, to: { lat: 20, lng: -30 } },
