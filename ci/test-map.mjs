@@ -319,6 +319,49 @@ for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.md$/.test(f))) {
 const jsVideo = (DB.trips || []).reduce((s, t) => s + ((DB.articles[t.id] || {}).blocks || []).filter((b) => b.t === "video").length, 0);
 const jsImg = (DB.trips || []).reduce((s, t) => s + ((DB.articles[t.id] || {}).blocks || []).filter((b) => b.t === "img").length, 0);
 ok("S1 articles media parity", mdVideo === jsVideo && mdImg === jsImg, `md v${mdVideo}/i${mdImg} js v${jsVideo}/i${jsImg}`);
+// 媒体路径集合级对账（r48）：r23 media parity 只比计数——同名换图（md 里 IMG_A
+// 换成库里另一张 IMG_B）计数不变照绿，md 与产物两边图不同名静默漂移。r20 三源
+// 对账保证篇集合对应，此处逐篇按 basename 集合对账 img 与 video src/poster 三类；
+// 顺带 md 侧全部本地媒体路径要求磁盘实存——站页 trip.js 直接 fetch md 渲染，
+// 路径 404 即破图（小程序侧走远端 URL，同名单独对账兜住）。video 单标签内
+// [^>]* 不会越标签边界（r38 回溯吞点教训不适用此形态，死出口实测恰红验证）
+let mdMediaDiskOk = true, mdMediaDiskBad = "";
+const mdMedia = {}; // id -> {img:[basename], vsrc:[], vposter:[]}
+for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.md$/.test(f))) {
+  const id = f.match(/^trip(\d+)\.md$/)[1];
+  const txt = fs.readFileSync(path.join(ROOT, f), "utf8");
+  mdMedia[id] = {
+    img: [...txt.matchAll(/^!\[[^\]]*\]\(([^)\s]+)\)/gm)].map((m) => m[1].split("/").pop()),
+    vsrc: [...txt.matchAll(/<figure><video\b[^>]*\ssrc="([^"]*)"/g)].map((m) => m[1].split("/").pop()),
+    vposter: [...txt.matchAll(/<figure><video\b[^>]*\sposter="([^"]*)"/g)].map((m) => m[1].split("/").pop()),
+  };
+  const paths = [
+    ...[...txt.matchAll(/^!\[[^\]]*\]\(([^)\s]+)\)/gm)].map((m) => m[1]),
+    ...[...txt.matchAll(/<figure><video\b[^>]*\ssrc="([^"]*)"/g)].map((m) => m[1]),
+    ...[...txt.matchAll(/<figure><video\b[^>]*\sposter="([^"]*)"/g)].map((m) => m[1]),
+  ].filter((p) => !/^https?:/.test(p));
+  for (const p of paths) {
+    if (!fs.existsSync(path.join(ROOT, p)) && mdMediaDiskOk) { mdMediaDiskOk = false; mdMediaDiskBad = `${f} missing ${p}`; }
+  }
+}
+ok("S1 md media disk inventory", mdMediaDiskOk, mdMediaDiskBad);
+let mdJsSetOk = true, mdJsSetBad = "";
+for (const t of DB.trips || []) {
+  const m = mdMedia[String(t.id)];
+  const blocks = (DB.articles[t.id] || {}).blocks || [];
+  const js = {
+    img: blocks.filter((b) => b.t === "img").map((b) => String(b.src || "").split("/").pop()),
+    vsrc: blocks.filter((b) => b.t === "video").map((b) => String(b.src || "").split("/").pop()),
+    vposter: blocks.filter((b) => b.t === "video").map((b) => String(b.poster || "").split("/").pop()),
+  };
+  for (const k of ["img", "vsrc", "vposter"]) {
+    const mm = (m && m[k]) || [];
+    const oM = mm.filter((x) => !js[k].includes(x));
+    const oJ = js[k].filter((x) => !mm.includes(x));
+    if ((oM.length || oJ.length) && mdJsSetOk) { mdJsSetOk = false; mdJsSetBad = `trip${t.id} ${k} onlyMd=${oM} onlyJs=${oJ}`; }
+  }
+}
+ok("S1 md/js media set parity", mdJsSetOk, mdJsSetBad);
 const visited = DB.visited || [];
 ok("S1 visited >= 7 cities", visited.length >= 7, String(visited.length));
 let vOK = true;
