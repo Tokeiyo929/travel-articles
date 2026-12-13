@@ -45,7 +45,9 @@
         <main class="trip-list" id="trip-list" aria-live="polite"></main>
         <p class="empty-tip" id="empty-tip" hidden>手帖还在路上……</p>
 
-        <footer>
+        <!-- 关于锚点目标（r55 实锤：导航 href="index.html#about" 此前指向不存在的
+             id，点按静默滚不动——r33 剥 fragment 只对账路径、r49 dom id 只咬 JS 消费 id） -->
+        <footer id="about">
             <p id="copyright">© 2026 山河手帖. 保留所有权利。</p>
         </footer>
     </div>

@@ -1710,6 +1710,30 @@ for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.html$/.test(f))) {
 }
 ok("S5 page markdown self-reference", dmBad === "", dmBad);
 
+// 站页 HTML 锚点目标实存对账（r55）：站页静态资源引用实存（r33）同族再深一层。
+// r33 注释自述「剥离 fragment 后对账路径本身」——fragment 目标实存无人咬：
+// index.html 导航「关于」写 href="index.html#about"，页内 id 全集没有 about
+// （index.js/index.css 零 about 引用无动态注入），点按静默滚不动，r33 照绿
+// （index.html 在库）、r49 dom id 只咬 JS 消费 id（about 非 index.js 读取面）。
+// 实锤修复：footer 挂 id="about"（站点说明落 footer 的导航惯例）。对账：每个
+// html 的带 fragment 本地 href，目标 html（路径空=当前页）静态文本必须含
+// id="<frag>"；目标文件不存在由 r33 咬不重复红（跨故障恰 1 纪律），非 html
+// 目标不落 id 语义跳过
+let haBad = "";
+for (const f of fs.readdirSync(ROOT).filter((f) => f.endsWith(".html"))) {
+  const txt = fs.readFileSync(path.join(ROOT, f), "utf8");
+  for (const m of txt.matchAll(/href="([^"]+)"/g)) {
+    const u = m[1];
+    if (/^(https?:|data:|mailto:)/.test(u) || !u.includes("#")) continue;
+    const [p, frag] = u.split("#");
+    if (!frag || !/\.html$/.test(p || f)) continue;
+    if (!fs.existsSync(path.join(ROOT, p || f))) continue;
+    if (!fs.readFileSync(path.join(ROOT, p || f), "utf8").includes(`id="${frag}"`) && !haBad)
+      haBad = `${f} anchor #${frag} not in ${p || f}`;
+  }
+}
+ok("S5 html anchor target inventory", haBad === "", haBad);
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
