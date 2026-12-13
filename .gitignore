@@ -28,3 +28,9 @@ tmp-qr-*.png
 
 # GitHub API 调研临时文件
 gh*.json
+
+# 真渲染截图产物（ci/shot.mjs 输出，可再生成）
+ci/out/
+
+# Node 依赖（miniprogram-automator 等开发期验证依赖）
+node_modules/
