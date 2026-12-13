@@ -1403,6 +1403,30 @@ try {
   if (gnGot !== '{"scroll":1,"top":0,"loaded":"t2"}|{"scroll":0,"top":-1,"loaded":null}') gnBad = "换篇接线漂移: " + gnGot;
 } catch (e) { gnBad = "goNext 异常: " + e.message; }
 ok("S3 mp trip goNext wiring", gnBad === "", gnBad);
+// mp trip.js onLoad 冷启动落位行为级对账（r103）：分享卡/朋友圈冷落地唯一路由入口三步（id 兜底 "1"→非法 id reLaunch 回首页守卫→合法 loadTrip 装载），r98 index.js onLoad 异页同族、r46 路由字面与 r97 loadTrip 内部之上的运行时兑现。
+// 动机——三步任一漂移直接挂冷启动落地：兜底删则无 id 冷启动 String(undefined)="undefined" 误走 reLaunch（合法分享缺参也回首页）、守卫死则非法 id 误装 loadTrip("bad")（sections/gallery 全空渲染白屏）、reLaunch url 丢则守卫 reLaunch:undefined 弹不到地图——编译期无感（r46 只咬路由字符串注册、r97 只咬 loadTrip 体、r21 share path 只咬分享卡，onLoad 三步落位唯本断言咬）。
+// 机制——头 onLoad(options) { split 计数=1 唯一性先证，indexOf("\n  },") 收口（无正则零反斜杠，r99 加强版），eval 改装为 function (options, DB, wx)（三自由变量全走参数遮蔽——首版漏 options 入参 ReferenceError 快路也 throw，探针教训：自由变量逐个核对），mock DB.articles 两篇（"1"/"t2"——JS 对象数字串键直取）+wx reLaunch 记录 url，gate 内实跑三态（{id:"t2"} 装载、{} 兜底装 "1"、{id:"bad"} 守卫回首页零装载），got join 竖线全串比对，任一漂移报文带 got 直指，提取/eval 异常 try/catch 转 csoBad 直指。
+const csoH = "onLoad(options) {";
+let csoBad = "";
+try {
+  if (mpTripSrc.split(csoH).length - 1 !== 1) throw new Error("onLoad 头不唯一");
+  const csoI = mpTripSrc.indexOf(csoH);
+  const csoJ = mpTripSrc.indexOf("\n  },", csoI);
+  if (csoJ < 0) throw new Error("onLoad 收口未匹配");
+  const csoBody = mpTripSrc.slice(csoI + csoH.length, csoJ);
+  const csoF = eval("(function (options, DB, wx) {" + csoBody + "})");
+  const csoRun = (o) => {
+    const navs = [];
+    const wx = { reLaunch: (q) => navs.push("reLaunch:" + q.url) };
+    const c = { load: null, loadTrip(id) { this.load = id; } };
+    const db = { articles: { 1: { title: "T1" }, t2: { title: "T2" } } };
+    csoF.call(c, o, db, wx);
+    return JSON.stringify({ load: c.load, nav: navs.join(",") });
+  };
+  const csoGot = [csoRun({ id: "t2" }), csoRun({}), csoRun({ id: "bad" })].join("|");
+  if (csoGot !== '{"load":"t2","nav":""}|{"load":"1","nav":""}|{"load":null,"nav":"reLaunch:/pages/index/index"}') csoBad = "冷启动落位漂移: " + csoGot;
+} catch (e) { csoBad = "onLoad 异常: " + e.message; }
+ok("S3 mp trip onLoad cold-start", csoBad === "", csoBad);
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
