@@ -1375,6 +1375,33 @@ for (const d of fs.readdirSync(path.join(MP, "pages"), { withFileTypes: true }))
 }
 ok("S4 wxml class selector inventory", cssBad.length === 0, cssBad.join(","));
 
+// wxss 死规则反向对账（r45）：wxss 里有选择器但 wxml 没有任何元素引用时是死代码，
+// 编译器不报错、静默膨胀（r44 正向是「wxml 写了类名没写规则」，这里是镜像的
+// 「wxml 改名/删节点后旧规则残留」同族静默面）。页面 wxss 对本页 wxml 静态 class
+// 逐 token 反查；app.wxss 共享层对两页 wxml 并集反查（共享类被任一页引用即活）。
+// 字面量级：动态 class 表达式态不在反查面（r44 已证实两页 wxml class 全静态）；
+// page 元素选择器与 @keyframes 帧名（无点前缀）天然不在 .token 提取面。
+const deadCss = [];
+const usedAll = new Set();
+for (const d of fs.readdirSync(path.join(MP, "pages"), { withFileTypes: true })) {
+  if (!d.isDirectory()) continue;
+  const wxml = path.join(MP, "pages", d.name, d.name + ".wxml");
+  if (!fs.existsSync(wxml)) continue;
+  const wxmlText = fs.readFileSync(wxml, "utf8");
+  const used = new Set();
+  for (const m of wxmlText.matchAll(/class="([^"]*)"/g))
+    for (const t of m[1].trim().split(/\s+/)) if (t) used.add(t);
+  for (const t of used) usedAll.add(t);
+  const css = fs.readFileSync(path.join(MP, "pages", d.name, d.name + ".wxss"), "utf8");
+  const dead = new Set();
+  for (const m of css.matchAll(/\.([A-Za-z_][A-Za-z0-9_-]*)/g))
+    if (!used.has(m[1])) dead.add(m[1]);
+  for (const t of dead) deadCss.push(`${d.name}.wxss .${t}`);
+}
+for (const m of appCss.matchAll(/\.([A-Za-z_][A-Za-z0-9_-]*)/g))
+  if (!usedAll.has(m[1])) deadCss.push(`app.wxss .${m[1]}`);
+ok("S4 wxss dead rule inventory", deadCss.length === 0, deadCss.join(","));
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
