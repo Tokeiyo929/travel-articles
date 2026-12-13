@@ -1162,6 +1162,17 @@ const imgBad = socialTripPages.filter((f) => {
     !fs.existsSync(path.join(ROOT, img.slice(SITE_BASE.length + 1)));
 });
 ok("S3 trip pages og:image exists on disk", imgBad.length === 0, imgBad.join(","));
+// r73: og:image ↔ config cover 值面同源对账（社交卡封面值归属分裂面）。
+// og:title/description/canonical 已逐字对账 config，og:image 只咬绝对 URL+磁盘实
+// 存——注入逻辑漂移（og:image 从 cover 换成正文首图/写死某张/跨篇串位）后分享卡
+// 封面静默换成另一张真实存在的图，存在性断言照绿编译期无感。剥 SITE_BASE 归一
+// byte 全等（cover 相对路径 / og:image 绝对 URL 是形态差常态）
+const ogImgBad = socialTripPages.filter((f) => {
+  const html = fs.readFileSync(path.join(ROOT, f), "utf8");
+  const img = (metaOf(html, "property", "og:image") || "").replace(SITE_BASE + "/", "");
+  return img !== (socialCfgByLink[f]?.cover || "");
+});
+ok("S3 trip pages og:image == config cover", ogImgBad.length === 0, ogImgBad.join(","));
 // 5) 首页站点级套件：description 非空 / canonical 指站根 / og:type=website /
 //    og:title==<title> / og:image 绝对且磁盘存在
 const idxTitle = (indexHtml.match(/<title>([^<]*)<\/title>/) || [])[1];
