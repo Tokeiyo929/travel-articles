@@ -1635,14 +1635,18 @@ ok("S3 site js class tokens covered by css", jsClassBad.length === 0, jsClassBad
 // fontawesome 豁免正则与 r75 同款；tripN.html 七页模板同构逐页咬。js 动态 token
 // 由 r75 咬不重叠（js/html 侧 token 集合零交集取证）；id 面由 r49 dom id 咬
 const htmlClassBad = [];
-for (const hf of ["index.html", "trip1.html", "trip2.html", "trip3.html", "trip4.html", "trip5.html", "trip6.html", "trip7.html"]) {
+// r79 深化：清单 readdirSync 全 .html（404.html 手写件也引 trip.css 有 8 个
+// 同模板 token，r78 写死清单漏它）；css 目标从页内 stylesheet href 动态取——
+// 页面↔css 映射不再是文件名铁板，误引他页 css 后 token 恰好同名才假绿、
+// 否则恰 1 红（探针 B 实锤）。vendor css 剥离（fontawesome 不属本站契约）
+for (const hf of fs.readdirSync(ROOT).filter((f) => f.endsWith(".html"))) {
   const htxt = fs.readFileSync(path.join(ROOT, hf), "utf8");
-  const cssTxt = hf === "index.html" ? idxCssTxt : tripCssTxt;
-  const cssLabel = hf === "index.html" ? "index.css" : "trip.css";
+  const cssList = [...htxt.matchAll(/stylesheet" href="([^"]+\.css)"/g)].map((m) => m[1]).filter((h) => !h.includes("vendor"));
+  const cssTxt = cssList.map((h) => fs.readFileSync(path.join(ROOT, h), "utf8")).join("\n");
   for (const m of htxt.matchAll(/class="([^"]+)"/g)) {
     for (const tok of m[1].split(/\s+/).filter(Boolean)) {
       if (/^(fas|far|fal|fad|fab|fa-[a-z0-9-]+)$/.test(tok)) continue;
-      if (htmlClassBad.length === 0 && !new RegExp(`\\.${tok}\\b`).test(cssTxt)) htmlClassBad.push(`${hf} .${tok} not in ${cssLabel}`);
+      if (htmlClassBad.length === 0 && !new RegExp(`\\.${tok}\\b`).test(cssTxt)) htmlClassBad.push(`${hf} .${tok} not in [${cssList.join(",")}]`);
     }
   }
 }
