@@ -7,14 +7,15 @@
 
 // flight 赭红与品牌强调色同源；train 石灰与旧 Canvas 航线配色同源
 const MODE_COLOR = { flight: "#a4452c", train: "#5b6470" };
-// 足迹轨迹：暖灰虚线，垫在航线下面（航线是「计划」，轨迹是「实际走过」）。
-// 分层语法（derive/Strava 热力图同款）：轨迹是纹理层——细线+半透明退成底纹，
-// 航线是事件层——粗线高饱和；三层同宽是「看不清」的根因。
-// polyline 没有独立 alpha 属性，半透明写进 color 的 8 位十六进制：
-// 0x80 = 128/255 ≈ 0.5。轨迹恒显（缩放档位联动已退役——regionchange+getScale
+// 足迹轨迹：暖灰实线走廊，垫在航线下面（航线是「计划」，轨迹是「实际走过」）。
+// 分层语法（Strava/derive 热力图同款）：轨迹是纹理层——低透明宽线走廊，重复走过
+// 的路段经 alpha 叠加自然变深，概览视野读成「生活强度」而非逐点轨迹；航线是
+// 事件层——粗线高饱和。宽 1 虚线（前版）在低缩放下是尘埃毛毯，实线宽 2 + 低透明
+// 才是走廊。polyline 没有独立 alpha 属性，半透明写进 color 的 8 位十六进制：
+// 0x59 = 89/255 ≈ 0.35。轨迹恒显（缩放档位联动已退役——regionchange+getScale
 // 真机链路不稳导致轨迹整层不可见，纹理层样式本身就是去乱手段）
-const TRACK_COLOR = "#9c8a7280";
-const TRACK_STYLE = { width: 1, dottedLine: true };
+const TRACK_COLOR = "#9c8a7259";
+const TRACK_STYLE = { width: 2, dottedLine: false };
 
 // 大圆弧（航旅纵横同款航线形态）：两端转 3D 单位向量 slerp 均匀采样，
 // 中途点自然向高纬鼓出（如大阪→符拉迪沃斯托克弧线偏北），极区/对跖不特殊化
@@ -88,9 +89,9 @@ function buildRoutes(journeys) {
   }));
 }
 
-// 足迹轨迹：trackpoints 全天 GPS 记录（build.js 已 DP 抽稀，扁平 [lat,lng] 对），
-// 纹理层样式（TRACK_STYLE：细线虚线，半透明已写进 TRACK_COLOR），一天（或连续
-// 同地多日合并）一段 polyline；这里按下标转 {latitude,longitude}
+// 足迹轨迹：trackpoints GPS 走廊（build.js 两级 DP 抽稀，扁平 [lat,lng] 对），
+// 纹理层样式（TRACK_STYLE：低透明宽线实线走廊，半透明已写进 TRACK_COLOR），
+// 一条合并+切段走廊一条 polyline；这里按下标转 {latitude,longitude}
 function buildTrackLines(tracks) {
   return (tracks || []).map((t) => ({
     points: (t.points || []).map((p) => ({ latitude: p[0], longitude: p[1] })),

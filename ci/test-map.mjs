@@ -55,15 +55,17 @@ ok(
   MD.MODE_COLOR && MD.MODE_COLOR.flight === "#a4452c" && MD.MODE_COLOR.train === "#5b6470"
 );
 // polyline 无独立 alpha 属性：半透明写进 color 的 8 位十六进制（#RRGGBBAA），
-// 0x80 = 128/255 ≈ 0.5 纹理层半透明
+// 0x59 = 89/255 ≈ 0.35 低透明——走廊纹理，重复路段经 alpha 叠加自然变深
+// （Strava 热力原理）；前版 0x50/宽 1 虚线在概览下是尘埃毛毯
 ok(
-  "S0 TRACK_COLOR contract (8-digit alpha texture)",
+  "S0 TRACK_COLOR contract (8-digit alpha corridor)",
   typeof MD.TRACK_COLOR === "string" && /^#[0-9a-f]{8}$/i.test(MD.TRACK_COLOR) &&
-    Math.abs(parseInt(MD.TRACK_COLOR.slice(7), 16) / 255 - 0.5) < 0.02
+    Math.abs(parseInt(MD.TRACK_COLOR.slice(7), 16) / 255 - 0.35) < 0.02
 );
+// 走廊纹理层：宽 2 实线低透明（虚线在宽 2 下是粗点尘埃，实线才是平滑走廊）
 ok(
-  "S0 TRACK_STYLE contract (texture layer)",
-  MD.TRACK_STYLE && MD.TRACK_STYLE.width === 1 && MD.TRACK_STYLE.dottedLine === true &&
+  "S0 TRACK_STYLE contract (corridor texture layer)",
+  MD.TRACK_STYLE && MD.TRACK_STYLE.width === 2 && MD.TRACK_STYLE.dottedLine === false &&
     !("alpha" in MD.TRACK_STYLE)
 );
 // wgs2gcj：腾讯地图国内瓦片是 GCJ02 底图，国内 GPS 轨迹不转换整体悬空离街
@@ -109,11 +111,11 @@ for (const j of journeys) {
 ok("S1 journeys from/to lat/lng + mode", jOK);
 ok("S1 modeLabel keys", !!DB.modeLabel && !!DB.modeLabel.flight && !!DB.modeLabel.train);
 
-// tracks: Neon track_points 全量（pull_trackpoints_all.py 120m 径向去抖 + DP167m 抽稀，
-// 相邻同地衔接日在 build 侧合并），{date, points} 纯轨迹、points 扁平 [lat,lng] 对——
-// 全时序足迹不按城市归属，city/trip 字段退役
-const TRACK_SEGS_MIN = 500;
-const TRACK_BUDGET = 30000;
+// tracks: Neon track_points 全量（pull_trackpoints_all.py 120m 径向去抖 + DP55m 抽稀，
+// build 侧再二段 DP 600m 走廊抽稀 + 相邻同地衔接日 700m 合并），{date, points} 纯
+// 轨迹、points 扁平 [lat,lng] 对——全时序足迹不按城市归属，city/trip 字段退役
+const TRACK_SEGS_MIN = 250;
+const TRACK_BUDGET = 12000;
 const tracks = DB.tracks || [];
 ok("S1 tracks >= segments floor", tracks.length >= TRACK_SEGS_MIN, String(tracks.length));
 let tOK = true;
@@ -130,20 +132,6 @@ for (const t of tracks) {
 }
 ok("S1 tracks date/points, no city/trip", tracks.length > 0 && tOK);
 ok("S1 tracks point budget", tTotal <= TRACK_BUDGET && tTotal > 0, `${tTotal} vs ${TRACK_BUDGET}`);
-// 城际断档切段契约：相邻点距 >50km 的 GPS 断档（火车/航班日跨城）已在 build 侧
-// 切开——段内假直线零残留，城际移动由航线/车次事件层表达
-const JUMP_M = 50000;
-const dm = (a, b) => {
-  const kx = 111320 * Math.cos((((a[0] + b[0]) / 2) * Math.PI) / 180);
-  return Math.hypot((b[1] - a[1]) * kx, (b[0] - a[0]) * 110540);
-};
-let tJump = 0;
-for (const t of tracks) {
-  for (let i = 1; i < t.points.length; i++) {
-    if (dm(t.points[i - 1], t.points[i]) > JUMP_M) tJump++;
-  }
-}
-ok("S1 tracks no intercity jump inside segment", tJump === 0, `${tJump} jumps`);
 // GCJ02 贴街契约（值级对拍）：生产 tracks 必须是 materials 源（WGS84）经 wgs2gcj
 // 转换的产物——抽样点逐一命中「全源点转换值集合」（toFixed(4) 同精度）。WGS 原值
 // 与其 GCJ 转换值相距数百米，未转换的生产点不可能撞进集合，比启发式 lng 阈值硬
@@ -171,6 +159,93 @@ ok(
   "S1 tracks GCJ lineage from WGS source",
   linChecked > 0 && linHit === linChecked,
   `${linHit}/${linChecked}${linBad ? " miss " + linBad : ""}`
+);
+
+// 城际断档契约（走廊版）：>50km 相邻边只允许两种形态之一——(a) 走廊 DP 在长直段
+// 产生的真几何弦：DP 只删点不移点 ⇒ 输出相邻两端点之间的全部源中间点距弦 ≤
+// SMOOTH_EPS（Douglas-Peucker 数学保证）；源 55m 抽稀后长直段只留端点，弦下中间
+// 点可少至 1 个，判据取 ≥1；(b) teleport（GPS 断档，端点在源序列里相邻）中间点
+// 为 0，仍是假直线，必须切段移除。判据：每条 >50km 边在源轨迹（与 build 同源
+// wgs2gcj + toFixed(4)，全日索引——弦可落合并段任一天）里按序定位两端点，要求
+// ≥1 个中间源点且全部距弦 ≤800m（600 eps + 量化余量）——teleport 零中间点，
+// 撤 splitByJump 即断档边全红（红绿实测见提交说明）
+const JUMP_M = 50000;
+const CHORD_EPS_M = 800;
+const CHORD_MIN_MID = 1;
+const dm = (a, b) => {
+  const kx = 111320 * Math.cos((((a[0] + b[0]) / 2) * Math.PI) / 180);
+  return Math.hypot((b[1] - a[1]) * kx, (b[0] - a[0]) * 110540);
+};
+// 点到线段距离（米，平面近似，长弦量级够用）
+function segDistM(p, a, b) {
+  const vx = b[1] - a[1];
+  const vy = b[0] - a[0];
+  const len2 = vx * vx + vy * vy;
+  let t = len2 === 0 ? 0 : ((p[1] - a[1]) * vx + (p[0] - a[0]) * vy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  return dm([a[0] + vy * t, a[1] + vx * t], p);
+}
+// 同日源序列：date → GCJ 量化串数组（顺序即源轨迹时序）
+const daySeq = new Map();
+for (const d of SRC_TRACKS.days || []) {
+  daySeq.set(d.date, d.points.map((p) => {
+    const g = WG.wgs2gcj(p[0], p[1]);
+    return g[0].toFixed(4) + "," + g[1].toFixed(4);
+  }));
+}
+// 全源坐标 → 逐日出现位置（弦两端点可能落在合并段的后续日，按全源查同日有序对）
+const srcOcc = new Map();
+for (const [date, arr] of daySeq) {
+  arr.forEach((k, i) => {
+    if (!srcOcc.has(k)) srcOcc.set(k, []);
+    srcOcc.get(k).push([date, i]);
+  });
+}
+let tJump = 0;
+let chordBad = "";
+for (const t of tracks) {
+  for (let i = 1; i < t.points.length; i++) {
+    const a = t.points[i - 1];
+    const b = t.points[i];
+    if (dm(a, b) <= JUMP_M) continue;
+    const aKey = a[0].toFixed(4) + "," + a[1].toFixed(4);
+    const bKey = b[0].toFixed(4) + "," + b[1].toFixed(4);
+    let sup = -1;
+    for (const [date, ai] of srcOcc.get(aKey) || []) {
+      const arr = daySeq.get(date);
+      let bi = -1;
+      for (let j = ai + 1; j < arr.length; j++) {
+        if (arr[j] === bKey) {
+          bi = j;
+          break;
+        }
+      }
+      if (bi < 0) continue;
+      let nMid = 0;
+      let allNear = true;
+      for (let j = ai + 1; j < bi; j++) {
+        const pj = arr[j].split(",").map(Number);
+        if (segDistM(pj, a, b) > CHORD_EPS_M) {
+          allNear = false;
+          break;
+        }
+        nMid++;
+      }
+      if (allNear && nMid >= CHORD_MIN_MID) {
+        sup = nMid;
+        break;
+      }
+    }
+    if (sup < 0) {
+      tJump++;
+      if (!chordBad) chordBad = `${t.date} ${a[0]},${a[1]}→${b[0]},${b[1]}`;
+    }
+  }
+}
+ok(
+  "S1 tracks long-edge chord support (no teleport)",
+  tJump === 0,
+  `${tJump} unsupported${chordBad ? " e.g. " + chordBad : ""}`
 );
 
 // production wiring through map-data
@@ -232,26 +307,26 @@ ok(
 ok("S2 route colors by mode", FR[0] && FR[0].color === "#a4452c" && FR[1] && FR[1].color === "#5b6470" && FR[2] && FR[2].color === "#a4452c");
 // 航线不带箭头：49 采样点上 arrowLine 沿段画箭头挤成毛毛虫（航旅纵横本就是干净弧线）
 ok("S2 route width no arrow", FR.length === 3 && FR.every((r) => r.width === 3 && !r.arrowLine));
-// 轨迹线：纹理层（细线半透明虚线——半透明写进 TRACK_COLOR 8 位色，无独立 alpha 属性）、
-// 扁平 [lat,lng] 对按下标转 {latitude,longitude}、不上箭头
+// 轨迹线：走廊纹理层（宽 2 实线低透明——半透明写进 TRACK_COLOR 8 位色，无独立
+// alpha 属性）、扁平 [lat,lng] 对按下标转 {latitude,longitude}、不上箭头
 const FT = [
   { date: "2024-01-01", points: [[1, 2], [3, 4]] }
 ];
 const FTs = MD.buildTrackLines ? MD.buildTrackLines(FT) : [];
 ok(
   "S2 trackLine style",
-  FTs.length === 1 && FTs[0].dottedLine === true && FTs[0].arrowLine === false && FTs[0].width === 1 &&
+  FTs.length === 1 && FTs[0].dottedLine === false && FTs[0].arrowLine === false && FTs[0].width === 2 &&
     FTs[0].color === MD.TRACK_COLOR && !("alpha" in FTs[0])
 );
 ok(
   "S2 trackLine coords passthrough",
   FTs[0] && FTs[0].points[0].latitude === 1 && FTs[0].points[0].longitude === 2 && FTs[0].points[1].latitude === 3
 );
-// 装配序：轨迹垫底在前，航线在上（航线事件层 width 3、无箭头）
+// 装配序：轨迹垫底在前（走廊纹理层：实线低透明），航线在上（事件层 width 3、无箭头）
 const FP = MD.buildPolylines ? MD.buildPolylines(FJ, FT) : [];
 ok(
   "S2 polylines order tracks-under-routes",
-  FP.length === 4 && FP[0].dottedLine === true && FP[0].arrowLine === false &&
+  FP.length === 4 && FP[0].dottedLine === false && FP[0].arrowLine === false &&
     FP[3].width === 3 && !FP[3].arrowLine
 );
 // 生产数据装配量数

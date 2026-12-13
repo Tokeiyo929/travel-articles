@@ -140,8 +140,9 @@ function buildJourneys() {
 // （0.0005°≈55m），只留 {date, points}，points 为扁平 [lat,lng] 对（4 位小数）。
 // 全时序足迹不按城市归属——city/trip 字段退役（19 天六城版的时代约束不再成立）。
 // 888 天一天一条 polyline 太重，相邻两天端点近于 MERGE_M（同地衔接，如连住家/
-// 同城连日）合并成一条；端点远离（换城/跨海）不合并，避免画出跨城假线
-const MERGE_M = 150;
+// 同城连日）合并成一条；端点远离（换城/跨海）不合并，避免画出跨城假线。
+// 700m：同城隔日衔接（酒店→次日晨出发）也连上，段数大减且仍是城内走廊量级
+const MERGE_M = 700;
 
 // 段内相邻点距 >JUMP_M = GPS 断档跨城（火车/航班日，实测 287 处 >50km 跳变全是
 // 城际移动）：切开后不再画出横跨地图的假直线——城际移动由航线弧/车次线事件层
@@ -165,6 +166,51 @@ function splitByJump(points) {
     segs[segs.length - 1].push(points[i]);
   }
   return segs.filter((s) => s.length >= 2);
+}
+
+// 二段抽稀（走廊化）：55m 级纹理在概览视野仍是密集毛毯（虚线尘埃感）——地图层
+// 再走一次 DP（600m 概览走廊量级），只保留走廊骨架与拐角，掉街道级抖动，成品是
+// Strava/derive 热力图同款平滑走廊而非逐点轨迹。DP 只删点不移点，产出点
+// ⊆ 输入点，门禁 GCJ lineage 对拍自动覆盖「简而不偏」；长直段（高铁直线）会产出
+// >50km 真弦——真几何非断档，门禁按「同日源中间点全部距弦 ≤800m」验真放行
+const SMOOTH_EPS = 600; // 米（distM 同量纲；实测 25366→9845 点）
+
+// 迭代 Douglas-Peucker（栈式，输入扁平 [lat,lng] 对，输出为输入子集）
+function dpSimplify(points, eps) {
+  const keep = new Array(points.length).fill(false);
+  keep[0] = keep[points.length - 1] = true;
+  const stack = [[0, points.length - 1]];
+  while (stack.length) {
+    const [s, e] = stack.pop();
+    if (e - s < 2) continue;
+    const a = points[s];
+    const b = points[e];
+    const vx = b[1] - a[1];
+    const vy = b[0] - a[0];
+    const len2 = vx * vx + vy * vy;
+    let maxD = -1;
+    let idx = -1;
+    for (let i = s + 1; i < e; i++) {
+      const p = points[i];
+      let d;
+      if (len2 === 0) {
+        d = distM(a, p);
+      } else {
+        // 度平面点到线段投影（截断到段内），再换算米
+        const t = Math.max(0, Math.min(1, ((p[1] - a[1]) * vx + (p[0] - a[0]) * vy) / len2));
+        d = distM([a[0] + vy * t, a[1] + vx * t], p);
+      }
+      if (d > maxD) {
+        maxD = d;
+        idx = i;
+      }
+    }
+    if (maxD > eps) {
+      keep[idx] = true;
+      stack.push([s, idx], [idx, e]);
+    }
+  }
+  return points.filter((_, i) => keep[i]);
 }
 
 function buildTracks() {
@@ -192,16 +238,17 @@ function buildTracks() {
       merged.push({ date: d.date, points: d.points });
     }
   }
-  // 城际断档切段：一条合并段可能含多个城内行程（同天跨城火车日），跳变处切开
+  // 城际断档切段：一条合并段可能含多个城内行程（同天跨城火车日），跳变处切开；
+  // 切好的段再二段抽稀成走廊（端点保留，产出点 ⊆ 输入）
   const tracks = [];
   for (const t of merged) {
     for (const seg of splitByJump(t.points)) {
-      tracks.push({ date: t.date, points: seg });
+      tracks.push({ date: t.date, points: dpSimplify(seg, SMOOTH_EPS) });
     }
   }
   console.log(
-    `[OK] tracks: ${tracks.length} 段（${days.length} 天合并+断档切段）/ ` +
-      `${tracks.reduce((s, t) => s + t.points.length, 0)} 点（GCJ02 城市级贴街）`
+    `[OK] tracks: ${tracks.length} 段（${days.length} 天合并+断档切段+走廊抽稀）/ ` +
+      `${tracks.reduce((s, t) => s + t.points.length, 0)} 点（GCJ02 贴街走廊）`
   );
   return tracks;
 }
