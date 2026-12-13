@@ -2788,6 +2788,77 @@ if (!lbSeg) {
   }
 }
 ok("S3 trip setupLightbox behavior", lbBad === "", lbBad);
+// r110: 站端 trip.js loadMarkdown 三容器态状态机行为级对账（加载全程 loading/errorContainer/contentContainer
+// hidden 翻转唯一写序——库/mdFile 双守卫零翻转抛错、进入态 L=false+E=true+C=true、成功态 C=false+L=true、
+// HTML 经 wrapFigures→sanitize→innerHTML 透传、四失败分支各吃 showError 一次；r92 showError 终态面之上的
+// 装载态机面兑现）。头/尾/await 各=1 先证（三翻转行不设体内字面锚——行为由五态序列咬，防括号包裹等价
+// 重构假红，r110-D 教训）；体切片剥 await（恰 2 处，mock 同步返回时 await v≡v
+// 等价）eval 同步 function（10 参数遮蔽：document/marked/DOMPurify/loading/errorContainer/contentContainer/
+// fetch/showError/wrapFigures/console，hidden 走 getter/setter 拦截记录赋值序列）；五态序列（成功/HTTP 404/
+// 空文件/无 mdFile/无库）冻结全串比对，任一漂移报文带 got 直指。
+
+{
+  const lmH = 'async function loadMarkdown() {';
+  const lmT = '\n    }\n\n    retryButton.addEventListener';
+  const lmN = (s) => tripSrc.split(s).length - 1;
+  const lmAN = tripSrc.split('await ').length - 1;
+  let lmBad = '';
+  const lmBody = lmN(lmH) === 1 && lmN(lmT) === 1 && lmAN === 2
+    ? tripSrc.slice(tripSrc.indexOf(lmH) + lmH.length, tripSrc.indexOf(lmT))
+    : null;
+  if (lmBody === null) {
+    lmBad = '\u951a\u6f02\u79fb: ' + [lmN(lmH), lmN(lmT), lmAN].join(',');
+  } else {
+    const lmS = (name, init, log, isC) => {
+      let v = init;
+      const o = { get hidden() { return v; }, set hidden(x) { log.push(name + '=' + x); v = x; } };
+      if (isC) { o.innerHTML = ''; o.querySelectorAll = () => []; }
+      return o;
+    };
+    const lmRun = (bodyText, mdFile, resp, lib) => {
+      const log = [];
+      const errs = [];
+      const doc = { body: { dataset: mdFile === null ? {} : { markdown: mdFile } } };
+      const mk = lib === 'UNDEF' ? undefined : { parse: () => '<h1>H</h1>', setOptions: () => {} };
+      const dp = { sanitize: (h) => 'S(' + h + ')' };
+      const f = () => resp;
+      const se = (e) => errs.push(String(e && e.message || e));
+      const wf = (h) => 'W(' + h + ')';
+      const L = lmS('L', true, log, false);
+      const E = lmS('E', false, log, false);
+      const C = lmS('C', true, log, true);
+      const fn = eval('(function (document, marked, DOMPurify, loading, errorContainer, contentContainer, fetch, showError, wrapFigures, console) {' + bodyText.split('await ').join('') + '\n})');
+      try {
+        fn(doc, mk, dp, L, E, C, f, se, wf, { error: () => {} });
+      } catch (e) {
+        return 'EVAL ' + e.message.slice(0, 60);
+      }
+      return log.join(',') + '|' + C.innerHTML + '|errs:' + errs.length + (errs.length ? ':' + errs.join(';') : '');
+    };
+    const lmWant = [
+      'L=false,E=true,C=true,C=false,L=true|S(W(<h2>H</h2>))|errs:0',
+      'L=false,E=true,C=true||errs:1:Markdown \u52a0\u8f7d\u5931\u8d25\uff08HTTP 404\uff09',
+      'L=false,E=true,C=true||errs:1:Markdown \u6587\u4ef6\u4e3a\u7a7a',
+      '||errs:1:\u672a\u914d\u7f6e Markdown \u6587\u4ef6',
+      '||errs:1:Markdown \u5e93\u52a0\u8f7d\u5931\u8d25',
+    ].join('|');
+    try {
+      const lmOk = { ok: true, text: () => '# T\n\n\u6587' };
+      const lmGot = [
+        lmRun(lmBody, 'trip1.md', lmOk, 'DEF'),
+        lmRun(lmBody, 'trip1.md', { ok: false, status: 404 }, 'DEF'),
+        lmRun(lmBody, 'trip1.md', { ok: true, text: () => '   ' }, 'DEF'),
+        lmRun(lmBody, null, lmOk, 'DEF'),
+        lmRun(lmBody, 'trip1.md', lmOk, 'UNDEF'),
+      ].join('|');
+      if (lmGot !== lmWant) lmBad = 'loadMarkdown \u6001\u673a\u6f02\u79fb: ' + lmGot;
+    } catch (e) {
+      lmBad = 'loadMarkdown eval/\u8fd0\u884c\u5f02\u5e38: ' + e.message;
+    }
+  }
+  ok('S3 trip loadMarkdown state-machine', lmBad === '', lmBad);
+}
+
 
 
 // ---- S3/S4 css url targets (r56) ----
