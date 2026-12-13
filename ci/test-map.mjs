@@ -1380,6 +1380,29 @@ try {
   ghBad = `goHome eval 异常: ${e.message}`;
 }
 ok("S3 mp trip goHome dual-branch", ghBad === "", ghBad);
+// mp trip.js goNext 换篇接线行为级对账（r102）：文末下一篇唯一换篇入口（守卫静默→回顶并行→loadTrip 换篇三步链），r97 loadTrip 内部派生与 r21/r26/r46 字面之上的运行时兑现。
+// 动机——三步链任一漂移直接挂文末交互：守卫删后 next=null 时 pageScrollTo 误滚+String(null.id) 抛 TypeError（换篇按钮白滚崩溃）、loadTrip 调用丢则点按只滚不换篇（标题栏/分享 id/ghost 三清全不走）、pageScrollTo 丢则换篇停在文底（回顶惯例失效）——编译期无感（r97 只咬 loadTrip 体内部、r21 share path/r26 ghost/r46 路由全在 loadTrip 侧，goNext 三步接线唯本断言咬）。
+// 机制——头 goNext() { split 计数=1 唯一性先证，indexOf("\n  },") 收口（无正则零反斜杠，r99 加强版），eval 改装为 function (wx)（唯一自由变量走参数遮蔽，r101 同款——首版裸 wx 引用 ReferenceError 快路也 throw，探针教训：自由变量面逐个核对），mock ctx loadTrip 记录+wx pageScrollTo 记录 scrollTop（0 falsy 位用 length 判存防 0||null 坍缩），gate 内实跑两态（next={id:"t2"} 滚顶+换篇 t2、next=null 守卫静默零副作用），got join 竖线全串比对，任一漂移报文带 got 直指，提取/eval 异常 try/catch 转 gnBad 直指。
+const gnH = "goNext() {";
+let gnBad = "";
+try {
+  if (mpTripSrc.split(gnH).length - 1 !== 1) throw new Error("goNext 头不唯一");
+  const gnI = mpTripSrc.indexOf(gnH);
+  const gnJ = mpTripSrc.indexOf("\n  },", gnI);
+  if (gnJ < 0) throw new Error("goNext 收口未匹配");
+  const gnBody = mpTripSrc.slice(gnI + gnH.length, gnJ);
+  const gnF = eval("(function (wx) {" + gnBody + "})");
+  const mkWx = () => ({ scrolls: [], pageScrollTo(o) { this.scrolls.push(o.scrollTop); } });
+  const gnRun = (next) => {
+    const wx = mkWx();
+    const c = { data: { next }, wx, loaded: null, loadTrip(id) { this.loaded = id; } };
+    try { gnF.call(c, wx); } catch (e) { c.loaded = "throw"; }
+    return JSON.stringify({ scroll: wx.scrolls.length, top: wx.scrolls.length ? wx.scrolls[0] : -1, loaded: c.loaded });
+  };
+  const gnGot = [gnRun({ id: "t2" }), gnRun(null)].join("|");
+  if (gnGot !== '{"scroll":1,"top":0,"loaded":"t2"}|{"scroll":0,"top":-1,"loaded":null}') gnBad = "换篇接线漂移: " + gnGot;
+} catch (e) { gnBad = "goNext 异常: " + e.message; }
+ok("S3 mp trip goNext wiring", gnBad === "", gnBad);
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
