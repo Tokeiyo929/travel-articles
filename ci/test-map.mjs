@@ -1197,6 +1197,14 @@ const lastmodBad = expectLocs.filter((u) => {
   return sitemapMap[u] !== want;
 });
 ok("S3 sitemap lastmod == config dates", lastmodBad.length === 0, lastmodBad.join(","));
+// r58: trips-config trips[].date 格式对账——index.js 与 sitemap 都以该字符串为
+// 排序键（localeCompare 逐字符），非 YYYY-MM-DD 形态（2025-1-2/带时间/空）排序
+// 静默乱序；r32 是 lastmod 与 date 的值相等比较，不验 date 本身格式
+const cfgTrips = (JSON.parse(fs.readFileSync(path.join(ROOT, "trips-config.json"), "utf8")).trips || []);
+const dateFmtBad = cfgTrips
+  .filter((t) => !/^\d{4}-\d{2}-\d{2}$/.test(t.date || ""))
+  .map((t) => `trip${t.id} date=${JSON.stringify(t.date)}`);
+ok("S3 config dates ISO format", dateFmtBad.length === 0, dateFmtBad.join(","));
 // robots.txt：全放行 + 声明 sitemap 绝对地址（相对声明对跨域爬虫无效）
 const robotsTxt = fs.existsSync(path.join(ROOT, "robots.txt"))
   ? fs.readFileSync(path.join(ROOT, "robots.txt"), "utf8") : "";
@@ -1324,6 +1332,26 @@ for (const [wf] of scanWxss) {
 }
 const mpVarBad = [...mpVarUse].filter((v) => !mpVarDef.has(v));
 ok("S4 wxss vars use subset of def", mpVarBad.length === 0, mpVarBad.map((v) => `var(--${v}) undefined`).join(","));
+
+// r58: js dataset.X 读取 ↔ wxml data-x 属性实存。trip.js e.currentTarget.dataset.src
+// 读预览图源，wxml 挂载点改名（data-src→data-imgsrc）后 js 侧静默 undefined、
+// imgFail 兜底挂载失效编译期无感；r43 根字段对账排除 wx:for 作用域变量不落
+// data- 属性面，r53 只咬注入键。HTML data 属性名全小写化（data-srcX 属性读出
+// dataset.srcx），故对账前 js 侧统一 toLowerCase；键名只取字母数字连字符形态
+const dsBad = [];
+for (const d of fs.readdirSync(path.join(MP, "pages"), { withFileTypes: true })) {
+  if (!d.isDirectory()) continue;
+  const jf = path.join(MP, "pages", d.name, d.name + ".js");
+  const wf = path.join(MP, "pages", d.name, d.name + ".wxml");
+  if (!fs.existsSync(jf) || !fs.existsSync(wf)) continue;
+  const wxmlTxt = fs.readFileSync(wf, "utf8");
+  const dsAttrs = new Set([...wxmlTxt.matchAll(/data-([a-z][a-z0-9-]*)=/g)].map((m) => m[1]));
+  const jsTxt = fs.readFileSync(jf, "utf8");
+  for (const m of jsTxt.matchAll(/dataset\.([A-Za-z][A-Za-z0-9]*)/g)) {
+    if (!dsAttrs.has(m[1].toLowerCase())) dsBad.push(`${d.name}.js dataset.${m[1]} no data-attr`);
+  }
+}
+ok("S4 dataset read has wxml data attr", dsBad.length === 0, dsBad.join(","));
 
 // ---- S3 404 page (r34) ----
 // GitHub Pages 项目站的未匹配路径由 404.html 接管：缺省时 GitHub 默认 404 页
