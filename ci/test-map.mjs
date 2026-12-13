@@ -330,6 +330,14 @@ ok(
   visited.length > 0 && visited.every((c) => Number.isInteger(c.days) && c.days >= 1 && c.days <= 365) &&
     Math.max(...visited.map((c) => c.days)) >= 4
 );
+// 逐城停留天数精确对拍（visited-cities.json 顺序）：统计行「停留 N 天」与点尺寸
+// 分级吃同一份天数，这里钉住生产端逐城值——轨迹记天管道变化（新 trip 落地/半径
+// 调整）门禁红一次逼一次人工复核，防统计行静默读错数
+ok(
+  "S1 visited days exact per city",
+  JSON.stringify(visited.map((c) => c.days)) === JSON.stringify([4, 2, 1, 3, 2, 4, 2]),
+  JSON.stringify(visited.map((c) => c.days))
+);
 // 标签分派互斥（callout/label 同 marker 互斥）：每个 marker 恰有其一，样式字段
 // 各自正确；label anchorY 跟尺寸走（marker 半高 + 2px 间隙）；重叠城市对专断言
 // （生产数据单点：新加坡 below-label、新山 callout）
@@ -581,6 +589,14 @@ ok(
 ok("S3 js first frame full polylines", /routes:\s*buildPolylines\(/.test(js));
 // 辉光层接线：装配时显式传 DB.glowTracks（漏传=辉光整层静默不可见）
 ok("S3 js glowTracks wiring", js.includes("DB.glowTracks"));
+// 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
+// 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
+// 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
+ok(
+  "S3 js stayDays sum wiring",
+  js.includes("stayDays") && /stayDays:\s*visited\.reduce\(\(s,\s*c\)\s*=>\s*s\s*\+\s*\(Number\(c\.days\)\s*\|\|\s*0\),\s*0\)/.test(js)
+);
+ok("S3 wxml stats stayDays", wxml.includes("停留") && wxml.includes("{{stayDays}}"));
 ok("S3 wxml native map", wxml.includes("<map") && wxml.includes('id="map"'));
 ok(
   "S3 wxml map attrs",

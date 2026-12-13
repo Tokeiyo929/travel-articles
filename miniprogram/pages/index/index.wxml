@@ -17,5 +17,5 @@
   ></map>
 
   <view class="brand" style="padding-top: {{brandPadTop}}px;">山河手帖 · TRAVEL ATLAS</view>
-  <view class="stats fade-in">到过 <text class="accent">{{cityCount}}</text> 座城市 · <text class="accent">{{countryCount}}</text> 个国家 · 点标记开手帖</view>
+  <view class="stats fade-in">到过 <text class="accent">{{cityCount}}</text> 座城市 · <text class="accent">{{countryCount}}</text> 个国家 · 停留 <text class="accent">{{stayDays}}</text> 天 · 点标记开手帖</view>
 </view>

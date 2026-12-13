@@ -8,6 +8,7 @@ Page({
   data: {
     cityCount: 0,
     countryCount: 0,
+    stayDays: 0,
     brandPadTop: 12,
     markers: [],
     routes: [],
@@ -30,6 +31,9 @@ Page({
     this.setData({
       cityCount: visited.length,
       countryCount: new Set(visited.map((c) => c.country).filter(Boolean)).size,
+      // 停留总天数（footprint-map stats panel 同款标配项）：城市 days 由构建端从
+      // 轨迹就近记天产出（点尺寸分级同源数据），这里是同一份天数的行内可见出口
+      stayDays: visited.reduce((s, c) => s + (Number(c.days) || 0), 0),
       // 顶部标题避让状态栏（env(safe-area-inset-top) 部分环境为 0）
       brandPadTop: (win.statusBarHeight || 20) + 6,
       markers: buildMarkers(visited),
