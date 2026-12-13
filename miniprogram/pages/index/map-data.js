@@ -272,8 +272,9 @@ function buildPolylines(journeys, tracks) {
 // 几何负责）：journeys 端点与 flight 弧线中途点都可能落在 visited 城市包络之外
 // （伊斯坦布尔 28.98°E、莫斯科 55.8°N、雅加达 -6.2°S 是航段端点；莫斯科→海参崴
 // FV5802 弧顶 61°N——旧首帧包络只框 7 个到访城市，莫斯科段从左缘进场、弧顶被上缘
-// 裁断、雅加达弧被下缘裁断），故 journeys 弧线采样点一并计入极值（train 两点直连
-// 端点即城市，统一处理无新极值）。包围盒四向外扩 12% 留白（Google Maps
+// 裁断、雅加达弧被下缘裁断），故 journeys 弧线采样点一并计入极值（train/bus 两点直连
+// 端点即城市，包络与 buildRoutes 绘制形态同源——bus 当弧算会算进实际没画的弧顶
+// 极值，第 12 轮巡查定案）。包围盒四向外扩 12% 留白（Google Maps
 // newLatLngBounds(bounds, padding) 同款语义——map 组件的 include-points 没有
 // padding 参数，贴边城市的光晕点/callout 标签会被屏幕边裁掉），外扩后的 4 个角点
 // 并入点集撑出视口；纬度 ±85/经度 ±180 clamp 防越界。
@@ -293,7 +294,7 @@ const MIN_ZOOM_PX_PER_DEG = 2048 / 360;
 function fitView(visited, journeys, windowWidth) {
   const pts = (visited || []).map((c) => ({ latitude: c.lat, longitude: c.lng }));
   const arcPts = (journeys || []).flatMap((j) =>
-    j.mode === "train"
+    j.mode === "train" || j.mode === "bus"
       ? [
           { latitude: j.from.lat, longitude: j.from.lng },
           { latitude: j.to.lat, longitude: j.to.lng }

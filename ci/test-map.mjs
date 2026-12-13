@@ -728,6 +728,14 @@ ok(
     "S2 fitView train segment keeps city envelope",
     FITT && Math.abs(FITT.center.latitude - 27.5) < 1e-9 && FITT.includePoints.length === 6
   );
+  // bus 与 buildRoutes 两点直连同侧（夜行巴士陆路语义，第 12 轮巡查定案）——包络
+  // 假设必须与绘制形态同源：fitView 把 bus 段当弧算会算进实际没画的弧顶极值
+  //（同款夹具下弧顶 55.656 会把包络撑出 17°，center 偏到 37.65）
+  const FITB = MD.fitView ? MD.fitView(FITC, [{ from: { lat: 35, lng: 100 }, to: { lat: 20, lng: -30 }, mode: "bus" }]) : null;
+  ok(
+    "S2 fitView bus segment keeps city envelope",
+    FITB && Math.abs(FITB.center.latitude - 27.5) < 1e-9 && FITB.includePoints.length === 6
+  );
 }
 // 最小缩放钳制分支（scale 3 下限语义）：全量包络（含 12% 外扩）宽过
 // 5.689×windowWidth 度时地图钳在 scale 3、组件居中不受控（实测 7 个到访点被挤
