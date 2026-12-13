@@ -49,6 +49,12 @@ ok(
   MD.MODE_COLOR && MD.MODE_COLOR.flight === "#a4452c" && MD.MODE_COLOR.train === "#5b6470"
 );
 ok("S0 TRACK_COLOR contract", typeof MD.TRACK_COLOR === "string" && /^#[0-9a-f]{6}$/i.test(MD.TRACK_COLOR));
+ok(
+  "S0 TRACK_STYLE contract (texture layer)",
+  MD.TRACK_STYLE && MD.TRACK_STYLE.width === 1 && MD.TRACK_STYLE.alpha === 0.45 && MD.TRACK_STYLE.dottedLine === true
+);
+ok("S0 TRACK_SCALE contract", MD.TRACK_SCALE === 8);
+ok("S0 map-data exports shouldShowTracks", typeof MD.shouldShowTracks === "function");
 
 // ---- S1 data contract ----
 const DB = require(path.join(MP, "data", "articles.js"));
@@ -133,7 +139,16 @@ ok(
     Math.abs(FR[0].points[FR[0].points.length - 1].latitude - 20) < 1e-9 &&
     Math.abs(FR[0].points[FR[0].points.length - 1].longitude + 30) < 1e-9
 );
-ok("S2 route arc 49 samples", FR.length === 3 && FR.every((r) => r.points.length === 49));
+// 形态按语义分：flight 大圆弧 49 采样、ferry（未知 mode 同 flight 弧）49 采样、
+// train 贴地直连恰 2 点（京沪高铁画成弧线是形态错误）
+ok("S2 route flight arc 49 samples", FR[0] && FR[0].points.length === 49);
+ok("S2 route ferry (unknown mode) arc 49 samples", FR[2] && FR[2].points.length === 49);
+ok(
+  "S2 route train direct line 2 pts",
+  FR[1] && FR[1].points.length === 2 &&
+    Math.abs(FR[1].points[0].latitude - 1) < 1e-9 && Math.abs(FR[1].points[0].longitude - 2) < 1e-9 &&
+    Math.abs(FR[1].points[1].latitude - 3) < 1e-9 && Math.abs(FR[1].points[1].longitude - 4) < 1e-9
+);
 // 北半球西向航班大圆弧向高纬（北）鼓出，高于起讫直线中点（航旅纵横同款弧形）
 const ARC = MD.gcArc ? MD.gcArc(34.6937, 135.5023, 43.1155, 131.8855) : [];
 const arcMid = ARC[Math.floor(ARC.length / 2)];
@@ -147,16 +162,23 @@ ok(
   MD.gcArc && MD.gcArc(1, 2, 1, 2).length === 2 && MD.gcArc(1, 2, 1, 2)[0].latitude === 1
 );
 ok("S2 route colors by mode", FR[0] && FR[0].color === "#a4452c" && FR[1] && FR[1].color === "#5b6470" && FR[2] && FR[2].color === "#a4452c");
-ok("S2 route width/arrow", FR.length === 3 && FR.every((r) => r.width === 2 && r.arrowLine === true));
-// 轨迹线：虚线暖灰、扁平 [lat,lng] 对按下标转 {latitude,longitude}、不上箭头
+ok("S2 route width/arrow", FR.length === 3 && FR.every((r) => r.width === 3 && r.arrowLine === true));
+// 缩放档位：scale≥8 轨迹浮现，低于退场（undefined/非数值同样退场）
+ok(
+  "S2 shouldShowTracks bands",
+  typeof MD.shouldShowTracks === "function" &&
+    MD.shouldShowTracks(7) === false && MD.shouldShowTracks(8) === true && MD.shouldShowTracks(12) === true &&
+    MD.shouldShowTracks(undefined) === false && MD.shouldShowTracks(NaN) === false
+);
+// 轨迹线：纹理层（细线半透明虚线）、扁平 [lat,lng] 对按下标转 {latitude,longitude}、不上箭头
 const FT = [
   { date: "2024-01-01", points: [[1, 2], [3, 4]] }
 ];
 const FTs = MD.buildTrackLines ? MD.buildTrackLines(FT) : [];
 ok(
   "S2 trackLine style",
-  FTs.length === 1 && FTs[0].dottedLine === true && FTs[0].arrowLine === false && FTs[0].width === 2 &&
-    FTs[0].color === MD.TRACK_COLOR
+  FTs.length === 1 && FTs[0].dottedLine === true && FTs[0].arrowLine === false && FTs[0].width === 1 &&
+    FTs[0].alpha === 0.45 && FTs[0].color === MD.TRACK_COLOR
 );
 ok(
   "S2 trackLine coords passthrough",
@@ -186,23 +208,33 @@ const wxml = fs.readFileSync(path.join(IDX, "index.wxml"), "utf8");
 const wxss = fs.readFileSync(path.join(IDX, "index.wxss"), "utf8");
 ok("S3 js requires map-data", js.includes('require("./map-data.js")'));
 ok(
-  "S3 js assembles markers/polylines/includePoints",
-  js.includes("buildMarkers(visited)") && js.includes("buildPolylines(") && js.includes("DB.tracks") && js.includes("includePoints")
+  "S3 js assembles markers/routes/tracks/includePoints",
+  js.includes("buildMarkers(visited)") && js.includes("buildRoutes(") && js.includes("buildTrackLines(") &&
+    js.includes("DB.tracks") && js.includes("includePoints")
 );
 ok(
   "S3 js markertap -> trip navigate",
   js.includes("onMarkerTap") && js.includes("markerId") && js.includes("/pages/trip/trip?id=")
 );
 ok("S3 js no canvas engine", !/map-logic|map-draw|map-gesture|map-frame|createGesture|drawFrame|renderMap/.test(js));
-// 回到足迹退役：onHomeTap/createMapContext 零残留（地图手势全归组件）
-ok("S3 js no home-btn glue", !js.includes("onHomeTap") && !js.includes("createMapContext"));
+// 回到足迹退役：onHomeTap 零残留；createMapContext 仅限缩放档位 getScale（回到足迹的
+// includePoints 复位调用不得回流）
+ok("S3 js no home-btn glue", !js.includes("onHomeTap"));
+ok(
+  "S3 js regionchange wiring",
+  js.includes("onRegionChange") && js.includes('e.type !== "end"') && js.includes("getScale") &&
+    js.includes("shouldShowTracks") && js.includes("_trackOn") &&
+    /wx\.createMapContext\("map", this\)/.test(js)
+);
+ok("S3 js first frame routes-only", js.includes("routes: this._routes"));
 ok("S3 wxml native map", wxml.includes("<map") && wxml.includes('id="map"'));
 ok(
   "S3 wxml map attrs",
   wxml.includes("markers=") &&
     wxml.includes("polyline=") &&
     wxml.includes("include-points=") &&
-    wxml.includes("bindmarkertap")
+    wxml.includes("bindmarkertap") &&
+    wxml.includes("bindregionchange")
 );
 ok("S3 wxml no canvas/catch", !wxml.includes("<canvas") && !/catch:touch/.test(wxml));
 ok("S3 wxml no home-btn", !wxml.includes("home-btn"));

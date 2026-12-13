@@ -1,6 +1,7 @@
 <view class="page">
   <!-- 原生地图（腾讯地图内核）：真实街道/地形瓦片、拖动缩放、世界环绕由组件自理；
-       标记=到过的城市（callout 恒显城名），折线=轨迹（虚线垫底）+航线大圆弧（按交通方式配色），点标记开手帖 -->
+       标记=到过的城市（callout 恒显城名），折线=航线（flight 大圆弧/train 直连，按交通方式配色），
+       轨迹纹理层（细虚线半透明）低缩放退场、进入城市级由 regionchange 浮现，点标记开手帖 -->
   <map
     id="map"
     class="map"
@@ -12,6 +13,7 @@
     enable-rotate="{{false}}"
     enable-overlooking="{{false}}"
     bindmarkertap="onMarkerTap"
+    bindregionchange="onRegionChange"
   ></map>
 
   <view class="brand" style="padding-top: {{brandPadTop}}px;">山河手帖 · TRAVEL ATLAS</view>
