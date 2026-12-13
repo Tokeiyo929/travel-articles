@@ -27,7 +27,6 @@ from html import escape
 
 TRIP_FILE_PATTERN = re.compile(r"^trip(\d+)\.md$", re.IGNORECASE)
 TRIPS_CONFIG = "trips-config.json"
-SITE_CONFIG = "trip_config.json"
 
 HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="zh-CN">
@@ -128,7 +127,7 @@ def first_paragraph(body):
     return ""
 
 
-def build_trip(md_path, site_config):
+def build_trip(md_path):
     with open(md_path, "r", encoding="utf-8") as f:
         text = f.read()
     meta, body = parse_front_matter(text)
@@ -142,7 +141,7 @@ def build_trip(md_path, site_config):
     location = meta.get("location", "未知")
     cover = meta.get("cover", "")
     spots = [s.strip() for s in meta.get("spots", "").split(",") if s.strip()]
-    excerpt = meta.get("excerpt") or first_paragraph(body)[: site_config.get("excerpt_length", 120)]
+    excerpt = meta.get("excerpt") or first_paragraph(body)[:120]
 
     html_path = f"trip{num}.html"
     with open(html_path, "w", encoding="utf-8", newline="\n") as f:
@@ -187,7 +186,6 @@ def list_trips():
 
 def main():
     configure_stdio()
-    site_config = load_json(SITE_CONFIG, {})
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
 
     if "--list" in sys.argv:
@@ -196,13 +194,13 @@ def main():
     if "--rebuild" in sys.argv:
         mds = sorted(f for f in os.listdir(".") if trip_number(f))
         for md in mds:
-            build_trip(md, site_config)
+            build_trip(md)
         return
     if not args:
         print(__doc__)
         return
     for md in args:
-        build_trip(md, site_config)
+        build_trip(md)
 
 
 if __name__ == "__main__":

@@ -2,15 +2,10 @@
 越南/
 柬埔寨金边/
 
-# 东京 2024-12 批次原件 2.1GB，不入库（只入库素材索引）；素材索引里的判读笔记/staging 照常入库
+# 旅途原片与仅保存在本机的整理档案
+/.local/
 日本东京/**/*.HEIC
 日本东京/**/*.MOV
-
-# 金边 2025 批次的中间产物与流水线脚本（抽帧/联系表/决策表），本地保留
-staging_2025/
-staging_2025_gps.json
-spot_match_2025.json
-*_2025.py
 
 # 小程序上传密钥与产物（不入库）
 ci/profiles/*.key
@@ -25,9 +20,7 @@ Thumbs.db
 # 地理数据缓存（可再生成）
 world-countries.cache.json
 
-# 订单导出 xlsx 与临时二维码（原始 json 已入库，xlsx 本地保留）
-ctrip-orders-*.xlsx
-ctrip-orders-all.json
+# 放在根目录的临时二维码
 tmp-qr-*.png
 
 # GitHub API 调研临时文件
