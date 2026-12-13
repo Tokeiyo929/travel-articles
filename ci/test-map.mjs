@@ -1677,6 +1677,28 @@ for (const jf of ["index.js", "trip.js"]) {
 }
 ok("S3 site js fetch targets exist on disk", fetchBad.length === 0, fetchBad.join(","));
 
+// r82: index.js escapeHtml 转义行为级对账（站页列表卡插值注入面）。
+// escapeHtml 是列表卡全量插值（cover/title/location/spots/excerpt/link/date）
+// 的唯一防线：字符类漏字符或映射表漏键后，含引号的 title 直通 innerHTML——
+// 属性闭合/结构注入，编译期无感（r33 只咬 html href/src 磁盘实存、r80/r81 只
+// 咬 fetch 字面量目标；站页正文 marked+DOMPurify 异源守卫在位、小程序正文 r23
+// 纯文本契约——列表卡注入面唯本断言咬）。行为级：提取函数体在 gate 内实跑
+// 转义用例，字符类与映射表任一漏位行为必变；?? 空兜底顺带锁
+const idxSrc = fs.readFileSync(path.join(ROOT, "index.js"), "utf8");
+const escDef = idxSrc.match(/const escapeHtml = [\s\S]*?\[c\]\)\);/);
+let escBad = "";
+if (!escDef) escBad = "escapeHtml 定义未匹配";
+else
+  try {
+    const esc = eval("(" + escDef[0].replace(/^const escapeHtml = /, "").replace(/;$/, "") + ")");
+    const probe = esc('&<>"\'x');
+    if (probe !== "&amp;&lt;&gt;&quot;&#39;x") escBad = `5 字符转义行为漂移: ${probe}`;
+    if (esc(undefined) !== "") escBad = escBad || `空兜底行为漂移: ${String(esc(undefined))}`;
+  } catch (e) {
+    escBad = `escapeHtml 提取失败: ${e.message}`;
+  }
+ok("S3 index escapeHtml escapes five chars", escBad === "", escBad);
+
 // ---- S3/S4 css url targets (r56) ----
 // CSS 引用链下一跳（r33 同族再深一层）：r33 咬 html href/src 与 md 图片/video 的
 // 磁盘实存，css 文件内部 url() 无人咬——vendor/fontawesome/all.min.css 引
