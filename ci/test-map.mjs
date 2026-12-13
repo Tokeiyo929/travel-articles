@@ -1084,6 +1084,22 @@ ok(
     (idxImg || "").startsWith(SITE_BASE + "/") &&
     fs.existsSync(path.join(ROOT, idxImg.slice(SITE_BASE.length + 1)))
 );
+// 6) index og:image 必须逐字等于 date 最新一篇 trip 页的 og:image（r37）——页内注释
+//    「发布新篇后手动更新」是纯手工承诺，r31 只查绝对 URL+磁盘存在：发新篇忘改时旧
+//    封面仍在磁盘，门禁全绿，分享卡片静默挂过期旧篇。trip 页 og:image 另有磁盘对账
+//    兜底，这里对账的是"首页挂的是不是最新一篇"（date 真源 front-matter，config 镜像）
+const newestTripPage = socialTripPages
+  .slice()
+  .sort((a, b) => (socialCfgByLink[a]?.date || "").localeCompare(socialCfgByLink[b]?.date || ""))
+  .at(-1);
+const newestCover = newestTripPage
+  ? metaOf(fs.readFileSync(path.join(ROOT, newestTripPage), "utf8"), "property", "og:image")
+  : "";
+ok(
+  "S3 index og:image == newest trip cover",
+  (idxImg || "") !== "" && idxImg === newestCover,
+  `index=${idxImg}, newest(${newestTripPage})=${newestCover}`
+);
 // ---- S3 crawler discovery surfaces (sitemap.xml + robots.txt, r32) ----
 // 爬虫发现守卫：meta 告诉爬虫"这页是什么"（r31），sitemap/robots 告诉它"还有哪些
 // 页、多久更新"——sitemap 缺失或漏页，搜索引擎只靠链接爬，站根之外的页收录不稳

@@ -7,7 +7,7 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' https: data:; upgrade-insecure-requests">
     <title>山河手帖 · 旅行笔记</title>
     <!-- 社交卡片站点级套件（r31）：trip 页由 create_trip.py 从 config 注入，首页手工
-         维护；og:image 挂最新一篇手帖 cover（trip5），发布新篇后手动更新 -->
+         维护；og:image 必须挂最新一篇手帖 cover，由 ci/test-map.mjs 对账（r37） -->
     <meta name="description" content="山河手帖——把走过的路写成字。每一篇手帖都从真实拍下的照片出发，用 GPS 找回它发生的地点，用文字记下当天的心情。">
     <link rel="canonical" href="https://tokeiyo929.github.io/travel-articles/">
     <meta property="og:type" content="website">
