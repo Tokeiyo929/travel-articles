@@ -111,7 +111,7 @@ Page({
     draw.drawFrame(this._ctx, this._areaW, this._areaH,
       { tx: v.tx, ty: v.ty, s: v.s }, this._visited,
       { time: active ? null : Date.now(), staticCache: this._staticCache,
-        canvas: this._canvasNode }); // 陆地 Path2D 探测/构建的宿主画布
+        canvas: this._canvasNode, dpr: this._dpr }); // 陆地 Path2D 探测/构建的宿主画布；dpr 供标签文本位图按设备分辨率烘焙
   },
   // ---- 帧循环（dot 波纹节流重绘 + 手势/动画帧回调合流，map-frame.js 驱动）----
   // 页面可见期间常驻 rAF 循环：空闲时波纹约 24fps 节流重绘，绘制侧相位按 2.4s 周期

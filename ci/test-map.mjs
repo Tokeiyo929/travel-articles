@@ -43,7 +43,12 @@ sec("0 加载与 wx 清扫");
       && Array.isArray(GEO.world) && Array.isArray(GEO.routes));
   for (const f of ["map-logic.js", "map-gesture.js", "map-draw.js", "map-frame.js"].map((n) => path.join(IDX, n))
       .concat([path.join(MP, "data", "map-geo.js")])) {
-    ok(`${path.relative(MP, f)} 源码无 wx.* 调用`, !/\bwx\.[a-zA-Z_$]/.test(readSrc(f)));
+    // map-draw 侧 wx.createOffscreenCanvas 是标签文本位图（R20）的合法离屏调用：
+    // 函数体内延迟触达、顶层零副作用，require 仍不碰 wx；清扫只豁免这一个调用
+    const banned = f.endsWith("map-draw.js")
+      ? /\bwx\.(?!createOffscreenCanvas\b)[a-zA-Z_$]/
+      : /\bwx\.[a-zA-Z_$]/;
+    ok(`${path.relative(MP, f)} 源码无 wx.* 调用`, !banned.test(readSrc(f)));
   }
 }
 
@@ -1994,6 +1999,244 @@ sec("12 标签避让计划缓存");
     logic.labelFlip = origFlip;
   }
 }
+// ---- 13 标签文本离屏位图（atlas）--------------------------------------------
+sec("13 标签文本离屏位图");
+{
+  // 常量读自 map-draw.js：HIT_R=22/LABEL_GAP=12→gap=34、boxH=14+2*4=22、
+  // LABEL_PAD_X=9、CULL_PAD=200。fakeWx measureText 恒宽 40 → 測一
+  // boxW=40+(40+4)+18=102、无国名标记 boxW=58
+  const W13 = 390, H13 = 320, GAP13 = 34, BOXH13 = 22;
+  const V13 = { tx: 100, ty: 80, s: 0.5 };
+  const MK13 = () => [
+    { name: "測一", country: "中国", x: 16, y: 20, trip: "trip-a" }, // plane(160,100)→(180,130)
+    { name: "測二", x: 55, y: 86 } // plane(550,430)→(375,295)，右侧放不下翻 left
+  ];
+  const MK13C = () => MK13().concat([{ name: "測三", x: 20, y: 20 }]); // 与測一同 y，框重叠被挤
+  const sxA = draw.planeToScreen(V13, 160, 100), sxB = draw.planeToScreen(V13, 550, 430);
+  // s13ctx：主画布记录器（与 fakeWx 同款 Proxy 约定：":prop" 属性集、方法名+实参）；
+  // measureText 恒 40、getImageData 恒暗（landPaths/markerPaths 探测照常通过，
+  // 本节只盯文本位图分支）
+  function s13ctx() {
+    const ops = [];
+    const ctx = new Proxy({}, {
+      get(_t, m) {
+        if (m === "measureText") return (...a) => { ops.push([m, ...a]); return { width: 40 }; };
+        if (m === "getImageData") return (...a) => { ops.push([m, ...a]); return { data: [1, 2, 3, 255] }; };
+        return (...a) => { ops.push([m, ...a]); };
+      },
+      set(_t, k, v) { ops.push([":" + String(k), v]); return true; }
+    });
+    return { ctx: ctx, ops: ops, cv: {} };
+  }
+  const cnt = (ops, name) => ops.filter((o) => o[0] === name).length;
+
+  // fakeWx：globalThis.wx 替身。createOffscreenCanvas 记录序号 n（failAt 序号起抛——
+  // 探测用 3 个画布，首个烘焙是第 4 个），每个画布带 Proxy ctx 逐 ops 记录（":prop"
+  // 为属性集、方法名+实参为调用）；getImageData 按 dark 返回暗/亮像素驱动三证据
+  function fakeWx(dark, failAt) {
+    const canvases = [];
+    let n = 0;
+    const api = {
+      createOffscreenCanvas(spec) {
+        n++;
+        if (failAt != null && n >= failAt) throw new Error("offscreen " + n);
+        const size = spec || {};
+        const calls = [];
+        const ctx = new Proxy({}, {
+          get(_t, m) {
+            if (m === "getImageData") {
+              return (...a) => {
+                calls.push([m, ...a]);
+                return { data: dark ? [1, 2, 3, 255] : [250, 250, 250, 255] };
+              };
+            }
+            if (m === "measureText") {
+              return (...a) => { calls.push([m, ...a]); return { width: 40 }; };
+            }
+            return (...a) => { calls.push([m, ...a]); };
+          },
+          set(_t, k, v) { calls.push([":" + String(k), v]); return true; }
+        });
+        const c = { width: size.width, height: size.height, calls, __n: n };
+        c.getContext = () => ctx;
+        canvases.push(c);
+        return c;
+      }
+    };
+    return { api, canvases };
+  }
+  // install：装 globalThis.wx 返回恢复函数（try/finally 语义由调用方 finally 保证，
+  // 替身不外溢其他节）
+  function install(fx) {
+    const had = typeof globalThis.wx !== "undefined";
+    const p = had ? globalThis.wx : undefined;
+    globalThis.wx = fx.api;
+    return () => { if (had) globalThis.wx = p; else delete globalThis.wx; };
+  }
+
+  // base0：无 wx（atlas 探测不可用）→ 文本照旧 fillText 直绘，零 drawImage 零离屏
+  const b0 = s13ctx();
+  draw.drawFrame(b0.ctx, W13, H13, V13, MK13(), { time: 600, canvas: b0.cv, dpr: 2 });
+  ok("13.1 无 wx 直绘退路：fillText×3 零 drawImage 零离屏，量宽照测（冷缓存恰 3）",
+    cnt(b0.ops, "fillText") === 3 && cnt(b0.ops, "drawImage") === 0
+      && cnt(b0.ops, "measureText") === 3
+      && typeof globalThis.wx === "undefined");
+
+  // A 帧（canvas1+dark 替身 dpr=2）：探测三画布+两标记各烘一张=5；主 ctx 零 fillText，
+  // 零 measureText（labelWCache 已被 base0 暖——量宽在避让计划里与 atlas 无关，冷缓存
+  // 恰 3 的证据在 13.1）；blit 5 参=slot.img+框原点+逻辑尺寸
+  const fx1 = fakeWx(true), a1 = s13ctx();
+  const undo1 = install(fx1);
+  try {
+    draw.drawFrame(a1.ctx, W13, H13, V13, MK13(), { time: 600, canvas: a1.cv, dpr: 2 });
+    const bx1 = sxA[0] + GAP13, by1 = sxA[1] - BOXH13 / 2; // 測一 side=undefined→right 不翻
+    const bx2 = sxB[0] - GAP13 - 58, by2 = sxB[1] - BOXH13 / 2; // 測二 flip→left
+    ok("13.2 A 帧：探测3+烘焙2=5 张离屏，主 ctx 零 fillText 零 measureText（量宽暖）",
+      fx1.canvases.length === 5 && cnt(a1.ops, "fillText") === 0
+        && cnt(a1.ops, "measureText") === 0);
+    ok("13.3 A 帧 blit 两笔 5 参逐位（slot.img+框原点+逻辑尺寸 102/22 与 58/22）",
+      cnt(a1.ops, "drawImage") === 2
+        && JSON.stringify(a1.ops.filter((o) => o[0] === "drawImage"))
+          === JSON.stringify([
+            ["drawImage", fx1.canvases[3], bx1, by1, 102, BOXH13],
+            ["drawImage", fx1.canvases[4], bx2, by2, 58, BOXH13]
+          ]));
+    // 13.4/13.5 烘焙逐位=drawLabel 文本段换原点（box 内自建坐标系：dpr scale+middle 基线
+    // ——烘焙画布按物理分辨率建，ctx 未预缩放，scale(dpr,dpr) 是烘焙序第一笔）
+    ok("13.4 測一 slot 烘焙序逐位（右锚 name 让国名位+左对齐国名跟排）",
+      JSON.stringify((fx1.canvases[3] || {}).calls) === JSON.stringify([
+        ["scale", 2, 2],
+        [":fillStyle", "#2c2620"], [":font", "700 14px sans-serif"],
+        [":textBaseline", "middle"], [":textAlign", "right"],
+        ["fillText", "測一", 102 - 9 - 44, 11.5],
+        [":fillStyle", "#6b6257"], [":font", "11px sans-serif"], [":textAlign", "left"],
+        ["fillText", "中国", 102 - 9 - 44 + 4, 11.5]
+      ]));
+    ok("13.5 測二 slot 烘焙序逐位（左锚单行）",
+      JSON.stringify((fx1.canvases[4] || {}).calls) === JSON.stringify([
+        ["scale", 2, 2],
+        [":fillStyle", "#2c2620"], [":font", "700 14px sans-serif"],
+        [":textBaseline", "middle"], [":textAlign", "left"],
+        ["fillText", "測二", 9, 11.5]
+      ]));
+
+    // B 帧：同视图再跑——缓存全命中（labelWCache 暖+slot 命中），零离屏零测量零文本
+    const b1 = s13ctx();
+    draw.drawFrame(b1.ctx, W13, H13, V13, MK13(), { time: 600, canvas: a1.cv, dpr: 2 });
+    ok("13.6 B 帧全命中：离屏 5 不增、零 measureText/fillText，slot.img 跨帧同引用",
+      fx1.canvases.length === 5 && cnt(b1.ops, "measureText") === 0
+        && cnt(b1.ops, "fillText") === 0
+        && JSON.stringify(b1.ops.filter((o) => o[0] === "drawImage"))
+          === JSON.stringify([
+            ["drawImage", fx1.canvases[3], sxA[0] + GAP13, sxA[1] - 11, 102, BOXH13],
+            ["drawImage", fx1.canvases[4], sxB[0] - GAP13 - 58, sxB[1] - 11, 58, BOXH13]
+          ]));
+
+    // C 帧：视图换代（tx+10/ty+10）——slot 与视图无关照旧命中，零新烘焙；两侧定边
+    // 都不翻（測一 sx=190：190+34+102=326≤390 不翻 right；測二 sx=385≤390 在视口内，
+    // 左侧 385-34-58=293≥0 放得下不翻 left）——换 tx=120 会让測二 sx=395 出视口，
+    // labelFlip no-flip 规则保默认 right → 换边重烘，违背本断言意图
+    const V13C = { tx: 110, ty: 90, s: 0.5 };
+    const c1 = s13ctx();
+    draw.drawFrame(c1.ctx, W13, H13, V13C, MK13(), { time: 600, canvas: a1.cv, dpr: 2 });
+    ok("13.7 C 帧视图换代：slot 零重建（离屏仍 5）、零测量，blit 原点随视图走",
+      fx1.canvases.length === 5 && cnt(c1.ops, "measureText") === 0
+        && cnt(c1.ops, "fillText") === 0
+        && JSON.stringify(c1.ops.filter((o) => o[0] === "drawImage"))
+          === JSON.stringify([
+            ["drawImage", fx1.canvases[3], 224, 129, 102, BOXH13],
+            ["drawImage", fx1.canvases[4], 293, 294, 58, BOXH13]
+          ]));
+
+    // D 帧：dpr 变 3——dpr 挂画布代（atlasMemo 键只认 canvas），不重探不重烘，
+    // slot 尺寸恒为逻辑像素（102/22）
+    const d1 = s13ctx();
+    draw.drawFrame(d1.ctx, W13, H13, V13C, MK13(), { time: 600, canvas: a1.cv, dpr: 3 });
+    ok("13.8 D 帧 dpr=3：画布代锁 dpr，零新离屏零重烘，blit 尺寸不变",
+      fx1.canvases.length === 5
+        && JSON.stringify(d1.ops.filter((o) => o[0] === "drawImage"))
+          === JSON.stringify([
+            ["drawImage", fx1.canvases[3], 224, 129, 102, BOXH13],
+            ["drawImage", fx1.canvases[4], 293, 294, 58, BOXH13]
+          ]));
+
+    // E 帧：选中切到測一——selected 不入 slot 键（只改描边色与优先级），零重烘；
+    // 选中压顶最后画：測二 drawImage 先于測一 drawImage
+    const e1 = s13ctx();
+    draw.drawFrame(e1.ctx, W13, H13, V13, MK13(), { time: 600, canvas: a1.cv, dpr: 2, selectedName: "測一" });
+    const diE = e1.ops.map((o, i) => (o[0] === "drawImage" ? i : -1)).filter((i) => i >= 0);
+    ok("13.9 E 帧选中切换：零重烘零测量，选中标记压顶最后 blit",
+      fx1.canvases.length === 5 && cnt(e1.ops, "measureText") === 0
+        && cnt(e1.ops, "fillText") === 0 && diE.length === 2
+        && diE[0] < diE[1]
+        && e1.ops[diE[1]][1] === fx1.canvases[3]
+        && e1.ops[diE[0]][1] === fx1.canvases[4]);
+
+    // F 帧：加測三（与測一同 y 框重叠、无手帖优先级低）——labelPick 挤掉即
+    // 不画不烘（atlasSlot 只在 keep 分支触达）：离屏仍 5、blit 仍 2 笔
+    const f1 = s13ctx();
+    draw.drawFrame(f1.ctx, W13, H13, V13, MK13C(), { time: 600, canvas: a1.cv, dpr: 2 });
+    ok("13.10 F 帧避让挤掉：被挤标记零 blit 零烘焙（离屏仍 5）",
+      fx1.canvases.length === 5 && cnt(f1.ops, "drawImage") === 2
+        && cnt(f1.ops, "fillText") === 0
+        && f1.ops.filter((o) => o[0] === "drawImage").every((o) => o[1] !== undefined
+          && fx1.canvases.indexOf(o[1]) >= 3));
+  } finally {
+    undo1();
+  }
+
+  // G：wx 拿掉后再画（同 atlas 曾可用的环境）——可用性按帧探测不缓存，退直绘
+  const g1 = s13ctx();
+  draw.drawFrame(g1.ctx, W13, H13, V13, MK13(), { time: 600, canvas: {}, dpr: 2 });
+  ok("13.11 G 帧无 wx 再验：按帧探测，退直绘 fillText×3 零 drawImage",
+    cnt(g1.ops, "fillText") === 3 && cnt(g1.ops, "drawImage") === 0
+      && typeof globalThis.wx === "undefined");
+
+  // H：烘焙抛错（探测 3 张后第 4 张建画布抛）——broken 记忆永退直绘不崩；
+  // 次帧同画布不再重试（离屏仍 3、照旧直绘）
+  const fx3 = fakeWx(true, 4), h1 = s13ctx(), h2 = s13ctx();
+  const undo3 = install(fx3);
+  try {
+    draw.drawFrame(h1.ctx, W13, H13, V13, MK13(), { time: 600, canvas: h1.cv, dpr: 2 });
+    draw.drawFrame(h2.ctx, W13, H13, V13, MK13(), { time: 600, canvas: h1.cv, dpr: 2 });
+    ok("13.12 H 帧烘焙抛错：broken 永退直绘（两帧各 fillText×3 零 drawImage）",
+      fx3.canvases.length === 3 && cnt(h1.ops, "fillText") === 3
+        && cnt(h1.ops, "drawImage") === 0 && cnt(h2.ops, "fillText") === 3
+        && cnt(h2.ops, "drawImage") === 0);
+    ok("13.13 H 帧次帧不重试：离屏不再增",
+      fx3.canvases.length === 3);
+  } finally {
+    undo3();
+  }
+
+  // I：探测拒绝（fillText 墨迹扫描亮像素）——三证据一票否决只建 1 张画布即止，
+  // 退直绘；次帧同画布不重探（memo 记 null）
+  const fx4 = fakeWx(false), i1 = s13ctx(), i2 = s13ctx();
+  const undo4 = install(fx4);
+  try {
+    draw.drawFrame(i1.ctx, W13, H13, V13, MK13(), { time: 600, canvas: i1.cv, dpr: 2 });
+    draw.drawFrame(i2.ctx, W13, H13, V13, MK13(), { time: 600, canvas: i1.cv, dpr: 2 });
+    ok("13.14 I 帧探测拒绝：墨迹扫描一票否决（离屏 1）、退直绘、次帧不重探",
+      fx4.canvases.length === 1 && cnt(i1.ops, "fillText") === 3
+        && cnt(i1.ops, "drawImage") === 0 && cnt(i2.ops, "fillText") === 3
+        && fx4.canvases.length === 1);
+  } finally {
+    undo4();
+  }
+
+  // J：零标记——markers.length 守卫在探测之前，零标记帧零离屏零成本
+  const fx5 = fakeWx(true), j1 = s13ctx();
+  const undo5 = install(fx5);
+  try {
+    draw.drawFrame(j1.ctx, W13, H13, V13, [], { time: 600, canvas: j1.cv, dpr: 2 });
+    ok("13.15 J 帧零标记：零探测零离屏零文本",
+      fx5.canvases.length === 0 && cnt(j1.ops, "drawImage") === 0
+        && cnt(j1.ops, "fillText") === 0);
+  } finally {
+    undo5();
+  }
+}
+
 // ---- 总计 -------------------------------------------------------------------
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail > 0 ? 1 : 0);

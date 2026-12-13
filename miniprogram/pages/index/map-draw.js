@@ -561,6 +561,146 @@ function labelMetrics(ctx, m) {
   return v;
 }
 
+// 标签文本离屏位图（maplibre glyph atlas 思想落到标签文本层）：drawLabel 每帧每可见
+// 标签 1–2 次 fillText（字体设置+排版+字形光栅化桥调），文本内容只随 name/country/
+// side 变——按 (name|country|side) 烘焙一张透明底文本位图（内容即框内文本原位），
+// 绘制帧一次 drawImage blit 替换 fillText 组。框 fill 环与描边不走位图（bp Path2D
+// 重放已零坐标，描边色随 trip/选中变不入键），blit 在框 fill+stroke 之后——绘制序
+// 同旧（框→文本）。选中态只换描边色文本不变，slot 键不含 selected——切换选中零重
+// 烘焙；每标记至多两个 slot（左右定边各一），烘焙成本首帧各付一次，其后每帧零。
+// 位图按 dpr 分辨率烘焙（slot 内部 scale(dpr) 后按逻辑像素画字），blit 用 5 参
+// drawImage 指定逻辑目标尺寸——主 ctx 的 dpr 缩放把位图落回逻辑框，字形按设备
+// 分辨率光栅化不糊（fillText 直绘同锐度）；dpr 缺省/非法回 1。烘焙画布走全局
+// wx.createOffscreenCanvas({type:"2d"})（基础库 2.16.1+），建图失败/能力不足永退
+// 直绘。能力探测全离屏双画布三证（零落主画布，无 clearRect 依赖）：fillRect 后
+// getImageData 自证离屏位图可读 → 干净画布 fillText 扫描有墨证离屏字形渲染可用 →
+// 实心源画布经 translate+scale drawImage 到目标画布采样暗，证 drawImage 收 canvas
+// 源且套 paint 时 transform。任一证失败或烘焙中途抛错 → 退 null 直绘（broken 记忆
+// 不再重试，本代已烘焙 slot 继续用——与探测拒绝永退语义同源）
+const atlasMemo = new WeakMap(); // 主画布 → { cap, dpr, atlas: Map(slotKey→slot), broken } 或 null（永退直绘）；slotKey = name|country|side
+
+// 文本位图探针：三张一次性离屏小画布互证，主画布零落笔
+function probeAtlasCanvas() {
+  try {
+    if (typeof wx === "undefined" || typeof wx.createOffscreenCanvas !== "function") return null;
+    // 证一：离屏 fillText 出墨（干净画布上字形像素才可作数）
+    const ink = wx.createOffscreenCanvas({ type: "2d", width: 4, height: 4 });
+    if (!ink || !ink.getContext) return null;
+    const ictx = ink.getContext("2d");
+    if (!ictx || typeof ictx.fillText !== "function") return null;
+    ictx.fillStyle = "#010203";
+    ictx.font = "8px sans-serif";
+    ictx.textBaseline = "top";
+    ictx.fillText("汉", 0, 0);
+    let inked = false;
+    for (let x = 0; x < 4 && !inked; x++)
+      for (let y = 0; y < 4 && !inked; y++) {
+        const q = ictx.getImageData(x, y, 1, 1).data;
+        if (q[0] <= 8 && q[1] <= 8 && q[2] <= 8) inked = true;
+      }
+    if (!inked) return null;
+    // 证二：离屏位图可读（实心 fillRect 后取样回读）
+    const src = wx.createOffscreenCanvas({ type: "2d", width: 4, height: 4 });
+    if (!src || !src.getContext) return null;
+    const sctx = src.getContext("2d");
+    if (!sctx) return null;
+    sctx.fillStyle = "#010203";
+    sctx.fillRect(0, 0, 4, 4); // 实心底——drawImage 采样不受平滑插值边缘影响
+    const d = sctx.getImageData(1, 1, 1, 1).data;
+    if (!(d[0] <= 8 && d[1] <= 8 && d[2] <= 8)) return null;
+    // 证三：drawImage 收 canvas 源且套 paint 时 transform（translate+scale 后画源，
+    // 源 (1,1) 像素放大 2× 平移落 (4,2)-(6,4)，两采样互不重叠）
+    const dst = wx.createOffscreenCanvas({ type: "2d", width: 12, height: 12 });
+    if (!dst || !dst.getContext) return null;
+    const dctx = dst.getContext("2d");
+    if (!dctx) return null;
+    dctx.save();
+    dctx.translate(2, 0);
+    dctx.scale(2, 2);
+    dctx.drawImage(src, 0, 0);
+    dctx.restore();
+    const hit = function (x, y) {
+      const q = dctx.getImageData(x, y, 1, 1).data;
+      return q[0] <= 8 && q[1] <= 8 && q[2] <= 8;
+    };
+    if (!hit(4, 3) || !hit(5, 3)) return null;
+    return true;
+  } catch (e) {
+    return null;
+  }
+}
+
+// 按主画布记忆：探测一次 + 建 atlas Map + 记 dpr（画布换代自动换 memo，与
+// markerPaths/landPaths 同源）。探测失败退 null 永退直绘
+function atlasInfo(canvas, dpr) {
+  let v = atlasMemo.get(canvas);
+  if (v === undefined) {
+    const ok = probeAtlasCanvas();
+    const dd = typeof dpr === "number" && isFinite(dpr) && dpr >= 1 ? dpr : 1;
+    v = ok ? { cap: true, dpr: dd, atlas: new Map(), broken: false } : null;
+    atlasMemo.set(canvas, v);
+  }
+  return v;
+}
+
+// 文本位图烘焙：透明底 (ceil(boxW·dpr)×ceil(boxH·dpr))，内部 scale(dpr) 后按逻辑
+// 像素逐位复刻 drawLabel 文本段（同字体/同 fillStyle/同锚点——坐标减去框原点
+// (bx,by)，y 用 boxH/2+0.5 即 sy+0.5−(sy−boxH/2) 的代换）。返回 { img, dw, dh }，
+// dw/dh=blit 的逻辑目标尺寸（boxW/boxH 原值，位图尾缘哑元透明不进字形）。失败
+// 返回 null 交调用方记 broken
+function bakeLabelSlot(dpr, met, side, m) {
+  const boxW = met.boxW, nameW = met.nameW, countryW = met.countryW;
+  const boxH = NAME_FONT + LABEL_PAD_Y * 2;
+  const c = wx.createOffscreenCanvas({ type: "2d", width: Math.ceil(boxW * dpr), height: Math.ceil(boxH * dpr) });
+  const c2 = c.getContext("2d");
+  if (!c2) return null;
+  c2.scale(dpr, dpr);
+  c2.fillStyle = "#2c2620";
+  c2.font = "700 " + NAME_FONT + "px sans-serif";
+  c2.textBaseline = "middle";
+  const ty = boxH / 2 + 0.5;
+  if (side === "left") {
+    c2.textAlign = "left";
+    c2.fillText(m.name, LABEL_PAD_X, ty);
+    if (m.country) {
+      c2.fillStyle = "#6b6257";
+      c2.font = COUNTRY_FONT + "px sans-serif";
+      c2.fillText(m.country, LABEL_PAD_X + nameW + 4, ty);
+    }
+  } else {
+    c2.textAlign = "right";
+    c2.fillText(m.name, boxW - LABEL_PAD_X - countryW, ty);
+    if (m.country) {
+      c2.fillStyle = "#6b6257";
+      c2.font = COUNTRY_FONT + "px sans-serif";
+      c2.textAlign = "left";
+      c2.fillText(m.country, boxW - LABEL_PAD_X - countryW + 4, ty);
+    }
+  }
+  return { img: c, dw: boxW, dh: boxH };
+}
+
+// slot 取用：键命中直取；未命中且未 broken 才烘焙并回填。烘焙抛错/建图失败
+// broken=true 永退直绘（本代已烘焙 slot 不清——键命中帧照常 blit，与探测拒绝
+// 永退语义同源）。met 由调用方（避让计划）透传，不重测字
+function atlasSlot(atlas, m, side, met) {
+  const key = (m.name || "") + "|" + (m.country || "") + "|" + side;
+  if (atlas.atlas.has(key)) return atlas.atlas.get(key);
+  if (atlas.broken) return null;
+  let slot = null;
+  try {
+    slot = bakeLabelSlot(atlas.dpr, met, side, m);
+  } catch (e) {
+    slot = null;
+  }
+  if (!slot) {
+    atlas.broken = true;
+    return null;
+  }
+  atlas.atlas.set(key, slot);
+  return slot;
+}
+
 // dot 波纹环（旧 .pulse 的 canvas 还原）：p 为缓出后相位 0-1，半径 DOT_R 到
 // DOT_R*PULSE_SCALE 屏幕恒定。旧 CSS transform: scale 连 border 一起放大，描边宽
 // 1.5*k 同比变粗；alpha 0.9 到 0。环画在 dot 前（旧 DOM pulse 节点在 dot 之前），
@@ -583,7 +723,7 @@ function drawPulse(ctx, sx, sy, p, rp) {
   ctx.globalAlpha = 1;
 }
 
-function drawMarkers(ctx, st, markers, selectedName, W, H, pulse, mp) {
+function drawMarkers(ctx, st, markers, selectedName, W, H, pulse, mp, atlas) {
   const gap = HIT_R + LABEL_GAP;
   const boxH = NAME_FONT + LABEL_PAD_Y * 2;
   // 避让计划缓存：计划一遍（优先级排序+占位+labelPick 定去留）与绘制序 ordered 都是
@@ -674,13 +814,15 @@ function drawMarkers(ctx, st, markers, selectedName, W, H, pulse, mp) {
     }
     const pl = plan.get(m);
     if (pl && pl.keep) {
+      // 文本位图 slot 按 (name|country|side) 取用/烘焙（atlas=null 走直绘文本）
+      const slot = atlas ? atlasSlot(atlas, m, pl.side, pl.met) : null;
       drawLabel(ctx, m, sx, sy, m.name === selectedName, pl.met, pl.side,
-        mp ? mp.boxes.get(m) : null);
+        mp ? mp.boxes.get(m) : null, slot);
     }
   }
 }
 
-function drawLabel(ctx, m, sx, sy, selected, met, side, bp) {
+function drawLabel(ctx, m, sx, sy, selected, met, side, bp, slot) {
   const boxW = met.boxW, nameW = met.nameW, countryW = met.countryW;
   const boxH = NAME_FONT + LABEL_PAD_Y * 2;
   // dot 热区半径 22px + 12px 间隙（旧 2.429em 定位同值）
@@ -705,6 +847,14 @@ function drawLabel(ctx, m, sx, sy, selected, met, side, bp) {
     ctx.strokeStyle = m.trip ? "#a4452c" : "#e2d9c8";
     if (selected) ctx.strokeStyle = "#a4452c";
     ctx.stroke();
+  }
+  // 文本位图重放（slot=atlasSlot 按 (name|country|side) 烘焙的透明底文本位图）：
+  // 一次 drawImage 替换字体设置+排版+1–2 次 fillText，5 参指定逻辑目标尺寸（主
+  // ctx 的 dpr 缩放把位图落回逻辑框，字形按设备分辨率烘焙同锐度）；无 slot（探测
+  // 拒绝/烘焙失败）走旧 fillText 直绘。blit 在框 fill+stroke 之后——绘制序同旧
+  if (slot) {
+    ctx.drawImage(slot.img, bx, by, slot.dw, slot.dh);
+    return;
   }
   ctx.fillStyle = "#2c2620";
   ctx.font = "700 " + NAME_FONT + "px sans-serif";
@@ -773,7 +923,8 @@ function drawStatic(ctx, W, H, st, o, ps) {
 // 画点在本帧任何绘制之前落笔，随后被本帧 clearRect 覆盖零污染。缓存命中帧静态层
 // 不重绘不重探（首帧必键未命中，探测点必被清）。标记层 dot 两圆+标签框逐元素
 // 原位重放（markerPaths）：宿主=主画布、懒探测（有标记才探），键命中帧零坐标
-// fill 重放，波纹环与文本照旧直绘
+// fill 重放，波纹环照旧直绘；标签文本走离屏位图（atlasInfo/atlasSlot，探测全
+// 离屏零落主画布）一次 drawImage 重放，探测/烘焙失败退旧 fillText 直绘
 function drawFrame(ctx, W, H, st, markers, opts) {
   const o = opts || {};
   const c = o.staticCache;
@@ -789,6 +940,10 @@ function drawFrame(ctx, W, H, st, markers, opts) {
   const mp = o.canvas && markers.length
     ? markerPaths(o.canvas, ctx, st, W, H, markers)
     : null;
+  // 标签文本位图（atlas）：同懒探测——零标记帧不花探测成本（探测全离屏零落主
+  // 画布），宿主=主画布记忆与 markerPaths 同源。dpr 由 index.js 传入（位图按设备
+  // 分辨率烘焙保字形锐度），缺省回 1
+  const atlas = o.canvas && markers.length ? atlasInfo(o.canvas, o.dpr) : null;
   if (useCache) {
     // 键=尺寸+视图三元组；selectedName/time 只影响标记层不入键
     const key = W + "|" + H + "|" + st.tx + "|" + st.ty + "|" + st.s;
@@ -802,7 +957,7 @@ function drawFrame(ctx, W, H, st, markers, opts) {
     drawStatic(ctx, W, H, st, o, ps);
   }
   drawMarkers(ctx, st, markers, o.selectedName || null, W, H,
-    o.time != null ? o.time : null, mp); // time 墙钟（null=纯静态帧不画波纹环）
+    o.time != null ? o.time : null, mp, atlas); // time 墙钟（null=纯静态帧不画波纹环）
 }
 
 module.exports = {
