@@ -5264,6 +5264,152 @@ for (const f of fs.readdirSync(ROOT).filter((f) => f.endsWith(".html"))) {
 }
 ok("S5 html anchor target inventory", haBad === "", haBad);
 
+
+// ---- r144: mp index.js Page 层 wiring 行为级对账（onLoad/onMarkerTap/onLineTap/onShare 四头面） ----
+// 此前 miniprogram/pages/index/index.js 零行为级断言（r116 咬的是 site 站页 index.js loadTrips，mp 侧
+// index.js 全库 grep 无既有引用）——地图页是产品核心（memory 判例），Page 层四头任一漂移即首页假数据/
+// 点按死/节流失效/分享文案漂移。注入形：new Function("require","Page","wx","Date",src) 形参遮蔽——Date
+// 遮全局控节流钟（Date.now() 恒 clock.t，500ms 阈值可编程重放：300 挡/600 放）；require 白名单双路径
+//（articles fixture/map-data 桩）其他路径抛错咬 require 漂移；map-data 五桩只记形参证 wiring 传参
+//（spy 面），输出结构化便于断言下标/长度/基线关系；Page 捕获 cfg 后 ctx.setData=Object.assign 走真实
+// handler 链。FIX 不触真 articles.js——Page-wiring 面与 map-data 纯函数漂移/内容变更正交（r142 管线
+// 锚同判例）。裸事件回退面（e.detail 缺位走 e.markerId/e.lineIndex——S 端封装差异）s12/s14 独咬。
+const R144SRC = fs.readFileSync(path.join(MP, "pages", "index", "index.js"), "utf8");
+for (const [nm, a] of [
+  ["DB require 路径", 'const DB = require("../../data/articles.js");'],
+  ["map-data 解构 require", 'const { buildMarkers, buildTransitMarkers, buildPolylines, journeySegmentAtLine, fitView } = require("./map-data.js");'],
+  ["Page 入口", "Page({"],
+  ["_lineBase 轨迹段基线", "this._lineBase = (DB.tracks || []).length;"],
+  ["_visited 守卫", "if (!this._visited) return;"],
+  ["_journeys 守卫", "if (!this._journeys) return;"],
+  ["节流阈值 500ms 全值", "if (this._lastOpen && now - this._lastOpen < 500) return;"],
+  ["trip 导航 URL 全值", "wx.navigateTo({ url: `/pages/trip/trip?id=${m.trip}` });"],
+  ["班次号 tag 三元全值", 'const tag = j.no || (j.mode === "train" ? "列车" : j.mode === "bus" ? "巴士" : "航班");'],
+]) {
+  const n = R144SRC.split(a).length - 1;
+  ok("r144 锚 " + nm, n === 1, "出现 " + n + " 次");
+}
+function r144run(opts) {
+  const calls = { toast: [], nav: [] };
+  const spy = { fit: [], transit: [], seg: [], marks: [], polys: [] };
+  const MDm = {
+    buildMarkers: (v) => { spy.marks.push(v.length); return v.map((c, i) => ({ id: i, name: c.name || "无名" })); },
+    buildTransitMarkers: (j, v) => { spy.transit.push([j.length, v.length]); return [{ id: v.length, name: "近旁C" }, { id: v.length + 1, name: "近旁D" }]; },
+    buildPolylines: (j, t) => { spy.polys.push([j.length, t.length]); return t.map((tr, i) => ({ id: "t" + i, points: tr.points })).concat(j.map((jj, i) => ({ id: i, points: [[i, 0], [i + 1, 1]] }))); },
+    journeySegmentAtLine: (idx, base, js) => { spy.seg.push([idx, base, js.length]); const i = idx - base; return i >= 0 && i < js.length ? js[i] : null; },
+    fitView: (v, j, w) => { spy.fit.push([v.length, j.length, w === undefined ? null : w]); return { includePoints: v.map((c) => [c.lat, c.lng]), center: { latitude: v.length + 0.5, longitude: j.length + 0.25 } }; }
+  };
+  const reqm = (p) => {
+    if (p === "../../data/articles.js") return R144FIX;
+    if (p === "./map-data.js") return MDm;
+    throw new Error("require 路径漂移: " + p);
+  };
+  const winInfo = opts.winInfo || { windowWidth: 375, statusBarHeight: 44 };
+  const wxo = {
+    getWindowInfo: () => { if (opts.winThrow) throw new Error("getWindowInfo unavailable"); return winInfo; },
+    getSystemInfoSync: () => { spy.sis = (spy.sis || 0) + 1; return winInfo; },
+    showToast: (o) => calls.toast.push(o.title),
+    navigateTo: (o) => calls.nav.push(o.url)
+  };
+  const clock = { t: 1000 };
+  const DateM = { now: () => clock.t };
+  const pages = [];
+  const Page = (cfg) => { pages.push(cfg); };
+  new Function("require", "Page", "wx", "Date", R144SRC)(reqm, Page, wxo, DateM);
+  const cfg = pages[0];
+  if (!cfg) throw new Error("Page 未装配");
+  const ctx = { data: JSON.parse(JSON.stringify(cfg.data)) };
+  ctx.setData = (d) => { Object.assign(ctx.data, d); };
+  if (opts.load !== false) cfg.onLoad.call(ctx);
+  if (opts.taps) for (const tp of opts.taps) { if (tp.t != null) clock.t = tp.t; cfg.onMarkerTap.call(ctx, { detail: { markerId: tp.id } }); }
+  if (opts.rawTaps) for (const tp of opts.rawTaps) cfg.onMarkerTap.call(ctx, { markerId: tp.id });
+  if (opts.lines) for (const li of opts.lines) cfg.onLineTap.call(ctx, { detail: { lineIndex: li } });
+  if (opts.rawLines) for (const li of opts.rawLines) cfg.onLineTap.call(ctx, { lineIndex: li });
+  if (opts.guard) { cfg.onMarkerTap.call({}, { detail: { markerId: 0 } }); cfg.onLineTap.call({}, { detail: { lineIndex: 3 } }); }
+  const ev = {
+    data: {
+      cityCount: ctx.data.cityCount, countryCount: ctx.data.countryCount, stayDays: ctx.data.stayDays,
+      brandPadTop: ctx.data.brandPadTop, markers: ctx.data.markers, routes: ctx.data.routes,
+      includePoints: ctx.data.includePoints, centerLat: ctx.data.centerLat, centerLng: ctx.data.centerLng
+    },
+    toast: calls.toast, nav: calls.nav,
+    share: opts.share ? [cfg.onShareAppMessage.call(ctx).title, cfg.onShareTimeline.call(ctx).title] : null,
+    spy
+  };
+  return JSON.stringify(ev);
+}
+const R144FIX = {
+  visited: [
+    { name: "城A", country: "国一", days: 3, trip: "2", lat: 31.2, lng: 121.5 },
+    { name: "城B", country: "国二", days: "7", lat: 39.9, lng: 116.4 },
+    { country: "国一", days: 4, lat: 35.7, lng: 139.7 }
+  ],
+  journeys: [
+    { no: "CA123", mode: "flight", from: { name: "城A", lat: 31.2, lng: 121.5 }, to: { name: "远城C", lat: 43.1, lng: 131.9 } },
+    { mode: "train", from: { name: "城B", lat: 39.9, lng: 116.4 }, to: { name: "远城C", lat: 43.1, lng: 131.9 } },
+    { mode: "bus", from: { name: "城A", lat: 31.2, lng: 121.5 }, to: { name: "城B", lat: 39.9, lng: 116.4 } },
+    { mode: "flight", from: { name: "远城C", lat: 43.1, lng: 131.9 }, to: { name: "城A", lat: 31.2, lng: 121.5 } }
+  ],
+  tracks: [{ points: [[0, 0], [1, 1]] }, { points: [[2, 2], [3, 3]] }]
+};
+const R144OPTS = {
+  s1: { winInfo: { windowWidth: 375, statusBarHeight: 44 } },
+  s2: { winInfo: { windowWidth: 320, statusBarHeight: 20 }, winThrow: true },
+  s3: { winInfo: {}, winThrow: true },
+  s4: { taps: [{ id: 0 }] },
+  s5: { taps: [{ id: 1 }] },
+  s6: { taps: [{ id: 2 }] },
+  s7: { taps: [{ id: 3 }, { id: 4 }] },
+  s8: { taps: [{ id: 9 }] },
+  s9: { taps: [{ id: 0, t: 1000 }, { id: 0, t: 1300 }, { id: 0, t: 1600 }] },
+  s10: { load: false, guard: true },
+  s11: { lines: [3, 2, 4, 5, 0, 6] },
+  s12: { rawLines: [2] },
+  s13: { share: true },
+  s14: { rawTaps: [{ id: 1 }] }
+};
+const R144LABEL = {
+  s1: "load happy 五键+spy",
+  s2: "getWindowInfo 抛错降级",
+  s3: "winInfo 空对象兜底",
+  s4: "点按有 trip 导航",
+  s5: "点按无 trip 手帖未至",
+  s6: "点按无名 此城兜底",
+  s7: "经停微点双击",
+  s8: "死点静默",
+  s9: "节流 300 挡 600 放",
+  s10: "未 load 守卫清稿",
+  s11: "航线点按六连",
+  s12: "航线裸事件回退",
+  s13: "双分享文案",
+  s14: "标记裸事件回退"
+};
+const R144WANT = {
+  s1: "{\"data\":{\"cityCount\":3,\"countryCount\":2,\"stayDays\":14,\"brandPadTop\":50,\"markers\":[{\"id\":0,\"name\":\"城A\"},{\"id\":1,\"name\":\"城B\"},{\"id\":2,\"name\":\"无名\"},{\"id\":3,\"name\":\"近旁C\"},{\"id\":4,\"name\":\"近旁D\"}],\"routes\":[{\"id\":\"t0\",\"points\":[[0,0],[1,1]]},{\"id\":\"t1\",\"points\":[[2,2],[3,3]]},{\"id\":0,\"points\":[[0,0],[1,1]]},{\"id\":1,\"points\":[[1,0],[2,1]]},{\"id\":2,\"points\":[[2,0],[3,1]]},{\"id\":3,\"points\":[[3,0],[4,1]]}],\"includePoints\":[[31.2,121.5],[39.9,116.4],[35.7,139.7]],\"centerLat\":3.5,\"centerLng\":4.25},\"toast\":[],\"nav\":[],\"share\":null,\"spy\":{\"fit\":[[3,4,375]],\"transit\":[[4,3],[4,3]],\"seg\":[],\"marks\":[3],\"polys\":[[4,2]]}}",
+  s2: "{\"data\":{\"cityCount\":3,\"countryCount\":2,\"stayDays\":14,\"brandPadTop\":26,\"markers\":[{\"id\":0,\"name\":\"城A\"},{\"id\":1,\"name\":\"城B\"},{\"id\":2,\"name\":\"无名\"},{\"id\":3,\"name\":\"近旁C\"},{\"id\":4,\"name\":\"近旁D\"}],\"routes\":[{\"id\":\"t0\",\"points\":[[0,0],[1,1]]},{\"id\":\"t1\",\"points\":[[2,2],[3,3]]},{\"id\":0,\"points\":[[0,0],[1,1]]},{\"id\":1,\"points\":[[1,0],[2,1]]},{\"id\":2,\"points\":[[2,0],[3,1]]},{\"id\":3,\"points\":[[3,0],[4,1]]}],\"includePoints\":[[31.2,121.5],[39.9,116.4],[35.7,139.7]],\"centerLat\":3.5,\"centerLng\":4.25},\"toast\":[],\"nav\":[],\"share\":null,\"spy\":{\"fit\":[[3,4,320]],\"transit\":[[4,3],[4,3]],\"seg\":[],\"marks\":[3],\"polys\":[[4,2]],\"sis\":1}}",
+  s3: "{\"data\":{\"cityCount\":3,\"countryCount\":2,\"stayDays\":14,\"brandPadTop\":26,\"markers\":[{\"id\":0,\"name\":\"城A\"},{\"id\":1,\"name\":\"城B\"},{\"id\":2,\"name\":\"无名\"},{\"id\":3,\"name\":\"近旁C\"},{\"id\":4,\"name\":\"近旁D\"}],\"routes\":[{\"id\":\"t0\",\"points\":[[0,0],[1,1]]},{\"id\":\"t1\",\"points\":[[2,2],[3,3]]},{\"id\":0,\"points\":[[0,0],[1,1]]},{\"id\":1,\"points\":[[1,0],[2,1]]},{\"id\":2,\"points\":[[2,0],[3,1]]},{\"id\":3,\"points\":[[3,0],[4,1]]}],\"includePoints\":[[31.2,121.5],[39.9,116.4],[35.7,139.7]],\"centerLat\":3.5,\"centerLng\":4.25},\"toast\":[],\"nav\":[],\"share\":null,\"spy\":{\"fit\":[[3,4,null]],\"transit\":[[4,3],[4,3]],\"seg\":[],\"marks\":[3],\"polys\":[[4,2]],\"sis\":1}}",
+  s4: "{\"data\":{\"cityCount\":3,\"countryCount\":2,\"stayDays\":14,\"brandPadTop\":50,\"markers\":[{\"id\":0,\"name\":\"城A\"},{\"id\":1,\"name\":\"城B\"},{\"id\":2,\"name\":\"无名\"},{\"id\":3,\"name\":\"近旁C\"},{\"id\":4,\"name\":\"近旁D\"}],\"routes\":[{\"id\":\"t0\",\"points\":[[0,0],[1,1]]},{\"id\":\"t1\",\"points\":[[2,2],[3,3]]},{\"id\":0,\"points\":[[0,0],[1,1]]},{\"id\":1,\"points\":[[1,0],[2,1]]},{\"id\":2,\"points\":[[2,0],[3,1]]},{\"id\":3,\"points\":[[3,0],[4,1]]}],\"includePoints\":[[31.2,121.5],[39.9,116.4],[35.7,139.7]],\"centerLat\":3.5,\"centerLng\":4.25},\"toast\":[],\"nav\":[\"/pages/trip/trip?id=2\"],\"share\":null,\"spy\":{\"fit\":[[3,4,375]],\"transit\":[[4,3],[4,3]],\"seg\":[],\"marks\":[3],\"polys\":[[4,2]]}}",
+  s5: "{\"data\":{\"cityCount\":3,\"countryCount\":2,\"stayDays\":14,\"brandPadTop\":50,\"markers\":[{\"id\":0,\"name\":\"城A\"},{\"id\":1,\"name\":\"城B\"},{\"id\":2,\"name\":\"无名\"},{\"id\":3,\"name\":\"近旁C\"},{\"id\":4,\"name\":\"近旁D\"}],\"routes\":[{\"id\":\"t0\",\"points\":[[0,0],[1,1]]},{\"id\":\"t1\",\"points\":[[2,2],[3,3]]},{\"id\":0,\"points\":[[0,0],[1,1]]},{\"id\":1,\"points\":[[1,0],[2,1]]},{\"id\":2,\"points\":[[2,0],[3,1]]},{\"id\":3,\"points\":[[3,0],[4,1]]}],\"includePoints\":[[31.2,121.5],[39.9,116.4],[35.7,139.7]],\"centerLat\":3.5,\"centerLng\":4.25},\"toast\":[\"城B · 手帖未至\"],\"nav\":[],\"share\":null,\"spy\":{\"fit\":[[3,4,375]],\"transit\":[[4,3],[4,3]],\"seg\":[],\"marks\":[3],\"polys\":[[4,2]]}}",
+  s6: "{\"data\":{\"cityCount\":3,\"countryCount\":2,\"stayDays\":14,\"brandPadTop\":50,\"markers\":[{\"id\":0,\"name\":\"城A\"},{\"id\":1,\"name\":\"城B\"},{\"id\":2,\"name\":\"无名\"},{\"id\":3,\"name\":\"近旁C\"},{\"id\":4,\"name\":\"近旁D\"}],\"routes\":[{\"id\":\"t0\",\"points\":[[0,0],[1,1]]},{\"id\":\"t1\",\"points\":[[2,2],[3,3]]},{\"id\":0,\"points\":[[0,0],[1,1]]},{\"id\":1,\"points\":[[1,0],[2,1]]},{\"id\":2,\"points\":[[2,0],[3,1]]},{\"id\":3,\"points\":[[3,0],[4,1]]}],\"includePoints\":[[31.2,121.5],[39.9,116.4],[35.7,139.7]],\"centerLat\":3.5,\"centerLng\":4.25},\"toast\":[\"此城 · 手帖未至\"],\"nav\":[],\"share\":null,\"spy\":{\"fit\":[[3,4,375]],\"transit\":[[4,3],[4,3]],\"seg\":[],\"marks\":[3],\"polys\":[[4,2]]}}",
+  s7: "{\"data\":{\"cityCount\":3,\"countryCount\":2,\"stayDays\":14,\"brandPadTop\":50,\"markers\":[{\"id\":0,\"name\":\"城A\"},{\"id\":1,\"name\":\"城B\"},{\"id\":2,\"name\":\"无名\"},{\"id\":3,\"name\":\"近旁C\"},{\"id\":4,\"name\":\"近旁D\"}],\"routes\":[{\"id\":\"t0\",\"points\":[[0,0],[1,1]]},{\"id\":\"t1\",\"points\":[[2,2],[3,3]]},{\"id\":0,\"points\":[[0,0],[1,1]]},{\"id\":1,\"points\":[[1,0],[2,1]]},{\"id\":2,\"points\":[[2,0],[3,1]]},{\"id\":3,\"points\":[[3,0],[4,1]]}],\"includePoints\":[[31.2,121.5],[39.9,116.4],[35.7,139.7]],\"centerLat\":3.5,\"centerLng\":4.25},\"toast\":[\"近旁C · 经停\",\"近旁D · 经停\"],\"nav\":[],\"share\":null,\"spy\":{\"fit\":[[3,4,375]],\"transit\":[[4,3],[4,3]],\"seg\":[],\"marks\":[3],\"polys\":[[4,2]]}}",
+  s8: "{\"data\":{\"cityCount\":3,\"countryCount\":2,\"stayDays\":14,\"brandPadTop\":50,\"markers\":[{\"id\":0,\"name\":\"城A\"},{\"id\":1,\"name\":\"城B\"},{\"id\":2,\"name\":\"无名\"},{\"id\":3,\"name\":\"近旁C\"},{\"id\":4,\"name\":\"近旁D\"}],\"routes\":[{\"id\":\"t0\",\"points\":[[0,0],[1,1]]},{\"id\":\"t1\",\"points\":[[2,2],[3,3]]},{\"id\":0,\"points\":[[0,0],[1,1]]},{\"id\":1,\"points\":[[1,0],[2,1]]},{\"id\":2,\"points\":[[2,0],[3,1]]},{\"id\":3,\"points\":[[3,0],[4,1]]}],\"includePoints\":[[31.2,121.5],[39.9,116.4],[35.7,139.7]],\"centerLat\":3.5,\"centerLng\":4.25},\"toast\":[],\"nav\":[],\"share\":null,\"spy\":{\"fit\":[[3,4,375]],\"transit\":[[4,3],[4,3]],\"seg\":[],\"marks\":[3],\"polys\":[[4,2]]}}",
+  s9: "{\"data\":{\"cityCount\":3,\"countryCount\":2,\"stayDays\":14,\"brandPadTop\":50,\"markers\":[{\"id\":0,\"name\":\"城A\"},{\"id\":1,\"name\":\"城B\"},{\"id\":2,\"name\":\"无名\"},{\"id\":3,\"name\":\"近旁C\"},{\"id\":4,\"name\":\"近旁D\"}],\"routes\":[{\"id\":\"t0\",\"points\":[[0,0],[1,1]]},{\"id\":\"t1\",\"points\":[[2,2],[3,3]]},{\"id\":0,\"points\":[[0,0],[1,1]]},{\"id\":1,\"points\":[[1,0],[2,1]]},{\"id\":2,\"points\":[[2,0],[3,1]]},{\"id\":3,\"points\":[[3,0],[4,1]]}],\"includePoints\":[[31.2,121.5],[39.9,116.4],[35.7,139.7]],\"centerLat\":3.5,\"centerLng\":4.25},\"toast\":[],\"nav\":[\"/pages/trip/trip?id=2\",\"/pages/trip/trip?id=2\"],\"share\":null,\"spy\":{\"fit\":[[3,4,375]],\"transit\":[[4,3],[4,3]],\"seg\":[],\"marks\":[3],\"polys\":[[4,2]]}}",
+  s10: "{\"data\":{\"cityCount\":0,\"countryCount\":0,\"stayDays\":0,\"brandPadTop\":12,\"markers\":[],\"routes\":[],\"includePoints\":[],\"centerLat\":0,\"centerLng\":0},\"toast\":[],\"nav\":[],\"share\":null,\"spy\":{\"fit\":[],\"transit\":[],\"seg\":[],\"marks\":[],\"polys\":[]}}",
+  s11: "{\"data\":{\"cityCount\":3,\"countryCount\":2,\"stayDays\":14,\"brandPadTop\":50,\"markers\":[{\"id\":0,\"name\":\"城A\"},{\"id\":1,\"name\":\"城B\"},{\"id\":2,\"name\":\"无名\"},{\"id\":3,\"name\":\"近旁C\"},{\"id\":4,\"name\":\"近旁D\"}],\"routes\":[{\"id\":\"t0\",\"points\":[[0,0],[1,1]]},{\"id\":\"t1\",\"points\":[[2,2],[3,3]]},{\"id\":0,\"points\":[[0,0],[1,1]]},{\"id\":1,\"points\":[[1,0],[2,1]]},{\"id\":2,\"points\":[[2,0],[3,1]]},{\"id\":3,\"points\":[[3,0],[4,1]]}],\"includePoints\":[[31.2,121.5],[39.9,116.4],[35.7,139.7]],\"centerLat\":3.5,\"centerLng\":4.25},\"toast\":[\"列车 · 城B—远城C\",\"CA123 · 城A—远城C\",\"巴士 · 城A—城B\",\"航班 · 远城C—城A\"],\"nav\":[],\"share\":null,\"spy\":{\"fit\":[[3,4,375]],\"transit\":[[4,3],[4,3]],\"seg\":[[3,2,4],[2,2,4],[4,2,4],[5,2,4],[0,2,4],[6,2,4]],\"marks\":[3],\"polys\":[[4,2]]}}",
+  s12: "{\"data\":{\"cityCount\":3,\"countryCount\":2,\"stayDays\":14,\"brandPadTop\":50,\"markers\":[{\"id\":0,\"name\":\"城A\"},{\"id\":1,\"name\":\"城B\"},{\"id\":2,\"name\":\"无名\"},{\"id\":3,\"name\":\"近旁C\"},{\"id\":4,\"name\":\"近旁D\"}],\"routes\":[{\"id\":\"t0\",\"points\":[[0,0],[1,1]]},{\"id\":\"t1\",\"points\":[[2,2],[3,3]]},{\"id\":0,\"points\":[[0,0],[1,1]]},{\"id\":1,\"points\":[[1,0],[2,1]]},{\"id\":2,\"points\":[[2,0],[3,1]]},{\"id\":3,\"points\":[[3,0],[4,1]]}],\"includePoints\":[[31.2,121.5],[39.9,116.4],[35.7,139.7]],\"centerLat\":3.5,\"centerLng\":4.25},\"toast\":[\"CA123 · 城A—远城C\"],\"nav\":[],\"share\":null,\"spy\":{\"fit\":[[3,4,375]],\"transit\":[[4,3],[4,3]],\"seg\":[[2,2,4]],\"marks\":[3],\"polys\":[[4,2]]}}",
+  s13: "{\"data\":{\"cityCount\":3,\"countryCount\":2,\"stayDays\":14,\"brandPadTop\":50,\"markers\":[{\"id\":0,\"name\":\"城A\"},{\"id\":1,\"name\":\"城B\"},{\"id\":2,\"name\":\"无名\"},{\"id\":3,\"name\":\"近旁C\"},{\"id\":4,\"name\":\"近旁D\"}],\"routes\":[{\"id\":\"t0\",\"points\":[[0,0],[1,1]]},{\"id\":\"t1\",\"points\":[[2,2],[3,3]]},{\"id\":0,\"points\":[[0,0],[1,1]]},{\"id\":1,\"points\":[[1,0],[2,1]]},{\"id\":2,\"points\":[[2,0],[3,1]]},{\"id\":3,\"points\":[[3,0],[4,1]]}],\"includePoints\":[[31.2,121.5],[39.9,116.4],[35.7,139.7]],\"centerLat\":3.5,\"centerLng\":4.25},\"toast\":[],\"nav\":[],\"share\":[\"山河手帖 · 到过 3 座城市的旅行手帖\",\"山河手帖 · 到过 3 座城市的旅行手帖\"],\"spy\":{\"fit\":[[3,4,375]],\"transit\":[[4,3],[4,3]],\"seg\":[],\"marks\":[3],\"polys\":[[4,2]]}}",
+  s14: "{\"data\":{\"cityCount\":3,\"countryCount\":2,\"stayDays\":14,\"brandPadTop\":50,\"markers\":[{\"id\":0,\"name\":\"城A\"},{\"id\":1,\"name\":\"城B\"},{\"id\":2,\"name\":\"无名\"},{\"id\":3,\"name\":\"近旁C\"},{\"id\":4,\"name\":\"近旁D\"}],\"routes\":[{\"id\":\"t0\",\"points\":[[0,0],[1,1]]},{\"id\":\"t1\",\"points\":[[2,2],[3,3]]},{\"id\":0,\"points\":[[0,0],[1,1]]},{\"id\":1,\"points\":[[1,0],[2,1]]},{\"id\":2,\"points\":[[2,0],[3,1]]},{\"id\":3,\"points\":[[3,0],[4,1]]}],\"includePoints\":[[31.2,121.5],[39.9,116.4],[35.7,139.7]],\"centerLat\":3.5,\"centerLng\":4.25},\"toast\":[\"城B · 手帖未至\"],\"nav\":[],\"share\":null,\"spy\":{\"fit\":[[3,4,375]],\"transit\":[[4,3],[4,3]],\"seg\":[],\"marks\":[3],\"polys\":[[4,2]]}}"
+};
+
+// 冻结样张 14 场景全串锁死（want 串由 node 沙盒 runner 实算直出，s1-s14 逐字节）。
+for (const k of Object.keys(R144WANT)) {
+  const got = r144run(R144OPTS[k]);
+  const want = R144WANT[k];
+  let d = 0;
+  if (got !== want) { let i = 0; while (i < got.length && i < want.length && got[i] === want[i]) i++; d = i; }
+  ok("r144 " + k + " " + R144LABEL[k], got === want, got === want ? "want 串逐字节" : "diff@" + d + " want[" + want.slice(Math.max(0, d - 10), d + 20) + "] got[" + got.slice(Math.max(0, d - 10), d + 20) + "]");
+}
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
