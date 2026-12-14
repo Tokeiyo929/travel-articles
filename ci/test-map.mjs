@@ -6292,6 +6292,21 @@ ok("S4 index.css head/label layout contract",
    /\.section-label \{[^}]*display: flex/.test(idxCss) &&
    /\.section-label::after \{[^}]*flex: 1/.test(idxCss),
    "头部/小节横排布局断——品牌叠行挤左或小节延伸线塌陷");
+// r220: index.css 版心/列表/统计布局契约（r216 收 .trip-card 时判空留下的
+// .trip-list 容器 grid 间距模型 + .wrap 版心 + .hero .stat-row 横排同族）。
+// 漂移形态：(1) .trip-list 删 display: grid——卡片退块流且 grid gap 失效
+// 卡片贴死纵排（单列 grid 无列定义，间距全靠 gap）；(2) .wrap 删
+// max-width: 1080px——版心全宽拉伸破版式（margin: 0 auto 无约束可居中）；
+// (3) .hero .stat-row 删 display: flex——三项统计退块流叠行。三起手全文件
+// 各唯一、1080px 值面锁死（版心变更该红 loud 可接受），node 预检实测。
+// 编译期无感（css 属性不在 class 提取面）。容忍面记注释：.trip-list
+// gap: 34px/padding-bottom 间距调优不锁；.wrap padding/hero padding 及
+// kicker/h1/p 字号字距视觉调优不锁（超最小面）。
+ok("S4 index.css trip-list/wrap/statrow layout contract",
+   /\.trip-list \{[^}]*display: grid/.test(idxCss) &&
+   /\.wrap \{[^}]*max-width: 1080px/.test(idxCss) &&
+   /\.hero \.stat-row \{[^}]*display: flex/.test(idxCss),
+   "版心/列表/统计布局断——卡片贴死或版心全宽或统计叠行");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7673,8 +7688,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 387,
-     "ok 调用行总数缩水（下界 387，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 388,
+     "ok 调用行总数缩水（下界 388，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7851,8 +7866,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 389,
-     "运行时登记断言执行总数缩水（下界 389，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 390,
+     "运行时登记断言执行总数缩水（下界 390，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
