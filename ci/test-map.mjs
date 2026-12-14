@@ -1278,6 +1278,19 @@ ok("S1 md media format magic", mdMediaFmtOk, mdMediaFmtBad);
   }
   ok("S3 favicon.svg family magic", svgOk, svgBad);
 }
+// r163: .nojekyll Pages 契约存在面。此前 grep 实证零断言：站点经 GitHub Pages
+// Deploy-from-branch 发布，.nojekyll 在场才跳过 Jekyll——它无任何引用者（4026 只
+// 咬页面引用清单、rebuild-site.yml 触发路径不含 dotfile），删掉后门禁与 workflow
+// 都零感知，坏在下一次 Pages 部署才爆发：trip*.md 全带 YAML frontmatter（Jekyll
+// 视 frontmatter 文件为待转换页），_site/trip1.html 裸 md 渲染页与手写壳页撞目
+// 标路径，文章页 fetch-md 壳契约/接线全断；README.md 同型多出裸渲染页。漂移形态
+// =手工清理隐藏 dotfile 误删、改名去点。机制：仅咬存在性（GitHub 只查文件在场，
+// 不锁内容——0 字节即现行形态，EQ 写内容保绿自证容忍型）。
+{
+  const fp = path.join(ROOT, ".nojekyll");
+  const nojOk = fs.existsSync(fp);
+  ok("S3 .nojekyll pages contract", nojOk, nojOk ? "" : "缺失：Pages 将跑 Jekyll 转换带 frontmatter 的 trip*.md 撞壳页");
+}
 let mdJsSetOk = true, mdJsSetBad = "";
 for (const t of DB.trips || []) {
   const m = mdMedia[String(t.id)];
