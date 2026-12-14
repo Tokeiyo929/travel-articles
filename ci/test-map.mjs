@@ -2434,6 +2434,54 @@ try {
   if (!trT.includes("缺失：先跑 pull_trackpoints_all.py")) throw new Error("缺文件 throw 漂移: " + trT);
 } catch (e) { trBad = e.message; }
 ok("S3 mp build tracks assembly", trBad === "", trBad);
+// r133: mp build.js dpSimplify 迭代 Douglas-Peucker 几何核心簇行为级对账（轨迹
+// 抽稀唯一出口——buildTracks 唯一调用方，r132 只以 eps 透传 mock 咬组装面，
+// 真实函数体此前零行为断言（grep 实证 gate 内仅 r132 注入形参引用）。五子面：
+// 端点强制保留（keep[0]/keep[末] 恒真——DP 不删端点）+ len2===0 零弦退化走
+// distM（首尾同点闭合环，否则中间点静默丢）+ 投影 t 截断到段内（Math.max(0,·)
+// ——样张 p 恰在弦反向延长线镜像位：截断语义 d≈1569m>eps 保留/不截断 d=0 丢
+// 弃，唯本断言可辨）+ 最大偏离点 keep[idx] 标记+双侧递归（不标则拐点静默丢）
+// + maxD>eps 阈值比较。动机——任一漂移编译期无感，r76 rebuild 伴生红只咬真实
+// 数据踩中面（当前实数据走哪些分支不可证），冻结样张才逐分支锁死：镜像点样张
+// 锁截断语义、闭合环样张锁零弦退化、拐点样张锁 keep+阈值双面、两点样张锁端
+// 点保留。机制：S3 mp build dpSimplify geometry（build.js 第七个行为级断言）：
+// 复用 r125 的 mpBuildSrc，头锚 function dpSimplify(points, eps) { 唯一性先证
+// 到收口 indexOf("\n}")+slice 整区域切片（r130/r131/r132 定式），体特征
+// includes("  return points.filter((_, i) => keep[i]);") 结构先证，同法切片真
+// 实 distM（dpmH 头锚唯一性先证）注入 eval IIFE——dpSimplify 依赖 distM（模
+// 块级函数不在切片），真 distM 保度平面换算保真。SMOOTH_EPS 常量面由 r132
+// eps!==600 throw 双保险咬（buildTracks 透传路径），本断言样张显式传 600 锁
+// 阈值语义。eval IIFE 取 fn、四冻结样张独立调用：镜像点三点全保/闭合环三点
+// 全保/拐点样张 [a,r,b]/两点样张全保，got 全串比对，任一漂移报文带 got 直指，
+// 提取失败/eval 异常 try/catch 转 dpBad 直指（r125 bfmBad/r127 trBad/r128
+// pbBad/r129 btpBad/r130 bjBad/r131 bvBad/r132 trBad 同词根族：b=build.js、
+// dp=dpSimplify 面）。锚纪律（[[anchor-count-extraction-only]]）：头锚+收口+
+// 体特征三元组+distM 头锚，体内行不设字面锚——行为由冻结样张咬。
+const dpH = "function dpSimplify(points, eps) {";
+let dpBad = "";
+try {
+  if (mpBuildSrc.split(dpH).length - 1 !== 1) throw new Error("dpSimplify 头不唯一");
+  const dpI = mpBuildSrc.indexOf(dpH);
+  const dpJ = mpBuildSrc.indexOf("\n}", dpI);
+  if (dpJ < 0) throw new Error("dpSimplify 收口不匹配");
+  const dpBody = mpBuildSrc.slice(dpI, dpJ + 2);
+  if (!dpBody.includes("  return points.filter((_, i) => keep[i]);")) throw new Error("dpSimplify 体特征漂移");
+  const dpmH = "function distM(a, b) {";
+  if (mpBuildSrc.split(dpmH).length - 1 !== 1) throw new Error("distM 头不唯一");
+  const dpmI = mpBuildSrc.indexOf(dpmH);
+  const dpmJ = mpBuildSrc.indexOf("\n}", dpmI);
+  if (dpmJ < 0) throw new Error("distM 收口不匹配");
+  const dpFn = eval("(function () { " + mpBuildSrc.slice(dpmI, dpmJ + 2) + " " + dpBody + " return dpSimplify; })")();
+  const dpGot1 = JSON.stringify(dpFn([[0, 0], [-0.01, -0.01], [0.01, 0.01]], 600));
+  if (dpGot1 !== JSON.stringify([[0, 0], [-0.01, -0.01], [0.01, 0.01]])) throw new Error("投影截断漂移: got " + dpGot1);
+  const dpGot2 = JSON.stringify(dpFn([[5, 5], [5.1, 5], [5, 5]], 600));
+  if (dpGot2 !== JSON.stringify([[5, 5], [5.1, 5], [5, 5]])) throw new Error("零弦退化漂移: got " + dpGot2);
+  const dpGot3 = JSON.stringify(dpFn([[0, 0], [0.0005, 0.0005], [0.005, 0.014], [0.01, 0.01]], 600));
+  if (dpGot3 !== JSON.stringify([[0, 0], [0.005, 0.014], [0.01, 0.01]])) throw new Error("eps 阈值/keep 面漂移: got " + dpGot3);
+  const dpGot4 = JSON.stringify(dpFn([[0, 0], [0.01, 0.01]], 600));
+  if (dpGot4 !== JSON.stringify([[0, 0], [0.01, 0.01]])) throw new Error("端点保留漂移: got " + dpGot4);
+} catch (e) { dpBad = e.message; }
+ok("S3 mp build dpSimplify geometry", dpBad === "", dpBad);
 // r58: trips-config trips[].date 格式对账——index.js 与 sitemap 都以该字符串为
 // 排序键（localeCompare 逐字符），非 YYYY-MM-DD 形态（2025-1-2/带时间/空）排序
 // 静默乱序；r32 是 lastmod 与 date 的值相等比较，不验 date 本身格式
