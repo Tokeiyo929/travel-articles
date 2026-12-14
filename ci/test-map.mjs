@@ -4194,6 +4194,48 @@ for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.md$/.test(f))) {
 }
 ok("S3 site assets all exist on disk", assetBad.length === 0, assetBad.join(","));
 
+// r169: 九页 head 契约齐全面——壳引用守卫（上面 r33 块）咬的是"引用→文件存在"
+// 反方向：手工编辑删掉某页一行 <script src="vendor/marked.umd.js"> 或整个
+// data-markdown 属性时，引用集合对账面随之缩小照绿（mdRef 为空走 if (mdRef &&…)
+// 静默跳过），line 上 trip 页 marked 未定义渲染全挂、index 页无样式/无逻辑、
+// 404 页裸奔，编译期无感。消费面=每页型必需引用集（4197 实测形态）：
+// trip\d+ 页 7 项（data-markdown 属性本身 + favicon.svg/trip.css/fontawesome/
+// trip.js/marked/purify 六引用），index 页 4 项（favicon/index.css/fontawesome/
+// index.js），404 页 3 项（favicon/trip.css/fontawesome）。漂移形态=手工清 head
+// 误删行、复制旧模板建新页漏带三 script、批量替换引用漏写。
+// 机制：逐页 matchAll 收集 (href|src)="本地路径" 与 data-markdown 值，按页型
+// 必需集逐项 includes——contains 语义，新增引用行/绝对 URL canonical link 不假红
+// （容忍型）；页型未知（既非 trip\d+ 亦非 index/404，手工新形态页）豁免不咬；
+// socialTripPages readdirSync 动态跟随，新增 trip8.html 自动收编。
+{
+  const headBad = [];
+  const required = {
+    index: ["favicon.svg", "index.css", "vendor/fontawesome/all.min.css", "index.js"],
+    err404: ["favicon.svg", "trip.css", "vendor/fontawesome/all.min.css"],
+    trip: ["favicon.svg", "trip.css", "vendor/fontawesome/all.min.css", "trip.js",
+      "vendor/marked.umd.js", "vendor/purify.min.js"],
+  };
+  const headPages = ["index.html", ...socialTripPages,
+    ...(fs.existsSync(path.join(ROOT, "404.html")) ? ["404.html"] : [])];
+  for (const page of headPages) {
+    const html = fs.readFileSync(path.join(ROOT, page), "utf8");
+    const refs = [...html.matchAll(/(?:href|src)="([^"]+)"/g)]
+      .map((m) => m[1])
+      .filter((u) => u && !/^(https?:|data:|#|mailto:)/.test(u));
+    const mdRef = (html.match(/data-markdown="([^"]+)"/) || [])[1];
+    let req = null;
+    if (/^trip\d+\.html$/.test(page)) req = required.trip;
+    else if (page === "index.html") req = required.index;
+    else if (page === "404.html") req = required.err404;
+    if (!req) continue; // 未知页型豁免（容忍型）
+    if (/^trip\d+\.html$/.test(page) && !mdRef) headBad.push(`${page} 缺 data-markdown`);
+    for (const item of new Set(req.filter(Boolean))) {
+      if (!refs.includes(item)) headBad.push(`${page} 缺引用 ${item}`);
+    }
+  }
+  ok("S3 every-page head contract complete", headBad.length === 0, headBad.join(" | "));
+}
+
 // r158: vendor js 完整性——4026 只咬 vendor/marked.umd.js、vendor/purify.min.js
 // 的壳引用存在性（改名/漏入库红），r82/r83/r92/r120 的 marked/DOMPurify 行为
 // 对账在 gate 内 eval trip.js 源码 + mock，不加载真 vendor 文件——vendor 本体
