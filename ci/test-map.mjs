@@ -651,6 +651,186 @@ try {
 }
 ok("S3 py lint_trip rules", ltBad === "", ltBad);
 
+// r145: 站页 pull_trackpoints_all.py 三函数簇+main 管线行为级对账（haversine 球面
+// 距/radial_decimate 锚点式径向抽稀/dp_simplify 度平面 Douglas-Peucker + 去重→双
+// 抽稀→落盘装配主链——materials/tracks/tracks_all.json 轨迹产物的数学源头，此前
+// 零行为断言 grep 实证：r16 预算门只数产物点数、823 轨迹消费门只咬 buildTrackLines
+// 侧；抽稀数学漂移（haversine 半径/三角项/radial 阈值方向/dp eps² 判定/keep 置位）
+// 只改抽得密或稀，产物级门照绿静默改轨；main 管线（同秒同位去重键/dedup<2 与
+// final<2 双守卫/kept_raw 计数/四行 print/json.dump ensure_ascii+separators 落盘
+// 契约）同样零咬）。子面：hv 零距精确 0.0+hv 三样张绝对值容差面（1° 纬/经
+// ≈111194.92664455874m、跨纬经样张 139688.6345468666m——1e-6 容差远大于 libm
+// 1ulp 噪声 2e-16、远小于系数级漂移；kv 自比恒真教训：near(hv(x),kv[0]) 拿同一
+// 次调用自比是永真式，绝对值必须冻字面量）+rd 空表/≤2 浅拷贝面（o is not inp——
+// 返回新列表非原引用）+rd1 全塌空表面（簇内全 <40 返回 [] 非 [首点]——「至少
+// 留一点」直觉假设实算推翻：anchor 只赋值不入 keep，尾补守卫在空 keep 上不触发）
+// +rd2 跨锚步进面（p0 首点永不出 keep，p1/p2/p3 依次出圈入列）+rd4 阈值边缘面
+// （q3 恰 51cm>40 入列）+dp 单点浅拷贝/≤2 直通/共线中点剔除/拐角 eps 双态（2.0
+// 度塌 2 点 vs 0.0005 度留 3 点）/负向中点（px 取负域）/端点恰线中点（t=0.5
+// clamp 边缘）/五点全留面（eps 0.0002 二级递归实算全 True）+main 三场景面（m1
+// 五点同秒同位去重 4（12:00:00.500/.900 同秒键 [:19] 碰撞）→radial 全过→dp 全
+// 留 final 3、days points round 4 位、generated +08:00 秒级格式、dumpKw
+// ensure_ascii false+separators 紧凑、open r/w+utf-8 双记录、makedirs
+// materials/tracks、四行 print 全串（getsize 桩 8192//1024=8KB）；m2 全簇半径内
+// days_with_motion=0 产空 days（kept_raw=3 final=0 分离面）；m3 单点 dedup<2
+// 守卫跳过 final=0）。注入形：四段提取（haversine→radial→dp→main，psycopg/
+// argparse 顶层 import 不入提取段）经 stdin exec——buffer.read().decode utf-8
+// （-I 下 locale cp1252，中文 docstring text 层读 mojibake 即假源码，r143 教训）；
+// g 白名单 math/datetime/CST 真源+os/json/open/print/argparse/fetch_days mock
+// （open 走 _F 上下文管理器捕获双记录、json.load 走 CACHE 桩、print 走 PRINTS
+// 捕获、getsize 恒 8192→8KB、fetch_days 置雷防缓存分支误走网络）。锚纪律：14 锚
+// 全唯一（四 def 头+fetch_days/__main__ 收口+体特征六（hv 半径/radial 内层阈值
+// 行/dp clamp 行/dp 接受行/去重键 ts 键/输出 round 推导式）+OUT/RAW_CACHE 常数
+// 全值——路径漂移不触发行为面只能锚咬，r140 SITE_BASE 同判例），体内行零字面锚。
+// 探针落点（hv 三角首项/radial anchor 初始化/dp keep 置位/main kept_raw 计数/EQ
+// return 半径 int→float）grep -F 实证全唯一且全非锚行——D 首选 dedup<2 守卫突变
+// <1 谓词不翻转弃落（m3 单点仍走 len<2 同途守卫语义）。探针期如实记录在 commit。
+{
+  let ptBad = "", ptJ = null;
+  try {
+    const ptSrc = fs.readFileSync(path.join(ROOT, "pull_trackpoints_all.py"), "utf8");
+    const ptAnchors = {
+      "头锚 haversine": "def haversine(a, b):",
+      "头锚 radial": "def radial_decimate(pts, radius_m):",
+      "头锚 dp": "def dp_simplify(pts, eps_deg):",
+      "头锚 main": "def main():",
+      "收口 fetch_days": "def fetch_days():",
+      "收口 __main__": 'if __name__ == "__main__":',
+      "体 hv 半径": "return 6371000",
+      "体 radial 内层": "if haversine((anchor[0], anchor[1]), (p[0], p[1])) >= radius_m:",
+      "体 dp clamp": "t = max(0.0, min(1.0,",
+      "体 dp 接受": "if idx >= 0 and max_d2 > eps2:",
+      "体 去重键": "ts.astimezone(CST).isoformat()[:19]",
+      "体 输出 round": "[[round(p[0], 4), round(p[1], 4)] for p in pts]",
+      "常数 OUT": 'OUT = "materials/tracks/tracks_all.json"',
+      "常数 RAW_CACHE": 'RAW_CACHE = "materials/tracks/_raw_days_cache.json"',
+    };
+    const ptMiss = [];
+    for (const [k, s] of Object.entries(ptAnchors)) {
+      if (ptSrc.split(s).length - 1 !== 1) ptMiss.push(k + "(x" + (ptSrc.split(s).length - 1) + ")");
+    }
+    if (ptMiss.length) throw new Error("锚漂移: " + ptMiss.join(", "));
+    const ptSeg = (a, b) => {
+      const i = ptSrc.indexOf(a);
+      const j = ptSrc.indexOf(b, i + a.length);
+      if (i < 0 || j < 0) throw new Error("段缺失 " + a);
+      return ptSrc.slice(i, j);
+    };
+    const ptStdin = [
+      ptSeg("def haversine(a, b):", "\ndef radial_decimate"),
+      ptSeg("def radial_decimate(pts, radius_m):", "\ndef dp_simplify"),
+      ptSeg("def dp_simplify(pts, eps_deg):", "\ndef fetch_days"),
+      ptSeg("def main():", "\nif __name__"),
+    ].join("\n");
+    if (!ptStdin.endsWith("\n")) ptStdin += "\n";
+    const ptHarness = [
+      "import sys, json, math, re",
+      "import os as _os",
+      "from datetime import datetime, timedelta, timezone",
+      "CST = timezone(timedelta(hours=8))",
+      "ARGS = [None]; CACHE = [None]; JDUMP = []; OPENREC = []; MK = []; PRINTS = []",
+      "class _F:",
+      "    def __enter__(self): return self",
+      "    def __exit__(self, *a): return False",
+      "class _P:",
+      "    exists = staticmethod(lambda p: True)",
+      "    dirname = staticmethod(_os.path.dirname)",
+      "    getsize = staticmethod(lambda p: 8192)",
+      "class _O:",
+      "    path = _P",
+      "    @staticmethod",
+      "    def makedirs(d, exist_ok=False): MK.append(d)",
+      "class _AParser:",
+      "    def __init__(self, *a, **k): pass",
+      "    def add_argument(self, *a, **k): pass",
+      "    def parse_args(self): return ARGS[0]",
+      "class _APM:",
+      "    ArgumentParser = _AParser",
+      "class _J:",
+      "    @staticmethod",
+      "    def load(*a): return CACHE[0]",
+      "    @staticmethod",
+      "    def dump(o, f, **kw): JDUMP.append([o, kw])",
+      "def _boom(*a, **k): raise RuntimeError('fetch_days called')",
+      "def _open(p, mode='r', encoding=None, newline=None):",
+      "    OPENREC.append([p, mode, encoding, newline]); return _F()",
+      "def _print(*a, **k): PRINTS.append(' '.join(str(x) for x in a))",
+      "g = {'math': math, 'datetime': datetime, 'CST': CST, 'os': _O, 'json': _J,",
+      "     'open': _open, 'print': _print, 'argparse': _APM, 'fetch_days': _boom,",
+      "     'OUT': 'materials/tracks/tracks_all.json',",
+      "     'RAW_CACHE': 'materials/tracks/_raw_days_cache.json'}",
+      'exec(sys.stdin.buffer.read().decode("utf-8"), g)',
+      "hv, rd, dp, mn = g['haversine'], g['radial_decimate'], g['dp_simplify'], g['main']",
+      "out = {}",
+      "out['hv0'] = hv((39.9, 116.4), (39.9, 116.4)) == 0.0",
+      "out['hv1'] = abs(hv((0, 0), (1, 0)) - 111194.92664455874) <= 1e-6",
+      "out['hv2'] = abs(hv((0, 0), (0, 1)) - 111194.92664455874) <= 1e-6",
+      "out['hv3'] = abs(hv((40, 116), (41, 117)) - 139688.6345468666) <= 1e-6",
+      "p0 = (31.2, 121.5); p1 = (31.2005, 121.5); p2 = (31.201, 121.5); p3 = (31.2015, 121.5)",
+      "q3 = (31.20051, 121.5); q = (31.20001, 121.5); q2 = (31.20002, 121.5)",
+      "out['rd0e'] = rd([], 40) == []",
+      "inp1 = [p0]; o1 = rd(inp1, 40)",
+      "out['rd0s'] = (o1 == [p0]) and (o1 is not inp1)",
+      "inp2 = [p0, p1]; o2 = rd(inp2, 40)",
+      "out['rd0p'] = (o2 == [p0, p1]) and (o2 is not inp2)",
+      "out['rd1'] = rd([p0, q, q2], 40) == []",
+      "out['rd2'] = rd([p0, p1, p2, p3], 40) == [p1, p2, p3]",
+      "out['rd4'] = rd([p0, p1, q3], 40) == [p1, q3]",
+      "inp3 = [p0]; o3 = dp(inp3, 0.0005)",
+      "out['dp0c'] = (o3 == [p0]) and (o3 is not inp3)",
+      "out['dp0p'] = dp([p0, p1], 0.0005) == [p0, p1]",
+      "out['dp1'] = dp([(0, 0), (1, 0), (2, 0)], 0.0005) == [(0, 0), (2, 0)]",
+      "out['dp2a'] = len(dp([(0, 0), (1, 1), (2, 0)], 2.0)) == 2",
+      "out['dp2b'] = len(dp([(0, 0), (1, 1), (2, 0)], 0.0005)) == 3",
+      "out['dp3a'] = len(dp([(0, 0), (-1, 0), (1, 0)], 0.0005)) == 3",
+      "out['dp3b'] = dp([(0, 0), (0.5, 0), (1, 0)], 0.0005) == [(0, 0), (1, 0)]",
+      "zz = [(0, 0), (0.0005, 0), (0, 0.0005), (0.0005, 0.0006), (0, 0.001)]",
+      "out['dp4'] = dp(zz, 0.0002) == zz",
+      "def ns(): return type('NS', (), {'radius_m': 40.0, 'dp_deg': 0.0005, 'refresh': False})()",
+      "def run_main():",
+      "    ARGS[0] = ns()",
+      "    PRINTS.clear(); OPENREC.clear(); MK.clear(); JDUMP.clear()",
+      "    mn()",
+      "CACHE[0] = {'raw_total': 5, 'days': {'2025-05-01': [",
+      "  [0, 0, '2025-05-01T12:00:00.500+08:00'],",
+      "  [0.0008, 0, '2025-05-01T12:00:30.700+08:00'],",
+      "  [1.0, 1.0, '2025-05-01T13:00:00.000+08:00'],",
+      "  [1.0009, 1.0, '2025-05-01T13:00:40.000+08:00'],",
+      "  [0, 0, '2025-05-01T12:00:00.900+08:00']]}}",
+      "run_main()",
+      "doc = JDUMP[0][0]",
+      "out['m1'] = {",
+      "  'gen': bool(re.match(r'^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+08:00$', doc['generated'])),",
+      "  'source': doc['source'], 'params': doc['params'],",
+      "  'days': [[d['date'], d['points']] for d in doc['days']],",
+      "  'dumpKw': JDUMP[0][1], 'open': [r[:] for r in OPENREC], 'mk': MK[:], 'p': PRINTS[:]}",
+      "CACHE[0] = {'raw_total': 3, 'days': {'2025-05-01': [",
+      "  [31.2, 121.5, '2025-05-01T12:00:00+08:00'],",
+      "  [31.20001, 121.5, '2025-05-01T12:00:20+08:00'],",
+      "  [31.20002, 121.5, '2025-05-01T12:00:40+08:00']]}}",
+      "run_main()",
+      "out['m2'] = {'days': list(JDUMP[0][0]['days']), 'p': PRINTS[:]}",
+      "CACHE[0] = {'raw_total': 1, 'days': {'2025-05-02': [[31.2, 121.5, '2025-05-02T12:00:00+08:00']]}}",
+      "run_main()",
+      "out['m3'] = {'days': list(JDUMP[0][0]['days']), 'p': PRINTS[:]}",
+      "print(json.dumps({'flags': {k: out[k] for k in out if not k.startswith('m')}, 'm1': out['m1'], 'm2': out['m2'], 'm3': out['m3']}, ensure_ascii=False, separators=(',', ':')))",
+    ].join("\n");
+    const pr = require("child_process").spawnSync("python", ["-I", "-c", ptHarness], { input: ptStdin, encoding: "utf8" });
+    if (pr.status !== 0) throw new Error("py 退出 " + pr.status + ": " + (pr.stderr || "").trim().split("\n").slice(-6).join(" | "));
+    ptJ = JSON.parse((pr.stdout || "").trim());
+  } catch (e) {
+    ptBad = e.message;
+  }
+  const ptFw = '{"hv0":true,"hv1":true,"hv2":true,"hv3":true,"rd0e":true,"rd0s":true,"rd0p":true,"rd1":true,"rd2":true,"rd4":true,"dp0c":true,"dp0p":true,"dp1":true,"dp2a":true,"dp2b":true,"dp3a":true,"dp3b":true,"dp4":true}';
+  const ptM1w = '{"gen":true,"source":"neon track_points (TrackRecorder) full pull","params":{"radius_m":40,"dp_deg":0.0005},"days":[["2025-05-01",[[0.0008,0],[1,1],[1.0009,1]]]],"dumpKw":{"ensure_ascii":false,"separators":[",",":"]},"open":[["materials/tracks/_raw_days_cache.json","r","utf-8",null],["materials/tracks/tracks_all.json","w","utf-8",null]],"mk":["materials/tracks"],"p":["loaded raw cache: 5 rows / 1 days","rows(raw)=5 dedup=4 days_with_motion=1","kept_raw_days_points=4 final_points=3","materials/tracks/tracks_all.json: 8 KB"]}';
+  const ptM2w = '{"days":[],"p":["loaded raw cache: 3 rows / 1 days","rows(raw)=3 dedup=3 days_with_motion=0","kept_raw_days_points=3 final_points=0","materials/tracks/tracks_all.json: 8 KB"]}';
+  const ptM3w = '{"days":[],"p":["loaded raw cache: 1 rows / 1 days","rows(raw)=1 dedup=1 days_with_motion=0","kept_raw_days_points=0 final_points=0","materials/tracks/tracks_all.json: 8 KB"]}';
+  ok("S3 py pull_trackpoints_all run", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.flags) === ptFw, ptBad || "flags=" + (ptJ ? JSON.stringify(ptJ.flags) : "null"));
+  ok("S3 py pull_trackpoints_all m1", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.m1) === ptM1w, ptBad || "m1=" + (ptJ ? JSON.stringify(ptJ.m1) : "null"));
+  ok("S3 py pull_trackpoints_all m2", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.m2) === ptM2w, ptBad || "m2=" + (ptJ ? JSON.stringify(ptJ.m2) : "null"));
+  ok("S3 py pull_trackpoints_all m3", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.m3) === ptM3w, ptBad || "m3=" + (ptJ ? JSON.stringify(ptJ.m3) : "null"));
+}
+
 // ---- S1 data contract ----
 const DB = require(path.join(MP, "data", "articles.js"));
 // 性能预算门禁（r16）：小程序主包 2MB 硬上限，articles.js 是最大件且随 trip 补录
