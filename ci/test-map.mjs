@@ -7375,6 +7375,31 @@ try {
   ok("S5 gate summary print-face", false, String(e));
 }
 
+// ---- r196 S5 gate summary fail-gate（门条件行存在性锁：r189③ 的上游缺口）----
+// r189③ 锁 process.exitCode = 1; 行存在性（缩进容忍 regex），r195 锁三打印行——但两块
+// 的六行全在 if (fails.length) 门内，门条件行本身零覆盖：门条件漂移（if (false)/if (0)
+// 恒假形态）=赋值与打印全在而不执行——红注册照常（fails 照 push）、计数行印「N pass /
+// M fail」（门外，人读可见）、FAIL: 段与 exitCode 全不出=exit 0 全链假绿，CI job 绿照
+// 常回推坏产物。判空 grep：if (fails.length) 全门禁唯一（summary 区，净态 7380 行），
+// r189③ regex（exitCode 行）与 r195 三 regex（打印行）对条件行漂移天然免疫。机制=$+m
+// 行首结构锚计数恰 1（r194 同款：计数≠1 即红，复制行=歧义面同咬）；if (fails.length
+// >= 0) 恒真形态同咬（净态 exit 1 全绿假红反向形态）。防自噬（r194 同款）：本块断言行
+// 缩进于 try 内，^行首列 0 锚不命中自引。等价改写容忍面记注释：if (fails.length !== 0)
+// / if (fails.length > 0) 输出语义等价会误咬——条件行字面即门契约，FAIL: 段出现语义是
+// r144 族 harness 读数依赖，改写必先改 harness（loud 面可接受）。探针 A 预测二次通道悖
+// 论形态（r194⑤ 之外的第三种）：恒假门→本锁红登记但打印循环在门内不执行，观测=exit 0
+// +计数行 1 fail+红行 0 条——全链假绿形态实底；探针 B 恒真门→红行印得出，观测=exit 1
+// +计数行 1 fail+红行 1 条。A/B 两轴正交：假门毁信号（exit 0 假绿）/真门毁净态（exit 1
+// 假红）。
+try {
+  const fgSrc = fs.readFileSync(path.join(HERE, "test-map.mjs"), "utf8");
+  const fgHits = fgSrc.match(/^if \(fails\.length\) \{$/gm) || [];
+  ok("S5 gate summary fail-gate", fgHits.length === 1,
+     "门条件行漂移（恰1处，实得 " + fgHits.length + "）");
+} catch (e) {
+  ok("S5 gate summary fail-gate", false, String(e));
+}
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
