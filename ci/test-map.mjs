@@ -2106,6 +2106,50 @@ try {
     throw new Error("trip 卡片组装漂移: got " + btGot);
 } catch (e) { btBad = e.message; }
 ok("S3 mp build trip card norm", btBad === "", btBad);
+// r128: mp build.js parseBlocks 分派簇行为级对账（md 正文块反序列化唯一出口——
+// h1/video/img/li-bold/li-bare/p 六分支分派链，r125 键归一/r127 卡片组装的消费
+// 面下游）。动机——行任一漂移编译期无感且 r76 rebuild 零 diff 静默绿（r125 同形
+// 盲区）：当前 6 篇 md 正文块全为合法单行形态（grep 实证），六分支任一漂移后产
+// 物逐字节不变——r76 咬不到，唯未来篇目正文形态踩中即炸（IMG_RE 去锚→混合行
+// 「前置 ![alt](x) 后置」误分 img 块；LI_RE 删英冒号→英文冒号 li 落裸列支 lead
+// 吞 **；h1 判定去尾空格→「### 二级标题」误分 h1）。gate 内 parseBlocks 行为
+// 零断言引用 grep 实证——唯本断言咬。机制：ci/test-map.mjs 新增 S3 mp build
+// parseBlocks dispatch（build.js 第三个行为级断言）：复用 r125 的 mpBuildSrc，
+// 声明区头锚 const VIDEO_RE（VIDEO_RE/IMG_RE/LI_RE 三正则 const 归位 eval 区域
+// 内——注入式正则副本会让正则突变假绿，必须取自工件本体），收口 indexOf("\n}")
+// + slice(j+2) 整区域切片含收口大括号（r127 定式），体特征 includes("  return
+// blocks;") 结构先证，eval IIFE 注入 abs 单依赖（identity 屏蔽 SITE_BASE 拼接
+// 保持期望串静态——正则与函数全部取自工件本体，零自由变量），八行冻结样张踩满
+// 六分支（h1/纯段/锚定 img/混合行落 p/video 全属性/英冒号 li/裸 li/h2 落 p）实
+// 跑，got = JSON.stringify(blocks) 全串比对，任一漂移报文带 got 直指，提取失败/
+// eval 异常 try/catch 转 pbBad 直指（b=build.js、p=parseBlocks 分派面，r125
+// bfmBad/r127 btBad 同词根族）。锚纪律（[[anchor-count-extraction-only]]）：头
+// 锚+收口+体特征三元组，体内行不设字面锚——行为由冻结样张咬。
+const pbH = "const VIDEO_RE = ";
+let pbBad = "";
+try {
+  if (mpBuildSrc.split(pbH).length - 1 !== 1) throw new Error("parseBlocks 声明区头不唯一");
+  const pbI = mpBuildSrc.indexOf(pbH);
+  const pbJ = mpBuildSrc.indexOf("\n}", pbI);
+  if (pbJ < 0) throw new Error("parseBlocks 收口不匹配");
+  const pbBody = mpBuildSrc.slice(pbI, pbJ + 2);
+  if (!pbBody.includes("  return blocks;")) throw new Error("parseBlocks 体特征漂移");
+  const pbFn = eval("(function (abs) { " + pbBody + " return parseBlocks; })");
+  const pbIn = [
+    "# 标题行",
+    "普通段",
+    "![图](img/solo.jpg)",
+    "前置 ![alt](img/mix.jpg) 后置",
+    '<figure><video poster="p/v.jpg" src="s/v.mp4"></video><figcaption>cap</figcaption></figure>',
+    "- **Lead**: content",
+    "- 裸列",
+    "### 二级标题",
+  ].join("\n");
+  const pbGot = JSON.stringify(pbFn((p) => p)(pbIn));
+  if (pbGot !== '[{"t":"h1","x":"标题行"},{"t":"p","x":"普通段"},{"t":"img","src":"img/solo.jpg","alt":"图"},{"t":"p","x":"前置 ![alt](img/mix.jpg) 后置"},{"t":"video","poster":"p/v.jpg","src":"s/v.mp4","cap":"cap"},{"t":"li","lead":"Lead","x":"content"},{"t":"li","lead":"","x":"裸列"},{"t":"p","x":"### 二级标题"}]')
+    throw new Error("正文分派漂移: got " + pbGot);
+} catch (e) { pbBad = e.message; }
+ok("S3 mp build parseBlocks dispatch", pbBad === "", pbBad);
 // r58: trips-config trips[].date 格式对账——index.js 与 sitemap 都以该字符串为
 // 排序键（localeCompare 逐字符），非 YYYY-MM-DD 形态（2025-1-2/带时间/空）排序
 // 静默乱序；r32 是 lastmod 与 date 的值相等比较，不验 date 本身格式
