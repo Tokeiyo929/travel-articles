@@ -4342,6 +4342,25 @@ else
   }
 ok("S3 trip front-matter stripped", fmBad === "", fmBad);
 
+// r157: 根目录 md 正文编码面——trip.js fetch tripN.md 后 Pages 按声明编码
+// utf-8 解码，文件被 Windows 编辑器误存 GBK/ANSI 时非法字节全篇替换 U+FFFD
+// 乱码（中文站致命消费面），html charset=r155 咬了页面壳但 md 侧 fetch 面
+// 无人咬（r87 剥离行为级对账不读磁盘、4026 引用实存只咬存在性、r153 只咬
+// 媒体魔数）。根 .md readdirSync 清单逐文件严格解码（TextDecoder fatal），
+// BOM 是合法 UTF-8 且 trip.js 剥离已容忍（r87 用例 2）——容忍型不锁（EQ 探
+// 针自证），只咬非法字节序列
+const rootMdFiles = fs.readdirSync(ROOT).filter((f) => f.endsWith(".md"));
+const mdUtf8Dec = new TextDecoder("utf-8", { fatal: true });
+const mdEncBad = rootMdFiles.filter((f) => {
+  try {
+    mdUtf8Dec.decode(fs.readFileSync(path.join(ROOT, f)));
+    return false;
+  } catch {
+    return true;
+  }
+});
+ok("S3 root md files strict utf-8", mdEncBad.length === 0, mdEncBad.join(", ") + " 非法 UTF-8");
+
 // r88: 站页 index.js stat-places 地点去重统计行为级对账（首页「N 个地方」口径）。
 // 首页头部统计由 location 前缀（· 分隔前半段国家/地区）去重推导：split 分隔符
 // 漂移（'·' 写成 '、'）后同国多市整串不归并统计虚高、.trim() 删后前导空格变体
