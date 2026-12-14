@@ -431,6 +431,117 @@ try {
 }
 ok("S3 py create_trip helpers", ctBad === "", ctBad);
 
+// r142: 站页 gen_marker.py cover/over/chunk 三函数簇行为级对账（圆面积覆盖率
+// 4x4 细分抗锯齿、RGBA 自下而上 over 合成、PNG chunk 长度+crc32 装配——
+// marker-dot.png/transit-dot.png 双产物的像素级源头，此前只有 S0 marker asset
+// PNG magic 产物级断言（魔数+IHDR 96x96 RGBA+尺寸契约）读提交版旧 PNG，「改色/
+// 改径重跑可复现同色同径」语义零行为级咬合：合成逻辑漂移（over 次序/alpha 公式/
+// 细分计数）只改像素值，S0 尺寸断言照绿静默改图）。子面：cover 全含早退面（(x+1-cx)²+(y+1-cy)²≤r²
+// 精确 1.0 分支——四点全入圆）+全空面（远处点细分 16 格全不命中 0.0）+边缘细
+// 分面（cEdge=0.5 实算恰 8/16 格命中——4x4 子像素计数的量化面）+cx/cy 形参
+// 覆盖面（transit 用 TCX/TCY 传入——默认形参非对称面）+over 零 alpha 归零面
+// （a==0 早退三分量全零——除零防护）+纯 src 面（dst 全零 a=1 直通 FILL）+混
+// 合加权面（oMix 0.28 上 0.5 底：a=0.64、71.75/30.1875/19.25——alpha 公式
+// src_a+dst[3]*(1-src_a) 与 RGB 加权唯一执行点）+dst 非零叠加面（oRing 象牙
+// 环压赭红芯 185.84/115.2/92.16）+chunk 装配面（kLen=BE 长度 2+IDAT+ab+
+// crc32(tag+data) 掩码尾/kEnd=PNG 规范 IEND 空 data crc ae426082 固定值）。
+// 注入形：16 常数行+三函数体经 stdin exec（g 含 struct/zlib；def cover 默认
+// 形参 cx=CX,cy=CY 在 def 求值——常数段必排函数体前；kLen/kEnd bytes 走
+// .hex() 进 JSON）。锚纪律（[[anchor-count-extraction-only]]）：头锚+收口
+// （cover→over 隔注释行、over→rows/chunk→png 顶层标志行——\n\ndef PEP8 两空
+// 行定界在 gen_marker 不成立，间隔有注释段）+体特征三元组（cover return
+// total / 16.0 行/over 推导式串/chunk crc32 掩码串）+16 常数全值字面锚（
+// SIZE/CX/DISP/K/R_CORE/R_RING/R_HALO0/R_HALO1/FILL/RING/HALO_A/TSIZE/TCX/
+// TDISP/TK/TR_CORE/TR_RING——顶层管线消费常数不可提取进函数行为面，漂移只
+// 能靠全值锚咬，r140 SITE_BASE 同判例）。冻结样张 py 实算全串锁死（cEdge
+// 0.5 恰半覆盖、oRing 115.20000000000002 浮点噪声原样进冻结串；kEnd IEND
+// crc ae426082 是 PNG 规范固定值）。探针落点（return 1.0 早退行/total += 1
+// 细分计数行/c = struct.pack 长度行/a = src_a 加权行）grep 实证全唯一且非
+// 锚行。探针期如实记录在 commit。
+let gmBad = "";
+try {
+  const gmSrc = fs.readFileSync(path.join(ROOT, "gen_marker.py"), "utf8");
+  const gmAnchors = {
+    "头锚 cover": "def cover(x, y, r, cx=CX, cy=CY):",
+    "头锚 over": "def over(dst, src_a, src_rgb):",
+    "头锚 chunk": "def chunk(tag, data):",
+    "常数 SIZE": "SIZE = 96",
+    "常数 CX": "CX = CY = SIZE / 2.0",
+    "常数 DISP": "DISP = 24.0",
+    "常数 K": "K = SIZE / DISP",
+    "常数 R_CORE": "R_CORE = 6.0 * K",
+    "常数 R_RING": "R_RING = 7.5 * K",
+    "常数 R_HALO0": "R_HALO0 = 8.0 * K",
+    "常数 R_HALO1": "R_HALO1 = 12.0 * K",
+    "常数 FILL": "FILL = (164, 69, 44)",
+    "常数 RING": "RING = (242, 234, 216)",
+    "常数 HALO_A": "HALO_A = 0.28",
+    "常数 TSIZE": "TSIZE = 48",
+    "常数 TCX": "TCX = TCY = TSIZE / 2.0",
+    "常数 TDISP": "TDISP = 12.0",
+    "常数 TK": "TK = TSIZE / TDISP",
+    "常数 TR_CORE": "TR_CORE = 3.0 * TK",
+    "常数 TR_RING": "TR_RING = 4.5 * TK",
+    "体特征 cover": "return total / 16.0",
+    "体特征 over": "(src_rgb[i] * src_a + dst[i] * dst[3] * (1 - src_a)) / a for i in range(3)",
+    "体特征 chunk": "zlib.crc32(tag + data) & 0xFFFFFFFF",
+  };
+  for (const [tag, s] of Object.entries(gmAnchors)) {
+    if (gmSrc.split(s).length - 1 !== 1) throw new Error(tag + " 计数漂移");
+  }
+  const gmLine = (s) => {
+    const i = gmSrc.indexOf(s);
+    if (i < 0) throw new Error("常数行缺失: " + s);
+    return gmSrc.slice(i, gmSrc.indexOf("\n", i) + 1);
+  };
+  const gmFn = (h, t) => {
+    const i = gmSrc.indexOf(h);
+    if (i < 0) throw new Error("头锚缺失: " + h);
+    const j = gmSrc.indexOf(t, i);
+    if (j < 0) throw new Error("收口缺失: " + h);
+    let seg = gmSrc.slice(i, j);
+    if (!seg.endsWith("\n")) seg += "\n";
+    return seg;
+  };
+  const gmStdin =
+    ["SIZE = 96", "CX = CY", "DISP = 24", "K = SIZE", "R_CORE = ", "R_RING = ", "R_HALO0 = ", "R_HALO1 = ",
+     "FILL = ", "RING = (242", "HALO_A = ", "TSIZE = 48", "TCX = TCY", "TDISP = 12", "TK = TSIZE",
+     "TR_CORE = ", "TR_RING = "].map(gmLine).join("") +
+    gmFn("def cover", "\n\n# 自下而上") + gmFn("def over", "\n\nrows") + gmFn("def chunk", "\n\npng") + "\n";
+  const gmHarness = [
+    "import sys, json, struct, zlib",
+    'sys.stdout.reconfigure(encoding="utf-8")',
+    "exec(sys.stdin.read())",
+    "out = {",
+    '  "cIn": cover(48, 48, 24.0),',
+    '  "cOut": cover(0, 0, 0.5),',
+    '  "cCore": cover(41, 48, 7.0),',
+    '  "cEdge": cover(55, 48, 7.6),',
+    '  "cTrans": cover(20, 20, 10.5, cx=24.0, cy=24.0),',
+    '  "oZero": list(over((0.0, 0.0, 0.0, 0.0), 0.0, (164, 69, 44))),',
+    '  "oPure": list(over((0.0, 0.0, 0.0, 0.0), 1.0, (164, 69, 44))),',
+    '  "oMix": list(over((0.0, 0.0, 0.0, 0.5), 0.28, (164, 69, 44))),',
+    '  "oRing": list(over((164.0, 69.0, 44.0, 1.0), 0.28, (242, 234, 216))),',
+    '  "kLen": chunk(b"IDAT", b"ab").hex(),',
+    '  "kEnd": chunk(b"IEND", b"").hex()',
+    "}",
+    'print(json.dumps(out, ensure_ascii=False, separators=(",", ":")))',
+  ].join("\n");
+  const gp = require("child_process").spawnSync("python", ["-c", gmHarness], { input: gmStdin, encoding: "utf8" });
+  if (gp.error) throw new Error("python spawn 失败: " + gp.error.message);
+  if (gp.status !== 0)
+    throw new Error("py harness exit " + gp.status + ": " + (gp.stderr || "").trim().split("\n").pop());
+  const gmGot = gp.stdout.trim();
+  const gmWant =
+    '{"cIn":1.0,"cOut":0.0,"cCore":1.0,"cEdge":0.5,"cTrans":1.0,"oZero":[0.0,0.0,0.0,0.0],"oPure":[164.0,69.0,44.0,1.0],' +
+    '"oMix":[71.75,30.1875,19.25,0.64],"oRing":[185.84,115.20000000000002,92.16,1.0],' +
+    '"kLen":"00000002494441546162a3a1e728","kEnd":"0000000049454e44ae426082"}';
+  if (gmGot !== gmWant) throw new Error("三函数行为漂移: got " + gmGot.slice(0, 160));
+} catch (e) {
+  gmBad = e.message;
+}
+ok("S3 py gen_marker render core", gmBad === "", gmBad);
+
 // ---- S1 data contract ----
 const DB = require(path.join(MP, "data", "articles.js"));
 // 性能预算门禁（r16）：小程序主包 2MB 硬上限，articles.js 是最大件且随 trip 补录
