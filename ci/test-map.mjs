@@ -5435,6 +5435,34 @@ for (const cf of ["index.css", "trip.css", "vendor/fontawesome/all.min.css"]) {
 }
 ok("S3 site css brace/comment integrity", r161CssBad.length === 0, r161CssBad.join("; "));
 
+// r166: 小程序 wxss 结构完整性面（r158/r159/r161/r165 整文件语法族第 5 族，r161
+// css 侧 mp 延伸）——此前 grep 实证零断言：mp wxss 三件只有词法面（r56 url()
+// 目标实存、r57 var 使用⊆定义、r44/45 class 双向对账全是 matchAll 片段提取），
+// 括号失配/注释未闭合全不咬。微信 wxss 编译沿 css 解析语义：漏 } 后后续规则整
+// 块被吞、/* 未闭合时其后全文进注释，样式静默失效编译期无感——wxml 未闭合标签
+// 微信编译器严格报错（upload 即红，与 r159 mp js 有感面同边界不属咬面）、mp
+// json 语法坏 r151/r152 JSON.parse 隐式咬死，均非本断言面。漂移形态=手工编辑
+// 漏闭合、编辑器误删、复制粘贴残句。机制：r161 同构——先剥成对注释（非贪婪）
+// 再 depth 扫描（min<0 或 final≠0 报括号失配态、残留 /* 报注释未闭合态）；清单
+// readdirSync 动态跟随（增删页面自动收编，app.wxss 常驻）。两页 wxss 实测无
+// content 字符串括号无假红位，剥注释后配平天然容忍（EQ 探针自证）
+const mpWxssBad = [];
+{
+  const wxssList = [[path.join(MP, "app.wxss"), "app.wxss"]];
+  for (const pd of fs.readdirSync(path.join(MP, "pages"), { withFileTypes: true }))
+    if (pd.isDirectory())
+      wxssList.push([path.join(MP, "pages", pd.name, pd.name + ".wxss"), `pages/${pd.name}/${pd.name}.wxss`]);
+  for (const [wf, wl] of wxssList) {
+    const raw = fs.readFileSync(wf, "utf8");
+    const noCmt = raw.replace(/\/\*[\s\S]*?\*\//g, "");
+    if (/\/\*/.test(noCmt)) { mpWxssBad.push(wl + " 注释未闭合"); continue; }
+    let dW = 0, mnW = 0;
+    for (const c of noCmt) { if (c === "{") dW++; else if (c === "}") dW--; if (dW < mnW) mnW = dW; }
+    if (dW !== 0 || mnW < 0) mpWxssBad.push(wl + ` 括号失配(final=${dW},min=${mnW})`);
+  }
+}
+ok("S4 mp wxss brace/comment integrity", mpWxssBad.length === 0, mpWxssBad.join("; "));
+
 // r162: webfonts 字体魔数面（r153 媒体魔数族第 2 族）——全站 fontawesome 图标
 // 由这四族字体渲染，r56 只咬存在性（改名/漏入库），本体字节无人咬：woff2 被
 // 半截下载/压缩工具截断/手工清理误伤时浏览器仅 console 一条字体加载警告、
