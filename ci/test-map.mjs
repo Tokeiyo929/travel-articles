@@ -2783,6 +2783,43 @@ try {
 }
 ok("S3 index stat-trips count", statTripsBad === "", statTripsBad);
 
+// r115: 站页 index.js !response.ok 守卫行行为级对账（trips-config.json 加载
+// 失败报文唯一出口，r91 catch emptyTip 反馈面/r113 空列表分支/r114 stat-trips
+// 计数之上的取数失败面兑现）。if (!response.ok) throw new Error(...) 是非 2xx
+// 响应的唯一守卫：throw 删则 404 穿透到 response.json() 抛裸 JSON 解析错（用户
+// 不知哪步坏了）、报文漂移则错误文案不再是可辨识的配置失败面、换源 statusText
+// 则报文随服务端波动——编译期无感（r91 只咬 catch 的 emptyTip 写出、r113 只咬
+// 空列表分支——守卫行唯本断言咬）。机制：头锚 if (!response.ok) split 计数=1
+// 唯一性先证、行尾 String.fromCharCode(10) 收口（r105 教训零反斜杠）、体特征
+// startsWith(头锚) 结构先证（r113 实锤：体特征不与行为字面量同串），eval 改装
+// (response) => { 行体 }（参数遮蔽），gate 内实跑双态全串比对
+// ok:true→no-throw|ok:false→THROW:trips-config.json 加载失败，任一漂移报文带
+// got 直指，提取失败/eval 异常 try/catch 转 fetchFailBad 直指。锚纪律
+// （[[anchor-count-extraction-only]]）：头锚+行尾+体特征三元组，体内行不设
+// 字面锚——行为由双态冻结咬。
+let fetchFailBad = "";
+try {
+  const ffH = "if (!response.ok)";
+  if (idxSrc.split(ffH).length - 1 !== 1) throw new Error("守卫头不唯一");
+  const ffI = idxSrc.indexOf(ffH);
+  const ffNL = String.fromCharCode(10);
+  const ffJ = idxSrc.indexOf(ffNL, ffI);
+  if (ffJ < 0) throw new Error("守卫行行尾未找到");
+  const ffLine = idxSrc.slice(ffI, ffJ).trim();
+  if (!ffLine.startsWith(ffH)) throw new Error("守卫行体特征缺失");
+  const ffF = eval("((response) => { " + ffLine + " })");
+  let ff1 = "no-throw";
+  try { ffF({ ok: true }); } catch (e) { ff1 = "THROW:" + e.message; }
+  let ff2 = "no-throw";
+  try { ffF({ ok: false }); } catch (e) { ff2 = "THROW:" + e.message; }
+  if (ff1 + "|" + ff2 !== "no-throw|THROW:trips-config.json 加载失败") {
+    fetchFailBad = "加载失败守卫漂移: " + ff1 + "|" + ff2;
+  }
+} catch (e) {
+  fetchFailBad = "fetch-fail eval 异常: " + e.message;
+}
+ok("S3 index fetch-fail throw", fetchFailBad === "", fetchFailBad);
+
 // r92: 站页 trip.js showError 错误反馈三件套行为级对账（trip 详情页错误路径唯
 // 一用户可见出口，r91 首页 emptyTip 的姊妹面、对象独立）。trip 页 md 加载失败
 // 时 showError 是唯一用户可见反馈：loading.hidden = true 删后遮罩不撤（转圈不
