@@ -5885,6 +5885,226 @@ for (const k of Object.keys(R144WANT)) {
   ok("r144 " + k + " " + R144LABEL[k], got === want, got === want ? "want 串逐字节" : "diff@" + d + " want[" + want.slice(Math.max(0, d - 10), d + 20) + "] got[" + got.slice(Math.max(0, d - 10), d + 20) + "]");
 }
 
+// ---- r148: 站页 create_trip.py 命令面簇行为级对账（configure_stdio 双流 reconfigure utf-8 /
+// load_json 不存在恒等 default + 存在真 json.load / notify_aigf 脚本不存在静默零 run +
+// subprocess.run(["node", push-travel.mjs], timeout=60, capture_output) + rc!=0 失败
+// stderr[:200] 文案 vs rc==0 stdout strip 成功文案 / list_trips 空目录提示全串 + sorted
+// key=id 乱序重排 + 行格式「  tripN.md | date | location | title」/ main --list 路由
+// list_trips、--rebuild sorted(listdir tripN 过滤) 逐个 build_trip、无参 print(__doc__)
+// 帮助全文、多 md 顺序 build 且 - 开头参数被 args 过滤剔除——此前 grep 实证零断言：
+// 成稿 CLI 三路由漂移=手帖页假生成/推送误报静默失效）。十二场景：cs1 双流记录 +
+// lj1 default 恒等（same: true）+ lj2 中文真读回 + na1 静默零 runs + na2 rc0 stdout
+// 全串含 run 参数全值 + na3 rc1 stderr 文案全串 + lt1 空目录提示 + lt2 三 trips 乱序
+// sorted + mn1 --list 路由同 lt2 值 + mn2 --rebuild trip1/trip10/trip2 字典序三 calls
+// （trip_number truthy 过滤 notes.txt，trip10<trip2 字典序实算）+ mn3 __doc__ 哨兵
+// 遮蔽（六段提取无 docstring，exec 不覆盖 g['__doc__']，print(__doc__) 出 FAKE_DOC
+// 哨兵——want 计算器与门禁同形六段提取，全文 exec 会被源码 docstring 覆盖的教训）
+// 帮助全文 + mn4 双 md 顺序 calls（-v 剔除）。注入形：六段提取（configure_stdio→
+// trip_number→load_json→notify_aigf→list_trips→main）经 stdin exec——buffer.read()
+// .decode utf-8（-I 下 locale cp1252，r143 教训）；g 白名单伪 sys/os/subprocess 预注
+// sys.modules（_Stream reconfigure 双记录/exists 可编程/open trips-config.json 映射
+// 临时文件/listdir 可编程/run 记录可编程返回）+ print 捕获 + __doc__ FAKE_DOC 遮蔽 +
+// build_trip 换雷防真实生成误路由。锚纪律：7 锚全唯一（六 def 头段界+__main__ 收口
+// ——push-travel.mjs 路径/timeout 60/帮助全文/提示文案全走 na/lt/mn 行为面冻结串，
+// 体内行零字面锚）。探针落点（reconfigure 值行/return default 行/rc 判定行/sorted 键
+// 行/trip_number 过滤行/--list 路由行）grep -F 实证全唯一且全非锚行。
+{
+  let ctBad = "", ctJ = null;
+  try {
+    const ctSrc = fs.readFileSync(path.join(ROOT, "create_trip.py"), "utf8");
+    const ctAnchors = {
+      "段界 configure_stdio": "def configure_stdio(",
+      "段界 trip_number": "def trip_number(",
+      "段界 load_json": "def load_json(",
+      "段界 notify_aigf": "def notify_aigf(",
+      "段界 list_trips": "def list_trips(",
+      "段界 main": "def main():",
+      "收口 __main__": "if __name__",
+    };
+    const ctMiss = [];
+    for (const [k, s] of Object.entries(ctAnchors)) {
+      if (ctSrc.split(s).length - 1 !== 1) ctMiss.push(k + "(x" + (ctSrc.split(s).length - 1) + ")");
+    }
+    if (ctMiss.length) throw new Error("锚漂移: " + ctMiss.join(", "));
+    const ctSeg = (a, b) => {
+      const i = ctSrc.indexOf(a);
+      const j2 = ctSrc.indexOf(b, i + a.length);
+      if (i < 0 || j2 < 0) throw new Error("段缺失 " + a);
+      return ctSrc.slice(i, j2);
+    };
+    let ctStdin =
+      ctSeg("def configure_stdio(", "\ndef trip_number(") +
+      ctSeg("def trip_number(", "\ndef parse_front_matter(") +
+      ctSeg("def load_json(", "\ndef save_json(") +
+      ctSeg("def notify_aigf(", "\ndef list_trips(") +
+      ctSeg("def list_trips(", "\ndef main():") +
+      ctSeg("def main():", "\nif __name__");
+    if (!ctStdin.endsWith("\n")) ctStdin += "\n";
+    const ctHarness = [
+      "import sys, json, os, tempfile, types",
+      "sys.stdout.reconfigure(encoding=\"utf-8\")",
+      "from html import escape",
+      "",
+      "CT_SRC = sys.stdin.buffer.read().decode(\"utf-8\")",
+      "",
+      "CFG = []",
+      "class _Stream:",
+      "    def reconfigure(self, **k): CFG.append(dict(k))",
+      "",
+      "EXMODE = {\"exists\": True}          # os.path.exists 可编程",
+      "OPENMAP = {\"on\": False}            # open('trips-config.json') 映射到临时文件",
+      "LDIR = {\"v\": []}                   # os.listdir mock",
+      "RUNREC = []",
+      "class _Run:",
+      "    def __init__(self, rc=0, out=b\"\", err=b\"\"):",
+      "        self.returncode = rc; self.stdout = out; self.stderr = err",
+      "RUNMODE = {\"next\": _Run()}",
+      "def _run(*a, **k):",
+      "    RUNREC.append([list(a[0]) if a else [], {kk: k.get(kk) for kk in (\"timeout\", \"capture_output\")} if k else {}])",
+      "    return RUNMODE[\"next\"]",
+      "PRINTS = []",
+      "def _print(*a, **k): PRINTS.append(' '.join(str(x) for x in a))",
+      "class _OSP:",
+      "    def exists(self, p): return EXMODE[\"exists\"]",
+      "    def basename(self, p): return p.replace(\"\\\\\", \"/\").rsplit(\"/\", 1)[-1]",
+      "def _open(p, *a, **k):",
+      "    if p == 'trips-config.json' and OPENMAP[\"on\"]:",
+      "        return open(TF2NAME, \"r\", encoding=\"utf-8\")",
+      "    return open(p, *a, **k)",
+      "",
+      "# 伪模块预注入 sys.modules——exec 时 src 顶层 import 绑定伪模块而非真模块",
+      "_fake_sys = types.ModuleType(\"sys\")",
+      "_fake_sys.stdout = _Stream(); _fake_sys.stderr = _Stream(); _fake_sys.argv = []",
+      "_fake_os = types.ModuleType(\"os\")",
+      "_fake_os.path = _OSP(); _fake_os.listdir = lambda p: LDIR[\"v\"]",
+      "_fake_sp = types.ModuleType(\"subprocess\"); _fake_sp.run = _run",
+      "sys.modules['sys'] = _fake_sys",
+      "sys.modules['os'] = _fake_os",
+      "sys.modules['subprocess'] = _fake_sp",
+      "",
+      "g = {'__name__': 'ct_sandbox', '__doc__': 'FAKE_DOC_SENTINEL', 'print': _print, 'open': _open,",
+      "     'sys': _fake_sys, 'os': _fake_os, 'subprocess': _fake_sp, 'json': json, 're': __import__('re'),",
+      "     'TRIPS_CONFIG': 'trips-config.json',",
+      "     'TRIP_FILE_PATTERN': __import__('re').compile(r\"^trip(\\d+)\\.md$\", __import__('re').IGNORECASE)}",
+      "exec(CT_SRC, g)",
+      "",
+      "cs = g['configure_stdio']; lj = g['load_json']; na = g['notify_aigf']",
+      "lt = g['list_trips']; mn = g['main']",
+      "out = {}",
+      "",
+      "# cs1: 双流 reconfigure 记录",
+      "CFG.clear(); cs()",
+      "out['cs1'] = {'cfg': CFG[:]}",
+      "",
+      "# lj1: 不存在 -> default 恒等",
+      "EXMODE[\"exists\"] = False",
+      "d1 = ['x']",
+      "r1 = lj('no.json', d1)",
+      "out['lj1'] = {'same': r1 is d1, 'val': r1}",
+      "# lj2: 存在 -> json.load 真读临时文件",
+      "tf = tempfile.NamedTemporaryFile(\"w\", encoding=\"utf-8\", suffix=\".json\", delete=False)",
+      "json.dump({'k': '值', 'n': [1, 2]}, tf); tf.close()",
+      "EXMODE[\"exists\"] = True",
+      "out['lj2'] = {'val': lj(tf.name, None)}",
+      "",
+      "# na1: script 不存在 -> 静默",
+      "EXMODE[\"exists\"] = False",
+      "RUNMODE[\"next\"] = _Run(0, b\"unused\")",
+      "PRINTS.clear(); RUNREC.clear(); na()",
+      "out['na1'] = {'prints': PRINTS[:], 'runs': RUNREC[:]}",
+      "# na2: 存在 + returncode 0",
+      "EXMODE[\"exists\"] = True",
+      "RUNMODE[\"next\"] = _Run(0, b\"pushed ok\\n\", b\"\")",
+      "PRINTS.clear(); RUNREC.clear(); na()",
+      "out['na2'] = {'prints': PRINTS[:], 'runs': RUNREC[:]}",
+      "# na3: returncode 1",
+      "RUNMODE[\"next\"] = _Run(1, b\"\", b\"err msg\")",
+      "PRINTS.clear(); RUNREC.clear(); na()",
+      "out['na3'] = {'prints': PRINTS[:], 'runs': RUNREC[:]}",
+      "",
+      "# lt1: 空 config 提示",
+      "EXMODE[\"exists\"] = False",
+      "PRINTS.clear(); lt()",
+      "out['lt1'] = {'prints': PRINTS[:]}",
+      "# lt2: 乱序 trips sorted",
+      "tf2 = tempfile.NamedTemporaryFile(\"w\", encoding=\"utf-8\", suffix=\".json\", delete=False)",
+      "json.dump({\"trips\": [",
+      "    {\"id\": 3, \"date\": \"2025-06-01\", \"location\": \"B地\", \"title\": \"第三篇\"},",
+      "    {\"id\": 1, \"date\": \"2025-09-15\", \"location\": \"A地\", \"title\": \"第一篇\"},",
+      "    {\"id\": 2, \"date\": \"2025-07-20\", \"location\": \"C地\", \"title\": \"第二篇\"},",
+      "]}, tf2); tf2.close()",
+      "TF2NAME = tf2.name",
+      "OPENMAP[\"on\"] = True",
+      "EXMODE[\"exists\"] = True",
+      "PRINTS.clear(); lt()",
+      "out['lt2'] = {'prints': PRINTS[:]}",
+      "",
+      "# mn1: --list 路由（读 tf2 config）；build_trip 换雷防误路由",
+      "BTCALL = []",
+      "def _bt(md): BTCALL.append(md)",
+      "g['build_trip'] = lambda *a, **k: (_ for _ in ()).throw(AssertionError(\"build_trip 不应被调\"))",
+      "PRINTS.clear()",
+      "_fake_sys.argv = ['ct', '--list']",
+      "mn()",
+      "out['mn1'] = {'prints': PRINTS[:]}",
+      "",
+      "# mn2: --rebuild sorted listdir",
+      "g['build_trip'] = _bt",
+      "LDIR[\"v\"] = ['trip2.md', 'trip10.md', 'notes.txt', 'trip1.md']",
+      "PRINTS.clear()",
+      "_fake_sys.argv = ['ct', '--rebuild']",
+      "mn()",
+      "out['mn2'] = {'calls': BTCALL[:], 'prints': PRINTS[:]}",
+      "",
+      "# mn3: 无参 -> FAKE_DOC",
+      "BTCALL.clear()",
+      "PRINTS.clear()",
+      "_fake_sys.argv = ['ct']",
+      "mn()",
+      "out['mn3'] = {'prints': PRINTS[:], 'calls': BTCALL[:]}",
+      "",
+      "# mn4: 多 md + - 开头过滤",
+      "BTCALL.clear()",
+      "PRINTS.clear()",
+      "_fake_sys.argv = ['ct', '-v', 'trip1.md', 'trip3.md']",
+      "mn()",
+      "out['mn4'] = {'calls': BTCALL[:], 'prints': PRINTS[:]}",
+      "",
+      "os.unlink(tf.name); os.unlink(tf2.name)",
+      "print(json.dumps(out, ensure_ascii=False, separators=(',', ':')))",
+    ].join("\n");
+    const pr = require("child_process").spawnSync("python", ["-I", "-c", ctHarness], { input: ctStdin, encoding: "utf8" });
+    if (pr.status !== 0) throw new Error("py 退出 " + pr.status + ": " + (pr.stderr || "").trim().split("\n").slice(-6).join(" | "));
+    ctJ = JSON.parse((pr.stdout || "").trim());
+  } catch (e) {
+    ctBad = e.message;
+  }
+  const ctcs1w = "{\"cfg\":[{\"encoding\":\"utf-8\"},{\"encoding\":\"utf-8\"}]}";
+  const ctlj1w = "{\"same\":true,\"val\":[\"x\"]}";
+  const ctlj2w = "{\"val\":{\"k\":\"值\",\"n\":[1,2]}}";
+  const ctna1w = "{\"prints\":[],\"runs\":[]}";
+  const ctna2w = "{\"prints\":[\"[aigf] pushed ok\"],\"runs\":[[[\"node\",\"D:\\\\GitHub\\\\ai-girlfriend\\\\bridge\\\\watchers\\\\push-travel.mjs\"],{\"timeout\":60,\"capture_output\":true}]]}";
+  const ctna3w = "{\"prints\":[\"[aigf] 推送失败(可忽略,下次幂等补上): err msg\"],\"runs\":[[[\"node\",\"D:\\\\GitHub\\\\ai-girlfriend\\\\bridge\\\\watchers\\\\push-travel.mjs\"],{\"timeout\":60,\"capture_output\":true}]]}";
+  const ctlt1w = "{\"prints\":[\"还没有手帖。用 python create_trip.py trip1.md 创建第一篇。\"]}";
+  const ctlt2w = "{\"prints\":[\"  trip1.md | 2025-09-15 | A地 | 第一篇\",\"  trip2.md | 2025-07-20 | C地 | 第二篇\",\"  trip3.md | 2025-06-01 | B地 | 第三篇\"]}";
+  const ctmn1w = "{\"prints\":[\"  trip1.md | 2025-09-15 | A地 | 第一篇\",\"  trip2.md | 2025-07-20 | C地 | 第二篇\",\"  trip3.md | 2025-06-01 | B地 | 第三篇\"]}";
+  const ctmn2w = "{\"calls\":[\"trip1.md\",\"trip10.md\",\"trip2.md\"],\"prints\":[]}";
+  const ctmn3w = "{\"prints\":[\"FAKE_DOC_SENTINEL\"],\"calls\":[]}";
+  const ctmn4w = "{\"calls\":[\"trip1.md\",\"trip3.md\"],\"prints\":[]}";
+  ok("S3 py create_trip cs1", ctBad === "" && ctJ !== null && JSON.stringify(ctJ.cs1) === ctcs1w, ctBad || "cs1=" + (ctJ ? JSON.stringify(ctJ.cs1) : "null"));
+  ok("S3 py create_trip lj1", ctBad === "" && ctJ !== null && JSON.stringify(ctJ.lj1) === ctlj1w, ctBad || "lj1=" + (ctJ ? JSON.stringify(ctJ.lj1) : "null"));
+  ok("S3 py create_trip lj2", ctBad === "" && ctJ !== null && JSON.stringify(ctJ.lj2) === ctlj2w, ctBad || "lj2=" + (ctJ ? JSON.stringify(ctJ.lj2) : "null"));
+  ok("S3 py create_trip na1", ctBad === "" && ctJ !== null && JSON.stringify(ctJ.na1) === ctna1w, ctBad || "na1=" + (ctJ ? JSON.stringify(ctJ.na1) : "null"));
+  ok("S3 py create_trip na2", ctBad === "" && ctJ !== null && JSON.stringify(ctJ.na2) === ctna2w, ctBad || "na2=" + (ctJ ? JSON.stringify(ctJ.na2) : "null"));
+  ok("S3 py create_trip na3", ctBad === "" && ctJ !== null && JSON.stringify(ctJ.na3) === ctna3w, ctBad || "na3=" + (ctJ ? JSON.stringify(ctJ.na3) : "null"));
+  ok("S3 py create_trip lt1", ctBad === "" && ctJ !== null && JSON.stringify(ctJ.lt1) === ctlt1w, ctBad || "lt1=" + (ctJ ? JSON.stringify(ctJ.lt1) : "null"));
+  ok("S3 py create_trip lt2", ctBad === "" && ctJ !== null && JSON.stringify(ctJ.lt2) === ctlt2w, ctBad || "lt2=" + (ctJ ? JSON.stringify(ctJ.lt2) : "null"));
+  ok("S3 py create_trip mn1", ctBad === "" && ctJ !== null && JSON.stringify(ctJ.mn1) === ctmn1w, ctBad || "mn1=" + (ctJ ? JSON.stringify(ctJ.mn1) : "null"));
+  ok("S3 py create_trip mn2", ctBad === "" && ctJ !== null && JSON.stringify(ctJ.mn2) === ctmn2w, ctBad || "mn2=" + (ctJ ? JSON.stringify(ctJ.mn2) : "null"));
+  ok("S3 py create_trip mn3", ctBad === "" && ctJ !== null && JSON.stringify(ctJ.mn3) === ctmn3w, ctBad || "mn3=" + (ctJ ? JSON.stringify(ctJ.mn3) : "null"));
+  ok("S3 py create_trip mn4", ctBad === "" && ctJ !== null && JSON.stringify(ctJ.mn4) === ctmn4w, ctBad || "mn4=" + (ctJ ? JSON.stringify(ctJ.mn4) : "null"));
+}
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
