@@ -4351,6 +4351,34 @@ ok("S3 CI trigger surface covers gate surface", missingTriggers.length === 0,
   ok("S3 ci workflow rebuild flag", flOk, flOk ? "" : "rebuild run 行缺 --rebuild——裸调用静默退出产物不重建回推零 diff 永假绿");
 }
 
+// r193: rebuild-site.yml step-order——门禁在回推前（yml 头注释自述契约「门禁红灯
+// 则 job 失败不回推（坏产物不落库）」的顺序前提）。判空（Why-6 ⑧链两端）：r124
+// token 集合比对、r152 回推双清单集合比对+/git push/ 存在、r181 存在轴、r190 传播
+// 轴、r191 timeout 存在、r192 flag 对——七轴全是集合/存在/逐行谓词，无一锁相对
+// 位置；r167 结构轴只咬缩进与顶层键。grep 全门禁无顺序断言（0300 族 mf2vsfm 是
+// 键序语义非步骤序）。真增量=顺序轴：push-back 步骤挪到门禁之后（门禁块下移/
+// 回推块上移同形态）→红门跑前坏产物已 commit+push 落库，job 虽红但站页已带未验
+// 产物上线；回推 commit 不在 paths 触发面（data/ 负向排除、trip*.html/trips-config/
+// sitemap 均不在清单）不重触发——红一次后损伤固化，全链无自我修复信号。机制：
+// 门禁 scalar run 行（含 ci/test-map.mjs，r181 同面）行号 < 首个 git status
+// --porcelain 行号（r152 提取面同锚，push-back 块内唯一），对序锁非绝对位置
+// （容忍中间步骤增删）；注释行豁免；wf 空串豁免归 r124（r181 同款防双红）。
+// builds-before-gate 与 push-back 居末不锁：违反时红会响（loud 失效）非静默假绿
+// （余面记注释）。
+{
+  let soOk = true;
+  if (wf) {
+    const wls = wf.split("\n").filter((l) => !/^\s*#/.test(l));
+    const gI = wls.findIndex((l) => {
+      const t = l.trimStart();
+      return t.startsWith("run: ") && t.includes("ci/test-map.mjs");
+    });
+    const pI = wls.findIndex((l) => l.includes("git status --porcelain"));
+    soOk = gI >= 0 && pI >= 0 && gI < pI;
+  }
+  ok("S3 ci workflow step-order", soOk, soOk ? "" : "门禁 run 行在回推步骤之后——红灯前坏产物已落库，顺序前提被拆");
+}
+
 // ---- S3 site page asset wiring (r33) ----
 // 页面壳引用实存守卫：index.html/trip*.html 引用的本地 css/js/favicon/数据 md、
 // 以及 md 正文引用的本地图片，任何一个改名或漏入库，此前的门禁全绿但线上批量
