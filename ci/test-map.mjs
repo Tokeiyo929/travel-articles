@@ -1228,6 +1228,38 @@ for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.md$/.test(f))) {
   }
 }
 ok("S1 md media disk inventory", mdMediaDiskOk, mdMediaDiskBad);
+// r153: md 引用媒体格式魔数面——上一断言只咬存在性，文件在但字节不是所称格式
+// 时浏览器按扩展名 Content-Type 渲染必破图/黑块（GitHub Pages 对 .webp 恒发
+// image/webp，内容伪造无感），站页/小程序两侧消费点全破。mp PNG 双资产 r150 有
+// 魔数先例，正文 160+ 媒体此前零咬。机制：扩展名定族——.webp=RIFF…WEBP、
+// .mp4=ftyp、.jpg=ffd8ff，逐路径只读前 12 字节（openSync/readSync，不整载
+// mp4）；路径集合复用上断言同一正则提取（集合承载零字面锚，增删篇目自动跟随），
+// http 外链豁免（r48 同语义）、缺失路径豁免（存在性归上一断言管辖，不双染）。
+// cover 同族顺带（trips-config cover 已有磁盘面 r51，魔数是新增面非双染）。
+let mdMediaFmtOk = true, mdMediaFmtBad = "";
+const mediaFmt = (p) => {
+  if (!mdMediaFmtOk) return;
+  const ext = p.toLowerCase().split(".").pop();
+  const sig = { webp: (b) => b.length >= 12 && b.slice(0, 4).toString("latin1") === "RIFF" && b.slice(8, 12).toString("latin1") === "WEBP",
+    mp4: (b) => b.length >= 8 && b.slice(4, 8).toString("latin1") === "ftyp",
+    jpg: (b) => b.length >= 3 && b.slice(0, 3).toString("hex") === "ffd8ff" }[ext];
+  if (!sig) return;
+  const fp = path.join(ROOT, p);
+  if (!fs.existsSync(fp)) return;
+  const fh = fs.openSync(fp, "r");
+  try { const b = Buffer.alloc(12); fs.readSync(fh, b, 0, 12, 0); if (!sig(b)) { mdMediaFmtOk = false; mdMediaFmtBad = `${p} 内容不是 ${ext}`; } }
+  finally { fs.closeSync(fh); }
+};
+for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.md$/.test(f))) {
+  const txt = fs.readFileSync(path.join(ROOT, f), "utf8");
+  for (const p of [
+    ...[...txt.matchAll(/^!\[[^\]]*\]\(([^)\s]+)\)/gm)].map((m) => m[1]),
+    ...[...txt.matchAll(/<figure><video\b[^>]*\ssrc="([^"]*)"/g)].map((m) => m[1]),
+    ...[...txt.matchAll(/<figure><video\b[^>]*\sposter="([^"]*)"/g)].map((m) => m[1]),
+  ].filter((p) => !/^https?:/.test(p))) mediaFmt(p);
+}
+for (const t of DB.trips || []) if (t.cover && !/^https?:/.test(t.cover)) mediaFmt(t.cover);
+ok("S1 md media format magic", mdMediaFmtOk, mdMediaFmtBad);
 let mdJsSetOk = true, mdJsSetBad = "";
 for (const t of DB.trips || []) {
   const m = mdMedia[String(t.id)];
