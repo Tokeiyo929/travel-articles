@@ -4165,10 +4165,24 @@ ok("S3 index escapeHtml escapes five chars", escBad === "", escBad);
 // 站页正文守卫此前仅注释在档；纯字面量赋值（加载占位 img）豁免，index.js
 // 列表卡走 escapeHtml 契约不在此面
 const siteHtmlFiles = fs.readdirSync(ROOT).filter((f) => f.endsWith(".html"));
-const missingCharset = siteHtmlFiles.filter(
-  (f) => !/<meta\s+charset/i.test(fs.readFileSync(path.join(ROOT, f), "utf8")),
+// r155: charset 值面收紧——原断言只咬 <meta charset 存在性，值漂成 gbk/
+// ISO-8859-1 时浏览器按错码解析 UTF-8 正文全页乱码，存在性面照绿。值面正则不
+// 锚 meta 前缀（http-equiv content="...; charset=UTF-8" 同为合法声明形态，容忍
+// 型不假红），只锁 utf-8 值（大小写容忍——"UTF-8"/"utf-8" 语义等价）
+const charsetBad = siteHtmlFiles.map((f) => {
+  const src = fs.readFileSync(path.join(ROOT, f), "utf8");
+  if (!/<meta\s+charset/i.test(src)) return `${f} missing <meta charset>`;
+  if (!/charset\s*=\s*["']?utf-8["']?/i.test(src)) return `${f} charset 非 utf-8`;
+  return null;
+}).filter(Boolean);
+ok("S3 site html pages declare meta charset", charsetBad.length === 0, charsetBad.join(", "));
+// r155: viewport 存在面——缺则移动端按 980px 默认视口缩渲染，正文缩成微缩字
+// （手机看文章是核心消费场景），桌面无感编译期无断言。九页 html（readdirSync
+// 全 .html，r78/r79 清单化惯例）逐页咬，值面不锁（content 数值随设计迭代）
+const viewportBad = siteHtmlFiles.filter(
+  (f) => !/<meta\s+name="viewport"/i.test(fs.readFileSync(path.join(ROOT, f), "utf8")),
 );
-ok("S3 site html pages declare meta charset", missingCharset.length === 0, missingCharset.join(", ") + " missing <meta charset>");
+ok("S3 site html pages declare meta viewport", viewportBad.length === 0, viewportBad.join(", ") + " missing <meta viewport>");
 
 const tripSrc = fs.readFileSync(path.join(ROOT, "trip.js"), "utf8");
 const unsanitizedAssign = [...tripSrc.matchAll(/(\S[\w.]*)\s*\.innerHTML\s*=\s*(.+)/g)].filter(
