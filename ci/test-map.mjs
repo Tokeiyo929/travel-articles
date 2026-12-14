@@ -44,6 +44,23 @@ function ok(name, cond, detail) {
 }
 const isNum = (v) => typeof v === "number" && isFinite(v);
 
+// 崩溃网（r188）：断言表达式对 undefined 链式直取 TypeError 崩整门禁（r1710 实锤——崩溃点
+// 之后所有断言静默不执行=红清单截断+遮蔽面：探针 co-red 归属失效、r76 回写跳过）。既有
+// S5 ok-name pairing 守卫配对（脆弱表达式 try/catch 落为同名红行，8 组既有）只管静态已知
+// 点，新断言漏网 throw 无兜底——本网兜未知点：任何漏网 throw 落为「部分红清单+CRASH 红行
+// +exit 1」，红行格式「  - 名 | 详情」与尾部汇总同源，探针过滤器照常可用。exit(1) 必须显
+// 式——注册监听后 Node 不再默认崩溃退出，漏掉=崩溃态 exit 0 假绿（本轴最危险面，探针实测）。
+// 网注册于计数器定义后：其前的 bootstrap 抛错（import/eval 加载段）照旧栈直出——零断言已
+// 执行故无遮蔽面，栈本身即诊断。
+process.on("uncaughtException", (e) => {
+  fail++;
+  fails.push("gate: CRASH uncaughtException | " + String(e && e.stack ? e.stack.split("\n")[0] : e));
+  console.log(`gate: ${pass} pass / ${fail} fail`);
+  console.log("FAIL:");
+  for (const f of fails) console.log("  - " + f);
+  process.exit(1);
+});
+
 // ---- S0 module load ----
 ok("S0 map-data exports buildMarkers", typeof MD.buildMarkers === "function");
 ok("S0 map-data exports buildRoutes", typeof MD.buildRoutes === "function");
