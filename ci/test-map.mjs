@@ -6304,6 +6304,17 @@ ok("S4 section required field inventory", reqBad.length === 0, reqBad.join(","))
 const tRootOk = /^ *<view class="page" wx:if="\{\{trip\}\}">$/m.test(tripWxmlText);
 ok("S3 trip root guard wx-if", tRootOk,
    "根守卫 wx:if={{trip}} 缺失——冷启动空壳闪烁（渲染态差异非语法错）");
+// r210: video autoplay 点播兑现面——r99 锁 playVideo 行为级（setData
+// playing 挂载表翻转），但挂载后真正起播靠 wxml autoplay="{{true}}"：删/漂
+// 该属性=点播挂载 video 不播，「点按即播」设计断（80 行注释明档点按才挂
+// video 并自动播放），编译期无感、r99 mock 无法锁 wxml 属性面。判空：门禁
+// autoplay 零引用 grep 实测、trip.wxml 唯一×1。零新增读取：tripWxmlText 为
+// 6261 既有变量；判据纯内存 includes 零抛错面=直落单 ok。容忍面记注释：
+// controls 裸属性/enable-progress-gesture 手势开关不锁（交互调优合法漂移）；
+// 值改 {{false}}=includes 失配红 loud 可接受（点播设计变更该红）。
+ok("S3 trip wxml video autoplay",
+   tripWxmlText.includes('autoplay="{{true}}"'),
+   "video autoplay 漂移——点播挂载后不播，「点按即播」断");
 
 // ---- S4 数据键消费对账（r52'）：build 产物顶层键 ↔ 消费侧字段读取 ----
 // 动机：r43 咬 wxml 根字段在 page.js data 存在、r47 咬 blocks 子字段——中间面：
@@ -7529,8 +7540,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 377,
-     "ok 调用行总数缩水（下界 377，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 378,
+     "ok 调用行总数缩水（下界 378，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7707,8 +7718,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 379,
-     "运行时登记断言执行总数缩水（下界 379，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 380,
+     "运行时登记断言执行总数缩水（下界 380，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
