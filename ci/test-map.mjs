@@ -2892,6 +2892,45 @@ try {
 }
 ok("S3 index fetch params url+no-store", fetchParamBad === "", fetchParamBad);
 
+// r118: 站页 index.js JSON 解析行行为级对账（取数响应反序列化唯一出口）。await
+// response.json() 是守卫与排序之间把响应体变成 config 的唯一解析面：删行则
+// config ReferenceError 直走 r91 catch（错误报文顶上、列表全灭）、丢 await 则
+// config 是 Promise——(config.trips || []) 恒空走 r113 空态（stat 计数 0、无
+// 任何报错，纯静默退化）、换 response.text() 则 config 是原始字符串同样空列
+// 表——编译期无感（r115 只咬 !response.ok 守卫行、r117 只咬 fetch 参数行、
+// r84 只咬排序行、gate 内 response.json 零断言引用——解析行唯本断言咬）。机
+// 制：头锚 const config = split 计数先证（全文件 1x 唯一；丢 await/换 text 变
+// 异不动前缀——r114/r115 教训头锚收缩到变异不动子串），行尾
+// String.fromCharCode(10) 收口（r105 教训零反斜杠）、体特征 startsWith(头锚)
+// 结构先证（r113~r117 内化），eval 改装 (response, obs) => (async () => { 行
+// 体 obs.raw = config; return config; })()（参数遮蔽——obs 行后同步即捕，不穿
+// 外层 await：丢 await 时外层 await 会把返回的 Promise 解包回原值复现假绿，
+// r118-repro B 态先实测实锤），mock json 返回冻结样张 gate 内实跑，obs.raw 与
+// 样张引用比对（base/D 恒同引用、B Promise/C 字符串引用必异），报文带
+// JSON.stringify got 直指，提取失败/eval 异常 try/catch 转 parseBad 直指。锚
+// 纪律（[[anchor-count-extraction-only]]）：头锚+行尾+体特征三元组，体内行不
+// 设字面锚——行为由 mock 冻结咬。
+let parseBad = "";
+try {
+  const pgH = "const config =";
+  const pgN = idxSrc.split(pgH).length - 1;
+  if (pgN !== 1) throw new Error("解析行头计数漂移: " + pgN);
+  const pgI = idxSrc.indexOf(pgH);
+  const pgNL = String.fromCharCode(10);
+  const pgJ = idxSrc.indexOf(pgNL, pgI);
+  if (pgJ < 0) throw new Error("解析行行尾未找到");
+  const pgLine = idxSrc.slice(pgI, pgJ).trim();
+  if (!pgLine.startsWith(pgH)) throw new Error("解析行体特征缺失");
+  const pgSample = { trips: [{ id: "t1" }, { id: "t2" }] };
+  const pgObs = {};
+  const pgF = eval("((response, obs) => (async () => { " + pgLine + " obs.raw = config; return config; })())");
+  await pgF({ json: async () => pgSample, text: async () => "RAW" }, pgObs);
+  if (pgObs.raw !== pgSample) throw new Error("解析值漂移: got " + JSON.stringify(pgObs.raw));
+} catch (e) {
+  parseBad = "解析行漂移: " + e.message;
+}
+ok("S3 index response.json parse", parseBad === "", parseBad);
+
 // r92: 站页 trip.js showError 错误反馈三件套行为级对账（trip 详情页错误路径唯
 // 一用户可见出口，r91 首页 emptyTip 的姊妹面、对象独立）。trip 页 md 加载失败
 // 时 showError 是唯一用户可见反馈：loading.hidden = true 删后遮罩不撤（转圈不
