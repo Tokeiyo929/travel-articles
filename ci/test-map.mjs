@@ -7333,6 +7333,48 @@ try {
   ok("S5 gate ok-counter self-test", false, String(e));
 }
 
+// ---- r195 S5 gate summary print-face（双通道打印行存在性锁：r194⑤ 认知余面的供给端落点）----
+// r189 四入口锁了网注册行/网内 exit(1)/summary exitCode/CRASH 标签、r194 锁了 ok() 败注册
+// 行为，但两条红通道的打印行本体零覆盖：summary 侧（计数行/FAIL: 头/红行打印循环）与崩
+// 溃网侧同模板三行。真增量=打印通道：fails.push 漂移红行「登记了」但「印不出」——exit 1
+// 在（r189③ 锁 fails.length 门）而红行全无，r144 族探针过滤器（「  - 名 | 详情」）零命中
+// =读数侧假绿的供给端镜像；计数行是 r144 族 harness 交叉核对读数+人读载体（r194④A 实证
+// fail++ 删时计数行与 fails.length 分叉——锁 ${fail} 计数器面非数组面，改读数组=毁检伤面）。
+// 机制=分区提取（r194 自读同族）：summary 区从「// ---- summary ----」头锚到 EOF，崩溃网
+// 区从 process.on("uncaughtException" 注册行到「// ---- S0 module load ----」段锚——双通
+// 道同字面（FAIL: 头/打印循环两处全等），纯 boolean 会单侧漂移假绿，分区各测各的。防自噬
+// （r194 同款）：本块断言行缩进于 try 内，^行首结构锚不命中自引，regex 内转义符与真实行
+// 字面错位天然不撞。容忍面记注释：${fail}→${fails.length} 是非等价改写（毁计数器检伤面）
+// 必咬；模板→拼接等纯输出等价改写会误咬——输出契约字面即 harness 读数契约，改格式必先
+// 改 harness（loud 面可接受）。探针 A 预测通道悖论形态：删红行循环→本锁红行登记但印不出，
+// 观测=exit 1+计数行 1 fail+红行 0 条（r194⑤ 注释的实底）。
+try {
+  const prSrc = fs.readFileSync(path.join(HERE, "test-map.mjs"), "utf8");
+  const sumIdx = prSrc.indexOf("// ---- summary ----");
+  const netHead = prSrc.indexOf('process.on("uncaughtException"');
+  const s0Idx = prSrc.indexOf("// ---- S0 module load ----");
+  if (sumIdx < 0) throw new Error("summary 头锚缺失");
+  if (netHead < 0 || s0Idx < 0 || netHead > s0Idx) throw new Error("net 锚缺失");
+  const sumSrc = prSrc.slice(sumIdx);
+  const netSrc = prSrc.slice(netHead, s0Idx);
+  ok("S5 gate summary count-line",
+     /^console\.log\(`gate: \$\{pass\} pass \/ \$\{fail\} fail`\);$/m.test(sumSrc),
+     "计数行模板漂移（r144 族交叉核对读数载体）");
+  ok("S5 gate summary fail-header",
+     /^  console\.log\("FAIL:"\);$/m.test(sumSrc),
+     "FAIL: 段头漂移");
+  ok("S5 gate summary red-line print",
+     /^  for \(const f of fails\) console\.log\("  - " \+ f\);$/m.test(sumSrc),
+     "红行打印循环漂移（红通道本体）");
+  const netBad = [];
+  if (!/^  console\.log\(`gate: \$\{pass\} pass \/ \$\{fail\} fail`\);$/m.test(netSrc)) netBad.push("网计数行");
+  if (!/^  console\.log\("FAIL:"\);$/m.test(netSrc)) netBad.push("网FAIL:头");
+  if (!/^  for \(const f of fails\) console\.log\("  - " \+ f\);$/m.test(netSrc)) netBad.push("网红行循环");
+  ok("S5 gate crash-net print-face", netBad.length === 0, netBad.join("; ") + " 漂移");
+} catch (e) {
+  ok("S5 gate summary print-face", false, String(e));
+}
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
