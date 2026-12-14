@@ -831,6 +831,130 @@ ok("S3 py lint_trip rules", ltBad === "", ltBad);
   ok("S3 py pull_trackpoints_all m3", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.m3) === ptM3w, ptBad || "m3=" + (ptJ ? JSON.stringify(ptJ.m3) : "null"));
 }
 
+// r146: 站页 pull_trackpoints_all.py fetch_days 网络侧行为级对账（id 游标分块续传
+// + 3 次重试 + 日期切分——Neon 池器对 27 万行长流中途 SSL EOF 的产品级妥协在此
+// 函数，r145 只咬抽稀数学与 main 落盘侧，网络半边此前零断言 grep 实证：SQL 分块
+// WHERE 游标推进漂移→漏行/重拉、重试计数漂移→半途 raise 丢整轨、日期切分漂移→
+// 按行假多日/跨 chunk 同日误切分→轨迹假断、connect kwargs 漂移→短连接超时契约
+// 失守，全部产物级门照绿静默假数据）。子面：fd1 happy 单块+游标推进双 exec
+// （(0,20000)→(2,20000)、raw 2、单 print）+fd2 日期切分双键（23:00/次日 01:00
+// 按 CST date 切）+fd3 重试后成功（exec 4→重试同 last_id→(2,20000)、retry 1/3
+// print 全串、connN 3）+fd4 三连失败重试耗尽 raise（异常串面+exec 3 条+2 条
+// retry print）+fd5 空表终态（[[],0] 单 exec 零 print）+fd6 跨 chunk 同日续传不
+// 切分（4 点一 date、游标 0/2/4 三连——同日跨 chunk 聚合进同键非按行切分）+fd7
+// connect kwargs 三全值（connect_timeout 30/keepalives 1/keepalives_idle 20——
+// 短连接长超时参数契约）。注入形：fetch_days 单段提取经 stdin exec——buffer
+// .read().decode utf-8（-I 下 locale cp1252，r143 教训）；g 白名单 psycopg mock
+// （_OpErr 自类隔离 except 语义、SCRIPTQ 逐次执行消费、OPREC 先记后抛防 exec
+// 漏记、fetchall 只在 rows 步有值）+URL 伪串防真凭据入测+CST 真源+print 捕获。
+// 锚纪律：4 锚全唯一（def 头+main 收口+SQL WHERE 行+日期切分行——游标/重试计数
+// /kwargs 全走行为面冻结串，体内行零字面锚）。探针落点（raw_total 计数行/日期
+// 切分谓词行/重试判定行/RETRY 常数行/EQ max→直赋游标行）grep -F 实证全唯一且全
+// 非锚行。
+{
+  let ptBad = "", ptJ = null;
+  try {
+    const ptSrc = fs.readFileSync(path.join(ROOT, "pull_trackpoints_all.py"), "utf8");
+    const ptAnchors = {
+      "头锚 fetch_days": "def fetch_days():",
+      "收口 main": "def main():",
+      "体 SQL WHERE": "WHERE accuracy > 0 AND accuracy < 100 AND id > %s ",
+      "体 日期切分": "d = ts.astimezone(CST).date().isoformat()",
+    };
+    const ptMiss = [];
+    for (const [k, s] of Object.entries(ptAnchors)) {
+      if (ptSrc.split(s).length - 1 !== 1) ptMiss.push(k + "(x" + (ptSrc.split(s).length - 1) + ")");
+    }
+    if (ptMiss.length) throw new Error("锚漂移: " + ptMiss.join(", "));
+    const ptSeg = (a, b) => {
+      const i = ptSrc.indexOf(a);
+      const j = ptSrc.indexOf(b, i + a.length);
+      if (i < 0 || j < 0) throw new Error("段缺失 " + a);
+      return ptSrc.slice(i, j);
+    };
+    let ptStdin = ptSeg("def fetch_days():", "\ndef main()");
+    if (!ptStdin.endsWith("\n")) ptStdin += "\n";
+    const ptHarness = [
+      "import sys, json",
+      "from datetime import datetime, timedelta, timezone",
+      "CST = timezone(timedelta(hours=8))",
+      "OPREC = []; CREC = []; PRINTS = []; SCRIPTQ = []",
+      "class _OpErr(Exception): pass",
+      "class _Cur:",
+      "    def execute(self, sql, params, *a):",
+      "        step = SCRIPTQ[0]; del SCRIPTQ[0]",
+      "        OPREC.append([sql, params])",
+      "        if step[0] == 'raise': raise _OpErr(step[1])",
+      "        self._rows = step[1]",
+      "    def fetchall(self): return self._rows",
+      "class _Conn:",
+      "    def __enter__(self): return self",
+      "    def __exit__(self, *a): return False",
+      "    def cursor(self): return _Cur()",
+      "def _connect(*a, **k):",
+      "    CREC.append([list(a), k]); return _Conn()",
+      "class _Psycopg:",
+      "    OperationalError = _OpErr",
+      "    connect = staticmethod(_connect)",
+      "def _print(*a, **k): PRINTS.append(' '.join(str(x) for x in a))",
+      "g = {'psycopg': _Psycopg, 'URL': 'postgres://test', 'CST': CST, 'print': _print}",
+      'exec(sys.stdin.buffer.read().decode("utf-8"), g)',
+      "fd = g['fetch_days']",
+      "out = {}",
+      "def T(h, m=0, s=0, day=1): return datetime(2025, 5, day, h, m, s, tzinfo=CST)",
+      "def reset(script):",
+      "    SCRIPTQ[:] = [list(s) for s in script]",
+      "    OPREC.clear(); CREC.clear(); PRINTS.clear()",
+      "def fmt(days, raw):",
+      "    return [[d, [[p[0], p[1], p[2].isoformat()] for p in pts]] for d, pts in sorted(days.items())], raw",
+      "reset([('rows', [(1, 31.2, 121.5, T(12)), (2, 31.2, 121.6, T(13))]), ('rows', [])])",
+      "r1 = fd()",
+      "out['fd1'] = {'days': fmt(r1[0], r1[1]), 'exec': OPREC[:], 'prints': PRINTS[:], 'connN': len(CREC)}",
+      "reset([('rows', [(1, 31.2, 121.5, T(23)), (2, 31.2, 121.5, T(1, day=2))]), ('rows', [])])",
+      "r2 = fd()",
+      "out['fd2'] = {'days': fmt(r2[0], r2[1]), 'prints': PRINTS[:]}",
+      "reset([('raise', 'boom'), ('rows', [(1, 31.2, 121.5, T(12)), (2, 31.2, 121.5, T(12, 5))]), ('rows', [])])",
+      "r3 = fd()",
+      "out['fd3'] = {'days': fmt(r3[0], r3[1]), 'exec': OPREC[:], 'prints': PRINTS[:], 'connN': len(CREC)}",
+      "reset([('raise', 'e1'), ('raise', 'e2'), ('raise', 'e3')])",
+      "err4 = ''",
+      "try: fd()",
+      "except Exception as e: err4 = type(e).__name__ + ':' + str(e)",
+      "out['fd4'] = {'err': err4, 'exec': OPREC[:], 'prints': PRINTS[:]}",
+      "reset([('rows', [])])",
+      "r5 = fd()",
+      "out['fd5'] = {'days': fmt(r5[0], r5[1]), 'exec': OPREC[:], 'prints': PRINTS[:]}",
+      "reset([('rows', [(1, 31.2, 121.5, T(12)), (2, 31.2, 121.5, T(12, 5))]),",
+      "       ('rows', [(3, 31.2, 121.5, T(12, 10)), (4, 31.2, 121.5, T(12, 15))]), ('rows', [])])",
+      "r6 = fd()",
+      "out['fd6'] = {'days': fmt(r6[0], r6[1]), 'exec': OPREC[:], 'prints': PRINTS[:]}",
+      "reset([('rows', [])])",
+      "fd()",
+      "out['fd7'] = {'conn': CREC[:]}",
+      "print(json.dumps(out, ensure_ascii=False, separators=(',', ':')))",
+    ].join("\n");
+    const pr = require("child_process").spawnSync("python", ["-I", "-c", ptHarness], { input: ptStdin, encoding: "utf8" });
+    if (pr.status !== 0) throw new Error("py 退出 " + pr.status + ": " + (pr.stderr || "").trim().split("\n").slice(-6).join(" | "));
+    ptJ = JSON.parse((pr.stdout || "").trim());
+  } catch (e) {
+    ptBad = e.message;
+  }
+  const ptFd1w = '{"days":[[["2025-05-01",[[31.2,121.5,"2025-05-01T12:00:00+08:00"],[31.2,121.6,"2025-05-01T13:00:00+08:00"]]]],2],"exec":[["SELECT id, lat, lng, recorded_at FROM track_points WHERE accuracy > 0 AND accuracy < 100 AND id > %s ORDER BY id ASC LIMIT %s",[0,20000]],["SELECT id, lat, lng, recorded_at FROM track_points WHERE accuracy > 0 AND accuracy < 100 AND id > %s ORDER BY id ASC LIMIT %s",[2,20000]]],"prints":["fetched 2 rows (up to id 2)"],"connN":2}';
+  const ptFd2w = '{"days":[[["2025-05-01",[[31.2,121.5,"2025-05-01T23:00:00+08:00"]]],["2025-05-02",[[31.2,121.5,"2025-05-02T01:00:00+08:00"]]]],2],"prints":["fetched 2 rows (up to id 2)"]}';
+  const ptFd3w = '{"days":[[["2025-05-01",[[31.2,121.5,"2025-05-01T12:00:00+08:00"],[31.2,121.5,"2025-05-01T12:05:00+08:00"]]]],2],"exec":[["SELECT id, lat, lng, recorded_at FROM track_points WHERE accuracy > 0 AND accuracy < 100 AND id > %s ORDER BY id ASC LIMIT %s",[0,20000]],["SELECT id, lat, lng, recorded_at FROM track_points WHERE accuracy > 0 AND accuracy < 100 AND id > %s ORDER BY id ASC LIMIT %s",[0,20000]],["SELECT id, lat, lng, recorded_at FROM track_points WHERE accuracy > 0 AND accuracy < 100 AND id > %s ORDER BY id ASC LIMIT %s",[2,20000]]],"prints":["chunk from id>0 failed (boom), retry 1/3","fetched 2 rows (up to id 2)"],"connN":3}';
+  const ptFd4w = '{"err":"_OpErr:e3","exec":[["SELECT id, lat, lng, recorded_at FROM track_points WHERE accuracy > 0 AND accuracy < 100 AND id > %s ORDER BY id ASC LIMIT %s",[0,20000]],["SELECT id, lat, lng, recorded_at FROM track_points WHERE accuracy > 0 AND accuracy < 100 AND id > %s ORDER BY id ASC LIMIT %s",[0,20000]],["SELECT id, lat, lng, recorded_at FROM track_points WHERE accuracy > 0 AND accuracy < 100 AND id > %s ORDER BY id ASC LIMIT %s",[0,20000]]],"prints":["chunk from id>0 failed (e1), retry 1/3","chunk from id>0 failed (e2), retry 2/3"]}';
+  const ptFd5w = '{"days":[[],0],"exec":[["SELECT id, lat, lng, recorded_at FROM track_points WHERE accuracy > 0 AND accuracy < 100 AND id > %s ORDER BY id ASC LIMIT %s",[0,20000]]],"prints":[]}';
+  const ptFd6w = '{"days":[[["2025-05-01",[[31.2,121.5,"2025-05-01T12:00:00+08:00"],[31.2,121.5,"2025-05-01T12:05:00+08:00"],[31.2,121.5,"2025-05-01T12:10:00+08:00"],[31.2,121.5,"2025-05-01T12:15:00+08:00"]]]],4],"exec":[["SELECT id, lat, lng, recorded_at FROM track_points WHERE accuracy > 0 AND accuracy < 100 AND id > %s ORDER BY id ASC LIMIT %s",[0,20000]],["SELECT id, lat, lng, recorded_at FROM track_points WHERE accuracy > 0 AND accuracy < 100 AND id > %s ORDER BY id ASC LIMIT %s",[2,20000]],["SELECT id, lat, lng, recorded_at FROM track_points WHERE accuracy > 0 AND accuracy < 100 AND id > %s ORDER BY id ASC LIMIT %s",[4,20000]]],"prints":["fetched 2 rows (up to id 2)","fetched 4 rows (up to id 4)"]}';
+  const ptFd7w = '{"conn":[[["postgres://test"],{"connect_timeout":30,"keepalives":1,"keepalives_idle":20}]]}';
+  ok("S3 py pull_trackpoints_all fd1", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.fd1) === ptFd1w, ptBad || "fd1=" + (ptJ ? JSON.stringify(ptJ.fd1) : "null"));
+  ok("S3 py pull_trackpoints_all fd2", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.fd2) === ptFd2w, ptBad || "fd2=" + (ptJ ? JSON.stringify(ptJ.fd2) : "null"));
+  ok("S3 py pull_trackpoints_all fd3", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.fd3) === ptFd3w, ptBad || "fd3=" + (ptJ ? JSON.stringify(ptJ.fd3) : "null"));
+  ok("S3 py pull_trackpoints_all fd4", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.fd4) === ptFd4w, ptBad || "fd4=" + (ptJ ? JSON.stringify(ptJ.fd4) : "null"));
+  ok("S3 py pull_trackpoints_all fd5", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.fd5) === ptFd5w, ptBad || "fd5=" + (ptJ ? JSON.stringify(ptJ.fd5) : "null"));
+  ok("S3 py pull_trackpoints_all fd6", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.fd6) === ptFd6w, ptBad || "fd6=" + (ptJ ? JSON.stringify(ptJ.fd6) : "null"));
+  ok("S3 py pull_trackpoints_all fd7", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.fd7) === ptFd7w, ptBad || "fd7=" + (ptJ ? JSON.stringify(ptJ.fd7) : "null"));
+}
+
 // ---- S1 data contract ----
 const DB = require(path.join(MP, "data", "articles.js"));
 // 性能预算门禁（r16）：小程序主包 2MB 硬上限，articles.js 是最大件且随 trip 补录
