@@ -9,6 +9,7 @@
 import { createRequire } from "module";
 import fs from "fs";
 import path from "path";
+import vm from "vm";
 import { fileURLToPath } from "url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -4061,6 +4062,32 @@ for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.md$/.test(f))) {
   }
 }
 ok("S3 site assets all exist on disk", assetBad.length === 0, assetBad.join(","));
+
+// r158: vendor js 完整性——4026 只咬 vendor/marked.umd.js、vendor/purify.min.js
+// 的壳引用存在性（改名/漏入库红），r82/r83/r92/r120 的 marked/DOMPurify 行为
+// 对账在 gate 内 eval trip.js 源码 + mock，不加载真 vendor 文件——vendor 本体
+// 被截断/清空/错拿别的库时全绿：浏览器 script 加载抛 SyntaxError（截断）或
+// window.marked/DOMPurify undefined（清空/错拿）→ trip.js 正文
+// marked.parse/DOMPurify.sanitize 链断，全站文章页渲染空或 sanitize 防护失效，
+// 编译期无感。漂移形态=升级依赖时半截下载/同名占位拷错文件、手工清理误删半截
+// 仍存。机制：vm.Script 编译试加载（只编译不执行，截断必抛 SyntaxError；
+// UMD IIFE 纯 ES 语法 node 支持自洽）+ 库身份字面（marked/DOMPurify 全局名
+// minified 保留，错拿/清空必红）双合咬；不锁 size 数字（锁死型假红风险，语法
+// 完整+身份已覆盖截断面）；尾部注释/换行等合法形态容忍（EQ 探针自证）
+const vendorBad = [];
+for (const [vf, ident] of [["vendor/marked.umd.js", "marked"], ["vendor/purify.min.js", "DOMPurify"]]) {
+  const vp = path.join(ROOT, vf);
+  if (!fs.existsSync(vp)) continue; // 存在性归 4026 壳引用守卫，不双染
+  const vsrc = fs.readFileSync(vp, "utf8");
+  try {
+    new vm.Script(vsrc, { filename: vf });
+  } catch (e) {
+    vendorBad.push(`${vf} 语法坏: ${String(e.message).slice(0, 80)}`);
+    continue;
+  }
+  if (!vsrc.includes(ident)) vendorBad.push(`${vf} 缺身份字面 ${ident}`);
+}
+ok("S3 vendor js compile + identity", vendorBad.length === 0, vendorBad.join(", "));
 
 // r75: 站页 js 动态 DOM 类名 ↔ css 选择器对账（渲染样式分裂面，r15 渲染假绿同族
 // 教训）。index.js 模板串 class="a b c" 与 trip.js className/classList.add 字面量
