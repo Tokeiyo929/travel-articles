@@ -4275,6 +4275,34 @@ ok("S3 CI trigger surface covers gate surface", missingTriggers.length === 0,
   ok("S3 ci workflow run steps", runLack.length === 0, runLack.length ? "run 步骤缺失: " + runLack.join(",") : "");
 }
 
+// r190: rebuild-site.yml 失败传播完整性（r181 存在轴的中性化反面——步骤在位但
+// 失败被吞）。判空两端（Why-6 ⑧）：供给端 grep continue-on-error/|| true/中性化
+// 全门禁零断言命中（2382 行命中是逻辑表达式非本面）；r124 值轴（run 引用盘面）、
+// r181 存在轴（run 行含 token）对中性化天然免疫——token includes 在「node
+// ci/test-map.mjs || true」照常命中照绿，continue-on-error 是独立属性行不在任何
+// run: 行扫描面内。消费端=Actions 语义：continue-on-error: true 或 run 行
+// 「|| true」后缀把红门步骤标成功→job 绿、门禁红完全失声（r188 崩溃网 exit 1
+// 与 r189 自锁全部白设——信号线出口被消费端焊死）。漂移形态=「站点要照常部署，
+// 门禁先放行」式错误让步（yml 手工编辑，r181 同族）。机制两查：①continue-on-error:
+// 属性行全文件禁（流水线三步无任何合法豁免场景，全禁锁死型=失败传播不变量本身）；
+// ②scalar run: 行中性化后缀五式（|| true/|| echo/|| :/| true/; true——bash 末命令
+// 定退出码，全部把失败改成 0）。块内行豁免（run: | 多行块不以 run: 起头，
+// r124/r181 同面同界——块内 if/echo 是流程控制非退出码中性化）；注释行豁免；
+// 任意「; cmd」复合链与 set +e 不在面内（余面记注释，五式为高信号规范形态）。
+{
+  const fpBad = [];
+  if (wf) {
+    for (const wl of wf.split("\n")) {
+      if (/^\s*#/.test(wl)) continue;
+      if (/^\s*continue-on-error\s*:/.test(wl)) fpBad.push("continue-on-error 中断步骤失败传播");
+      const t = wl.trimStart();
+      if (t.startsWith("run: ") && /(\|\| true|\|\| echo|\|\| :|\| true|; true)/.test(t))
+        fpBad.push("run 行中性化后缀吞退出码: " + t.trim().slice(0, 50));
+    }
+  }
+  ok("S3 ci workflow fail-propagation", fpBad.length === 0, fpBad.join(" | "));
+}
+
 // ---- S3 site page asset wiring (r33) ----
 // 页面壳引用实存守卫：index.html/trip*.html 引用的本地 css/js/favicon/数据 md、
 // 以及 md 正文引用的本地图片，任何一个改名或漏入库，此前的门禁全绿但线上批量
