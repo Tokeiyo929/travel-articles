@@ -2872,6 +2872,35 @@ const lastmodBad = expectLocs.filter((u) => {
   return sitemapMap[u] !== want;
 });
 ok("S3 sitemap lastmod == config dates", lastmodBad.length === 0, lastmodBad.join(","));
+// r164: sitemap.xml XML 良构性面（r158/r159/r161 整文件语法族，r32 值面的结构级
+// 补全）。此前 grep 实证零断言：r32 只咬 loc 集合/lastmod 值面与声明子串
+// （includes 形态），生成侧 write_sitemap 装配被 mock 捕获期望串逐字咬死——但
+// 磁盘文件手工直改不触发 rebuild（sitemap.xml 是 CI 自产回推物，workflow paths
+// 不含它防自触发空转），尾部 </urlset> 缺失/声明缺 ?> 时 r32 块级正则与子串咬
+// 全部照绿，GSC/爬虫解析失败拒收整个 sitemap、收录退回纯链接爬取，编译期无感。
+// 机制：三查同 r161 depth 扫描族——①声明首行形态闭合（version/encoding 值不
+// 锁，encoding="UTF-8" r32 已锁，BOM 剥除容忍）；②标签栈配平（matchAll 开入
+// 栈/闭弹栈校验、栈空收口；自闭合 / 形态不入栈，XML 注释 <!-- --> 不匹配标签
+// 正则天然跳过——EQ 探针自证容忍型）；③裸 & 实体（& 后非 amp/lt/gt/quot/
+// apos/#数字 即红，escape 产物 &amp; 合法容忍）。
+{
+  const sx = sitemapXml.replace(/^\uFEFF/, "");
+  const swBad = [];
+  if (!/^<\?xml\s+version="[^"]+"\s+encoding="[^"]+"\s*\?>/.test(sx))
+    swBad.push("XML 声明形态/闭合坏");
+  const tagStack = [];
+  for (const m of sx.matchAll(/<(\/?)([A-Za-z][A-Za-z0-9-]*)([^>]*)>/g)) {
+    if (m[3].trimEnd().endsWith("/")) continue;
+    if (m[1]) {
+      const top = tagStack.pop();
+      if (top !== m[2]) { swBad.push(`标签交叉: </${m[2]}> 弹栈得 ${top}`); break; }
+    } else tagStack.push(m[2]);
+  }
+  if (!swBad.length && tagStack.length) swBad.push("标签未闭合: " + tagStack.join(","));
+  if (/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9A-Fa-f]+);)/.test(sx))
+    swBad.push("裸 & 非法实体");
+  ok("S3 sitemap xml wellformed", swBad.length === 0, swBad.join(" | "));
+}
 // r124: CI workflow 引用活性对账（.github/workflows/rebuild-site.yml——门禁执行载体
 // 的自守面，r32 爬虫发现守卫的载体同层）：三子面任一漂移的形态都是「门禁静默失守」
 // ——branches 漂走 main 则 push 不触发（本地全绿、远端断言零执行，恰是 r36 注释
