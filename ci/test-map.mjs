@@ -7477,13 +7477,13 @@ try {
     "S5 gate crash-net print-face", "S5 gate summary print-face",
     "S5 gate summary fail-gate", "S5 gate crash-net counter", "S5 gate crash-net exit-unconditional",
     "S5 gate roster-miss", "S5 gate roster-drift",
-    "S5 gate roster-literal-true", "S5 gate runtime-floor"];
+    "S5 gate roster-literal-true", "S5 gate runtime-floor", "S5 gate push-landing parity"];
   const wdMiss = wdNames.filter((n) => !wdSrc.includes('ok("' + n + '"'));
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 368,
-     "ok 调用行总数缩水（下界 368，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 370,
+     "ok 调用行总数缩水（下界 370，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7554,6 +7554,35 @@ try {
   ok("S5 gate roster-literal-true", false, String(e));
 }
 
+// ---- r203 S5 gate push-landing parity（登记通道对账：fail 计数与红名单一致性+直推旁路）----
+// 判空：r194 认知余面收编实底——fails.push/fail++ 全文各恰 2 处（ok 体 else 双行/崩溃网
+// catch 双行）逐处配对→fail === fails.length 一切合法态恒成立；红通道自身被拆（ok 体
+// push 行删）时 r194 沙盒对账内部照红但红行印不出（fail++ 走断通道不落地），exit 0+计数
+// 行 M fail 零红行=机器信号绿（r194 注释「记注释不设外显承诺」余面，本轮收口）。落锁：
+// 块尾对账 fail === fails.length，失配时 fails.push 直推旁路落地——旁路行独立于 ok 通道，
+// 断通道态照通→summary fails.length 门开+exit 1+红行印出；直推不加 fail++（失配差 1 本身
+// 即读数，计数行与红行条数自洽）。netSrc 实底：分区只到 S0 锚，本块在其后=旁路 push 不撞
+// r189④ 网内 push 前缀锁。形制：if/else 双分支——真分支 ok 判据写表达式不写 true 字面
+// （r201 禁令，恒真由分支条件保证）；防自噬：判据纯内存对账零提取面，旁路行行首
+// fails.push 非 ok( 锚不撞 r199 面②/r200 清单/r180 配对。地板顺位：本块插 r201 后地板块
+// 前=地板仍居全块执行末端，阈值 373→374（+本块 1），地板自此咬本块停执行（r202 探针 B 型
+// 自宿主残差对本块闭合；地板自身停执行残差不变）。容忍面记注释：新增红通道（fails.push
+// 新点）必配对 fail++，否则净态对账误红（loud 面可接受——配对即红通道登记约定）；旁路行
+// 单删=失配态退回通道悖论（net 态静默记档，整块删除由 r199 面②+r200 清单咬）。探针 A
+// 预测：ok 体 push 行删→恰 1 红本块旁路行「登记通道失配直推：fail 1 ≠ 红名单 0」+exit 1
+// +r194 内部红不落地不印（通道悖论复现+收口同轮实证）；探针 B 预测：if(0) 包裹本块正
+// 断言→恰 1 红地板「下界 374，实得 373」+exit 1（停执行面地板咬，不再静默）。
+try {
+  if (fail === fails.length) {
+    ok("S5 gate push-landing parity", fail === fails.length,
+       "登记通道失配（ok() 红通道被拆，信号应经直推旁路落地）");
+  } else {
+    fails.push("S5 gate push-landing parity | 登记通道失配直推：fail " + fail + " ≠ 红名单 " + fails.length + "（红通道被拆，信号经旁路落地）");
+  }
+} catch (e) {
+  ok("S5 gate push-landing parity", false, String(e));
+}
+
 // ---- r202 S5 gate runtime-floor（运行时登记断言执行总数下界：静态行在而执行消失的静默面）----
 // 判空：pass/fail 全引用盘点实底——r194 行为锁只沙盒 eval ok() 体（pass++ 行为），
 // r199 面②锁静态行数（if(0) 包裹后行仍在 ^ *ok\( 提取面计数不变），r180 配对/r199
@@ -7561,17 +7590,17 @@ try {
 // 任一正断言→运行时总数静默缩水（计数行照印 372 pass / 0 fail+exit 0，全链绿）。
 // 判据位设计：pass+fail 而非裸 pass——已有红（fail++）时总数不掉=地板不 co-red（单
 // 入口归属保真：真红行自己红，地板只咬消失面）；崩溃网 catch fail++ 同理计入=网兜住
-// 的崩溃不误咬。落点 r201 块后 summary 前=全块执行末端。阈值 373=净态 eval 时点执行
+// 的崩溃不误咬。落点 r203 块后 summary 前=全块执行末端（r203 插本块前，r202 轮时点为 r201 块后）。阈值 374=净态 eval 时点执行
 // 总数；>= 下界对后续合法新增天然容忍（新增只增不减，无需例行上调——与面②数字惯例
-// 分岔）。防自噬：本块自 ok 调用在判据求值后 pass++（373→374），不参与自身判据。
+// 分岔）。防自噬：本块自 ok 调用在判据求值后 pass++（374→375），不参与自身判据。
 // 容忍面记注释：地板自身 if(0) 停执行是自宿主盲区残差（静态面 r199 面②+清单仍兜
 // 删除，停执行残差记档）；整数行删除由 r199 面②+r200 清单咬。探针 A 预测：if(0)
 // 包裹 r195 count-line 正断言恰 1 红本块+exit 1+静态 368 不变/r180 配对不变/词面
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 373,
-     "运行时登记断言执行总数缩水（下界 373，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 374,
+     "运行时登记断言执行总数缩水（下界 374，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
