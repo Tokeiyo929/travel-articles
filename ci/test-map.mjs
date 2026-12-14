@@ -2571,6 +2571,73 @@ try {
   sbjEq(sbjFn([[0, 0], [0.02, 0], [0.1, 0]]), [[[0, 0], [0.02, 0], [0.1, 0]]], "带内不切");
 } catch (e) { sbjBad = e.message; }
 ok("S3 mp build splitByJump jump segmentation", sbjBad === "", sbjBad);
+// r136: mp build.js main 主装配簇行为级对账（config → data/articles.js 序列化
+// 出口的函数体本体——r127 卡片/r130 journeys/r131 visited/r132 buildTracks 各咬
+// 单簇，main 聚合头面与 abs 姊妹面此前零行为断言 grep 实证）。六子面：字段白
+// 名单（config 多余字段 extra 不透传，got/want 全串比对多键即红）+spots||[] 与
+// excerpt||"" 双回退+cover abs 三态（相对加 SITE_BASE/前导斜杠去除/http 直通）
+// +articles[t.id] 键=id 映射（整数键 JSON 枚举恒升序，for 插入序咬不住如实不
+// 设）+writeData("articles.js") 聚合出口单文件+六键聚合 trips/articles/visited/
+// journeys/modeLabel/tracks（...buildJourneys() spread 展开面）+mkdir
+// recursive:true。abs 同块咬：头锚 const abs = (p) => + 体特征 SITE_BASE +
+// p.replace 斜杠去除三元组，箭头改 function 声明改装注入（r127 形参遮蔽同法，
+// 九依赖零自由变量），SITE_BASE 走全值字面锚（漂移即锚红）。冻结样张三卡踩满
+// 白名单+双回退+abs 三态，writeData mock 捕获 JSON.stringify 全串比对（实算
+// 锁死）。mMainBad 与 r125 bfmBad/r127 btBad/r128 pbBad/r129 btpBad/r130
+// bjBad/r131 bvBad/r132 trBad/r133 dpBad/r134 bdmBad/r135 sbjBad 同词根族。
+try {
+  const mpSrcM = fs.readFileSync("miniprogram/build.js", "utf8");
+  const mMH = mpSrcM.indexOf("function main() {");
+  const mMJ = mpSrcM.indexOf("\n}", mMH);
+  const mAH = mpSrcM.indexOf("const abs = (p) =>");
+  const mAJ = mpSrcM.indexOf("\n", mAH);
+  if (mMH < 0 || mMJ < 0 || mMJ < mMH || mAH < 0 || mAJ < 0) throw new Error("mp build main/abs 提取锚缺失");
+  const mSite = 'const SITE_BASE = "https://tokeiyo929.github.io/travel-articles/";';
+  if (mpSrcM.split(mSite).length - 1 !== 1) throw new Error("SITE_BASE 锚计数漂移");
+  const mAbsFn = mpSrcM.slice(mAH, mAJ).replace(
+    'const abs = (p) => (p.startsWith("http") ? p : SITE_BASE + p.replace(/^\\//, ""));',
+    'function abs(p) { return p.startsWith("http") ? p : SITE_BASE + p.replace(/^\\//, ""); }'
+  );
+  const mMain = eval("(function () { " + mSite + " " + mAbsFn + " " +
+    mpSrcM.slice(mMH, mMJ + 2).replace("function main() {", "function main(fs, OUT_DIR, path, ROOT, buildTrip, buildVisited, writeData, buildJourneys, buildTracks) {") +
+    " return main; })")();
+  const mCfg = JSON.stringify({
+    trips: [
+      { id: 2, title: "T2", date: "D2", location: "L2", cover: "c2.jpg", spots: ["x", "y"], excerpt: "E2", extra: "IGNORED" },
+      { id: 1, title: "T1", date: "D1", location: "L1", cover: "https://cdn/x.jpg", excerpt: "" },
+      { id: 3, title: "T3", date: "D3", location: "L3", cover: "/lead.jpg", spots: ["z"] }
+    ],
+    visited: ["V"], journeys: "J", modeLabel: "M", tracks: "K"
+  });
+  const capM = {};
+  mMain(
+    { mkdirSync: (d, o) => { capM.mkdir = [d, o]; }, readFileSync: () => mCfg },
+    "OUT",
+    { join: (...a) => a.join("/") },
+    "ROOT",
+    (num) => ({ id: num, body: "B" + num }),
+    () => ["V"],
+    (name, value) => { capM.write = [name, value]; },
+    () => ({ journeys: "J", modeLabel: "M" }),
+    () => ({ tracks: "K" })
+  );
+  const mWant = JSON.stringify({
+    trips: [
+      { id: 2, title: "T2", date: "D2", location: "L2", cover: "https://tokeiyo929.github.io/travel-articles/c2.jpg", spots: ["x", "y"], excerpt: "E2" },
+      { id: 1, title: "T1", date: "D1", location: "L1", cover: "https://cdn/x.jpg", spots: [], excerpt: "" },
+      { id: 3, title: "T3", date: "D3", location: "L3", cover: "https://tokeiyo929.github.io/travel-articles/lead.jpg", spots: ["z"], excerpt: "" }
+    ],
+    articles: { 1: { id: 1, body: "B1" }, 2: { id: 2, body: "B2" }, 3: { id: 3, body: "B3" } },
+    visited: ["V"], journeys: "J", modeLabel: "M", tracks: "K"
+  });
+  let mMainBad = "";
+  if (capM.write[0] !== "articles.js") mMainBad += "[writeData 文件名漂移 got " + capM.write[0] + "]";
+  if (capM.mkdir[0] !== "OUT" || JSON.stringify(capM.mkdir[1]) !== '{"recursive":true}') mMainBad += "[mkdir recursive 漂移]";
+  if (JSON.stringify(capM.write[1]) !== mWant) mMainBad += "[聚合出口漂移 got " + JSON.stringify(capM.write[1]) + "]";
+  ok("S3 mp build main aggregation head", mMainBad === "", mMainBad);
+} catch (e) {
+  ok("S3 mp build main aggregation head", false, String(e));
+}
 // r58: trips-config trips[].date 格式对账——index.js 与 sitemap 都以该字符串为
 // 排序键（localeCompare 逐字符），非 YYYY-MM-DD 形态（2025-1-2/带时间/空）排序
 // 静默乱序；r32 是 lastmod 与 date 的值相等比较，不验 date 本身格式
