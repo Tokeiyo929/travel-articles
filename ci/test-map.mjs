@@ -4407,6 +4407,24 @@ const mdEncBad = rootMdFiles.filter((f) => {
 });
 ok("S3 root md files strict utf-8", mdEncBad.length === 0, mdEncBad.join(", ") + " 非法 UTF-8");
 
+// r160: 站页 html 实际字节编码面（r157 机制第 2 族）——浏览器按 charset=utf-8
+// （r155 已咬声明值面）解码 html 字节，手维护页（index/404，rebuild 永不重建）
+// 或壳页被 Windows 编辑器误存 GBK/ANSI 时全页 U+FFFD 乱码且编译期无感：
+// rebuild-site 触发面不含 trip*.html、404/index 不在重建清单（管线兜底不覆盖），
+// r48 parity 只对账 md↔js 媒体 basename（ASCII 路径 GBK 存储不漂）、r157 清单
+// 只收 .md——html 中文正文字节无人咬。九页 readdirSync 清单逐文件严格解码
+// （同 r157，复用同一 fatal 解码器），BOM 合法容忍（EQ 探针自证），只咬非法
+// 字节序列
+const htmlEncBad = siteHtmlFiles.filter((f) => {
+  try {
+    mdUtf8Dec.decode(fs.readFileSync(path.join(ROOT, f)));
+    return false;
+  } catch {
+    return true;
+  }
+});
+ok("S3 site html files strict utf-8", htmlEncBad.length === 0, htmlEncBad.join(", ") + " 非法 UTF-8");
+
 // r88: 站页 index.js stat-places 地点去重统计行为级对账（首页「N 个地方」口径）。
 // 首页头部统计由 location 前缀（· 分隔前半段国家/地区）去重推导：split 分隔符
 // 漂移（'·' 写成 '、'）后同国多市整串不归并统计虚高、.trim() 删后前导空格变体
