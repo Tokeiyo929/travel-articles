@@ -5452,6 +5452,53 @@ for (const p of appJson.pages)
     if (!fs.existsSync(path.join(MP, p + "." + ext))) ghostPages.push(`${p}.${ext}`);
 ok("S4 app.json page files inventory", ghostPages.length === 0, ghostPages.join(","));
 
+// r151: 小程序配置三文件契约面对账（app.json window 块/冷启动首页序 + 两页
+// page.json navigationStyle + project.config.json 上传关键键）。此前 grep 实证
+// 零断言：app.json 只有 pages 注册双向咬（上方 route/ghost 两断言），window 块
+// 与首页序漂移静默——pages[0] 漂移=冷启动落 trip 页（r98 onLoad 冷启动装配链的
+// 编译期前提）、navigationBarTitleText 漂移=trip 页系统导航条品牌语境断、
+// backgroundColor 漂移=下拉露白、lazyCodeLoading 漂移=启动加载语义断；index.json
+// navigationStyle:custom 是地图页全屏+品牌自绘层+brandPadTop（r98
+// statusBarHeight+6）避让的前提，漂成 default=系统导航条叠在品牌层上，误加到
+// trip.json=默认导航被撤而页面无自绘层=顶部裸奔；project.config.json 真文件值
+// 面零咬（upload-miniprogram.js r150 断言只咬 mock 读取行为与缺失文案，不咬真
+// appid/compileType/ignore/minified）——appid 空/格式断=CLI 上传才爆、
+// compileType 漂=上传错包类型、packOptions.ignore 丢 build.js=构建脚本进包
+// （2MB 包体预算+源码外泄面）、setting.minified 漂=false 上传未压缩包体积爆。
+// 机制——JSON.parse 值面逐键比对（零字面锚：配置文件是数据不是源码，键序重排
+// 语义等价不得假红，window 逐键而非整对象 stringify 即为吃值不吃序）；appid 走
+// 格式面不锁死具体号（换号合法不假红，空/缺/格式断=上传炸面才红）。
+let cfgBad = "";
+try {
+  const w = appJson.window || {};
+  const wExp = {
+    navigationBarBackgroundColor: "#f8f4ec",
+    navigationBarTextStyle: "black",
+    navigationBarTitleText: "山河手帖",
+    backgroundColor: "#f8f4ec",
+    backgroundTextStyle: "light"
+  };
+  for (const k of Object.keys(wExp))
+    if (w[k] !== wExp[k]) cfgBad += "window." + k + " 漂移: " + w[k] + " | ";
+  if (appJson.pages[0] !== "pages/index/index") cfgBad += "冷启动首页漂移: " + appJson.pages[0] + " | ";
+  if (appJson.pages.length !== 2) cfgBad += "pages 数漂移: " + appJson.pages.length + " | ";
+  if (appJson.lazyCodeLoading !== "requiredComponents") cfgBad += "lazyCodeLoading 漂移: " + appJson.lazyCodeLoading + " | ";
+  if (appJson.sitemapLocation !== "sitemap.json") cfgBad += "sitemapLocation 漂移: " + appJson.sitemapLocation + " | ";
+  const ixPg = JSON.parse(fs.readFileSync(path.join(MP, "pages", "index", "index.json"), "utf8"));
+  const trPg = JSON.parse(fs.readFileSync(path.join(MP, "pages", "trip", "trip.json"), "utf8"));
+  if (ixPg.navigationStyle !== "custom") cfgBad += "index.json navigationStyle 漂移: " + ixPg.navigationStyle + " | ";
+  if ("navigationStyle" in trPg) cfgBad += "trip.json 误加 navigationStyle | ";
+  const pc = JSON.parse(fs.readFileSync(path.join(MP, "project.config.json"), "utf8"));
+  if (!/^wx[0-9a-f]{16}$/.test(pc.appid || "")) cfgBad += "appid 格式漂移: " + pc.appid + " | ";
+  if (pc.compileType !== "miniprogram") cfgBad += "compileType 漂移: " + pc.compileType + " | ";
+  const ig = ((pc.packOptions || {}).ignore || []).map((x) => x.value);
+  if (!ig.includes("build.js")) cfgBad += "packOptions.ignore 丢 build.js: " + JSON.stringify(ig) + " | ";
+  if (pc.setting && pc.setting.minified !== true) cfgBad += "setting.minified 漂移: " + pc.setting.minified + " | ";
+} catch (e) {
+  cfgBad = "配置对账异常: " + e.message;
+}
+ok("S4 mp config three-file contract", cfgBad === "", cfgBad);
+
 // sections 块契约对账（r47）：article.blocks（build.js 产物）与 trip.wxml 渲染分支
 // 双向对账——wxml 结构层第六个洞：新增数据类型没写渲染分支时内容静默不可见；
 // wxml 读取 item.X 而 block 无 X 时插值渲染 undefined 字样（r43 根字段对账是
