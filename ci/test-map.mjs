@@ -2735,6 +2735,21 @@ ok(
     wxml.includes("include-points=") &&
     wxml.includes("bindmarkertap")
 );
+// r209: map 装配绑定形态（2735 裸词面只锁属性名存在性，值面 {{X}} 由 r43
+// 兜 js data 键存在性——但「绑定形态本身」零锁：markers="{{markers}}" 退化
+// 成静态数组字面 markers="[{...}]" 时裸词绿、r43 不咬（无 {{}} 引用）、js 数
+// 据契约绿=地图冻结单城编译期无感；latitude/longitude 两属性 2735 零涉，属性
+// 名 typo=中心漂移（默认北京），地图照渲染无感。判据五条全串 includes 一次锁。
+// 零新增读取：wxml 为 1980 既有变量。容忍面记注释：id/class 由 2730/r44 兜；
+// bindmarkertap 属性名由 2735 裸词兜、值名由 r42 对账兜；bindlinetap 值面 2034
+// 锁；enable-rotate/enable-overlooking 手势开关不锁（交互调优合法漂移）。
+ok("S3 wxml map binding forms",
+   wxml.includes('markers="{{markers}}"') &&
+   wxml.includes('polyline="{{routes}}"') &&
+   wxml.includes('include-points="{{includePoints}}"') &&
+   wxml.includes('latitude="{{centerLat}}"') &&
+   wxml.includes('longitude="{{centerLng}}"'),
+   "map 装配绑定形态漂移——数据层接不进地图或中心漂移");
 // 比例尺缺位陷阱守卫（r15 实证撤案）：微信 map 的 scale 属性是缩放级别
 // Number(3-20) 非比例尺，scale="{{true}}" 强转把 include-points 首帧视野砸坏
 // （门禁字面量断言吃假绿的教训——真渲染 probe-region 才实锤）；原生无比例尺
@@ -7514,8 +7529,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 376,
-     "ok 调用行总数缩水（下界 376，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 377,
+     "ok 调用行总数缩水（下界 377，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7692,8 +7707,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 378,
-     "运行时登记断言执行总数缩水（下界 378，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 379,
+     "运行时登记断言执行总数缩水（下界 379，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
