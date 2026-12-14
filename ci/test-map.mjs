@@ -542,6 +542,115 @@ try {
 }
 ok("S3 py gen_marker render core", gmBad === "", gmBad);
 
+// r143: 站页 lint_trip.py 全模块 lint()/main() 行为级对账（写作门禁脚本本体
+// ——12 规则正则与阈值判定此前零行为断言（r41 仅 README 示例级提及），规则
+// 漂移=lint 假绿放走坏稿/假红拒收好稿）。子面：front-matter 五键缺失 ERROR
+// 面+excerpt 超三句 WARN 面+禁词 R2 逐行 ERROR 面（原始文件行号≠段行号）+
+// 钟点 R3 引号窗豁免面（「8点30分」在 [-8:] 引号窗内跳过——唯一执行点）+
+// ；并列 R4 面+图片不存在 ERROR 面+图注感叹号 R6 面+小节均质 R8 薄段面+
+// 人在场 R9 面（0% 触发 vs 100% 清稿不触发——ACTION 正则遍历双分支）+
+// H2 子节行 flush 边界面（「## 子题」被 flush 前缀元组吃掉不入正文段且不被
+// ^# (.+) 误吃成 H1——para_lengths 冻结 [24] 即此边界的量化证据）+括号
+// 翻译 R7 配额面（4 个逐个 WARN 超 3 配额）+punch 金句判据面+main 退出码
+// 三态面（ERROR→1/清稿→0/无参→2）。注入形：全模块源码+样张尾经 stdin exec
+// （g 注入 __name__=lt_sandbox 隔 __main__ 守卫、__file__ 落 mkdtemp 空
+// dir——REPO 媒体存在性检查确定性化不依赖真实 repo 根；print/sys 双补丁吃
+// main 退出码；样张串走 JSON.stringify 进 payload 避转义坑）。stdin 走
+// buffer.read().decode("utf-8")——-I 下 locale cp1252，text 层读中文
+// mojibake 进 BANNED/文案即假样张（r142 注入形无中文故未暴露此步）。锚纪
+// 律：20 锚全唯一（三 def 头+__main__ 守卫+CLOCK/PAREN_TRANS/ACTION 正则
+// 全值+BANNED 两行全值+五键元组+exc 句数+引号窗+金句判据+punches>5/
+// dash_tails>2/；>=2/trans>3/thin>=3/ratio<0.5 六阈值判据——阈值行为面
+// 只取边界样张，漂移靠锚咬，r140/r142 同判例），体内行零字面锚。冻结样张
+// py -I 实算全串锁死（A 八报 ERROR/WARN 混排、B 清稿零报、C 括号翻译四连
+// WARN 超配额；sections/prose/punch/presence/per_section/para_lengths 五
+// info 键全冻结）。新教训（探针突变必须翻转谓词再判红绿）：首轮 B 探针
+// 删 flush 前缀元组 "#" 零输出——样张无 H2 子节行，删前缀对三样张零影响，
+// 谓词根本没翻转折成假绿；修法样张 A 增「## 子题」行，补 H2 flush 边界
+// 真子面后 B 才有翻转语义。探针落点（R2 标题跳过行/正文过滤元组行/ERROR
+// 判行/thin 计数行/ACTION 遍历行）grep 实证全唯一且非锚行。
+let ltBad = "";
+try {
+  const ltSrc = fs.readFileSync(path.join(ROOT, "lint_trip.py"), "utf8");
+  const ltAnchors = {
+    "头锚 fail": "def fail(msgs, level, line, msg):",
+    "头锚 lint": "def lint(path):",
+    "头锚 main": "def main():",
+    "守卫 __main__": '__name__ == "__main__"',
+    "常数 CLOCK": 'CLOCK = re.compile(r"\\d{1,2}[点时]\\d{1,2}分|\\d{1,2}点(?!前|后|的)|\\d{1,2}:\\d{2}")',
+    "常数 PAREN_TRANS": 'PAREN_TRANS = re.compile(r"[A-Za-zА-Яа-яЁё]{2,}（[^）]{1,14}）")',
+    "常数 ACTION": "ACTION = re.compile(",
+    "BANNED 行一": '"美哭了", "太治愈", "治愈系", "绝绝子", "人间值得", "此生必去",',
+    "BANNED 行二": '"非常漂亮", "充满了烟火气", "打卡圣地", "不虚此行", "流连忘返",',
+    "五键元组": '("title", "date", "location", "cover", "spots", "excerpt")',
+    "excerpt 句数": 'exc.count("。") + exc.count("！") + exc.count("？") > 3',
+    "引号窗": '「" in p[:hit.start()][-8:] or',
+    "金句判据": "if len(s) <= 16 and len([c for c in clauses if c.strip()]) <= 2:",
+    "punch 阈值": "if len(punches) > 5:",
+    "dash 阈值": "if len(dash_tails) > 2:",
+    "；阈值": 'if p.count("；") >= 2:',
+    "trans 阈值": "if len(trans) > 3:",
+    "thin 阈值": "if thin >= 3:",
+    "ratio 阈值": "if ratio < 0.5:",
+  };
+  for (const [tag, s] of Object.entries(ltAnchors)) {
+    if (ltSrc.split(s).length - 1 !== 1) throw new Error(tag + " 计数漂移");
+  }
+  const ltSA = "---\ntitle: 试帖\ndate: 2026-01-01\nlocation: somewhere\ncover: cover.jpg\nspots: a\n---\n\n# 美哭了打卡\n美哭了这一段。8点30分出发。\n一段；有；两处。\n## 子题\n\n# 二节\n![注！](missing.jpg)\n\n# 三节\n";
+  const ltSB = "---\ntitle: 清帖\ndate: 2026-01-02\nlocation: 城南\ncover: cover.jpg\nspots: a, b\nexcerpt: 一。二。三。\n---\n\n# 第一节\n我走进巷口，尝了一碗热汤。汤很烫。\n我坐下来拆开一笼小笼包，慢慢吃完，汤底也喝得干净。\n\n# 第二节\n我举着相机拍了很久，把晚霞收进镜头里。\n我拎着袋子挤出人群，走了三站才回到住处，鞋底磨得发热。\n";
+  const ltSC = "---\ntitle: 边界\ndate: 2026-01-03\nlocation: x\ncover: cover.jpg\nspots: a\nexcerpt: 一。二。三。四。\n---\n\n# 边界节\n我买了早餐，尝了咖啡。钟点「8点30分」在引号里跳过。\nAlpha（英文注）与 Beta（二注）与 Gamma（三注）与 Delta（四注）都是括号翻译。\n";
+  const ltTail = [
+    "import os, json, tempfile, types",
+    "SA = " + JSON.stringify(ltSA),
+    "SB = " + JSON.stringify(ltSB),
+    "SC = " + JSON.stringify(ltSC),
+    "def put(tag, text):",
+    "    p = os.path.join(tempfile.mkdtemp(), tag + \".md\")",
+    "    f = open(p, \"w\", encoding=\"utf-8\", newline=\"\\n\")",
+    "    f.write(text)",
+    "    f.close()",
+    "    return p",
+    "pa = put(\"sa\", SA)",
+    "pb = put(\"sb\", SB)",
+    "pc = put(\"sc\", SC)",
+    "ma, ia = lint(pa)",
+    "mb, ib = lint(pb)",
+    "mc, ic = lint(pc)",
+    "_print = print",
+    "print = lambda *a, **k: None",
+    "_sv = lambda argv: types.SimpleNamespace(argv=argv, stdout=types.SimpleNamespace(reconfigure=lambda *a, **k: None))",
+    "sys = _sv([\"lint_trip.py\", pa])",
+    "e1 = main()",
+    "sys = _sv([\"lint_trip.py\", pb])",
+    "e2 = main()",
+    "sys = _sv([\"lint_trip.py\"])",
+    "e3 = main()",
+    "out = {\"a\": {\"msgs\": [[lv, ln, m] for lv, ln, m in ma], \"info\": ia},",
+    "       \"b\": {\"msgs\": [[lv, ln, m] for lv, ln, m in mb], \"info\": ib},",
+    "       \"c\": {\"msgs\": [[lv, ln, m] for lv, ln, m in mc], \"info\": ic},",
+    "       \"ec\": [e1, e2, e3]}",
+    "_print(json.dumps(out, ensure_ascii=False, separators=(\",\", \":\")))",
+  ].join("\n");
+  const ltStdin = ltSrc + "\n\n# ---- r143 gate tail ----\n" + ltTail;
+  const ltHarness = [
+    "import sys, os, tempfile",
+    "sys.stdout.reconfigure(encoding=\"utf-8\")",
+    "d = tempfile.mkdtemp()",
+    "g = {\"__name__\": \"lt_sandbox\", \"__file__\": os.path.join(d, \"lint_trip.py\")}",
+    "exec(sys.stdin.buffer.read().decode(\"utf-8\"), g)",
+  ].join("\n");
+  const lr = require("child_process").spawnSync("python", ["-I", "-c", ltHarness], { input: ltStdin, encoding: "utf8" });
+  if (lr.error) throw new Error("python spawn 失败: " + lr.error.message);
+  if (lr.status !== 0)
+    throw new Error("py harness exit " + lr.status + ": " + (lr.stderr || "").trim().split("\n").pop());
+  const ltGot = lr.stdout.trim();
+  const ltWant = `{"a":{"msgs":[["ERROR",1,"front-matter 缺 excerpt"],["ERROR",10,"禁词「美哭了」"],["WARN",11,"钟点式表述「8点30分」（…段。8点30分出发…）→ 换清晨/正午/入夜"],["WARN",11,"一段内 2 处「；」并列（美哭了打卡）——拆句"],["ERROR",15,"图片不存在 missing.jpg"],["WARN",15,"图注带感叹号：注！"],["WARN",0,"3 个小节只有 ≤2 个正文段——小节均质/流水账结构（trip1 每节约 3-5 段）"],["WARN",0,"人在场占比 0%（0/1）——静物段太多，加回'我做了什么'"]],"info":{"sections":["美哭了打卡","二节","三节"],"prose":1,"punch":1,"presence":"0%","per_section":"美哭了打卡=0 · 二节=1 · 三节=0","para_lengths":[24]}},"b":{"msgs":[],"info":{"sections":["第一节","第二节"],"prose":2,"punch":0,"presence":"100%","per_section":"第一节=0 · 第二节=0","para_lengths":[43,47]}},"c":{"msgs":[["WARN",1,"excerpt 超过 3 句"],["WARN",12,"括号翻译「Alpha（英文注）」——全文配额 3，当前 4"],["WARN",12,"括号翻译「Beta（二注）」——全文配额 3，当前 4"],["WARN",12,"括号翻译「Gamma（三注）」——全文配额 3，当前 4"],["WARN",12,"括号翻译「Delta（四注）」——全文配额 3，当前 4"]],"info":{"sections":["边界节"],"prose":1,"punch":0,"presence":"100%","per_section":"边界节=0","para_lengths":[77]}},"ec":[1,0,2]}`;
+  if (ltGot !== ltWant) throw new Error("lint 行为漂移: got " + ltGot.slice(0, 160));
+} catch (e) {
+  ltBad = e.message;
+}
+ok("S3 py lint_trip rules", ltBad === "", ltBad);
+
 // ---- S1 data contract ----
 const DB = require(path.join(MP, "data", "articles.js"));
 // 性能预算门禁（r16）：小程序主包 2MB 硬上限，articles.js 是最大件且随 trip 补录
