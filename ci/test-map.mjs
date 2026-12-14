@@ -3112,6 +3112,57 @@ ok("S3 index response.json parse", parseBad === "", parseBad);
   ok("S3 trip response.text parse", ttpBad === "", ttpBad);
 }
 
+// r123: 站页 trip.js marked.parse 主调用行行为级对账（Markdown 渲染入口唯一出
+// 口——r120 渲染参数行是 marked.setOptions 配置面、本行是 parse 调用面，r87
+// front-matter 剥离的消费侧兑现）。动机——行任一漂移直接挂产物页渲染：删行则
+// html undefined——后续 html.replace(...) 抛 TypeError 走 r92 showError（用户可
+// 见降级）、入参漂移（content→markdownText）则未剥离 front-matter 文本混入渲
+// 染产物——r87 剥离面被消费侧绕过（front-matter 分隔线与字段当正文渲染给访客，
+// r87/r110 均兜不住：r87 咬剥离函数本身、消费侧传错变量是另一面）、换 parseIn
+// line 则块级结构（标题/段落/列表）全退化为 inline span——Markdown 语义丢失——
+// 编译期无感（r87 只咬剥离函数、r120 只咬 setOptions 参数行、gate 内 marked.
+// parse 调用零断言 grep 实证——渲染入口行唯本断言咬）。取证——r123-repro 五形
+// 态单行实测产出确定性（base got=[["parse","FM-BODY"]]、A HEAD 0 锚面、B got=
+// [["parse","FRONT\nFM-BODY"]] 未剥离样张、C got=[["parseInline","FM-BODY"]]
+// 方法漂移、D 与 base 全同——三出口互异可区分），红绿走人为失效态。机制——
+// ci/test-map.mjs 新增 S3 trip marked.parse render（紧贴 r122 段同族，复用
+// tripSrc）：头锚 let html = marked split 计数=1 唯一性先证（grep 实证 trip.js
+// 全文件 1x；头锚不加点号——D 态 marked['parse'] 等价改写不含 marked. 点号、
+// 带 . 的锚会让负控假红，r114/r115 教训头锚收缩到变异不动子串再进一格：负控
+// D 也必须存活锚），行尾 String.fromCharCode(10) 收口（r105 教训零反斜杠）、
+// 体特征 startsWith(头锚) 结构先证（r113~r122 内化），eval 改装 (marked,
+// content, markdownText) => { 行体 }（同步行无 await 不包装、三参遮蔽——B 态
+// 经第三参注入未剥离样张可区分），mock marked { parse/parseInline 均记录
+// [方法名, 入参] 返回冻结样张 } gate 内实跑，判定 calls 恰 1 次+方法名
+// parse+入参与剥离后样张引用同（引用比对比全串比对更抗等价改写，r118 教训落
+// 点），报文带 JSON.stringify calls 直指，提取失败/eval 异常 try/catch 转
+// tmpBad 直指。锚纪律（[[anchor-count-extraction-only]]）：头锚+行尾+体特征三
+// 元组，体内行不设字面锚——行为由 mock 冻结咬。
+{
+  let tmpBad = "";
+  try {
+    const tmpH = "let html = marked";
+    if (tripSrc.split(tmpH).length - 1 !== 1) throw new Error("渲染行头计数漂移: " + (tripSrc.split(tmpH).length - 1));
+    const tmpI = tripSrc.indexOf(tmpH);
+    const tmpNL = String.fromCharCode(10);
+    const tmpJ = tripSrc.indexOf(tmpNL, tmpI);
+    if (tmpJ < 0) throw new Error("渲染行行尾未找到");
+    const tmpLine = tripSrc.slice(tmpI, tmpJ).trim();
+    if (!tmpLine.startsWith(tmpH)) throw new Error("渲染行体特征缺失");
+    const tmpF = eval("((marked, content, markdownText) => { " + tmpLine + " })");
+    const tmpCalls = [];
+    const tmpRec = (m) => (c) => { tmpCalls.push([m, c]); return "<P>"; };
+    const TMP_FM = "FM-BODY";
+    tmpF({ parse: tmpRec("parse"), parseInline: tmpRec("parseInline") }, TMP_FM, "FRONT" + tmpNL + TMP_FM);
+    if (tmpCalls.length !== 1) throw new Error("渲染触发次数漂移: " + tmpCalls.length);
+    if (tmpCalls[0][0] !== "parse") throw new Error("渲染方法漂移: " + tmpCalls[0][0]);
+    if (tmpCalls[0][1] !== TMP_FM) throw new Error("渲染入参漂移: got " + JSON.stringify(tmpCalls[0][1]));
+  } catch (e) {
+    tmpBad = "渲染入口行漂移: " + e.message;
+  }
+  ok("S3 trip marked.parse render", tmpBad === "", tmpBad);
+}
+
 // r92: 站页 trip.js showError 错误反馈三件套行为级对账（trip 详情页错误路径唯
 // 一用户可见出口，r91 首页 emptyTip 的姊妹面、对象独立）。trip 页 md 加载失败
 // 时 showError 是唯一用户可见反馈：loading.hidden = true 删后遮罩不撤（转圈不
