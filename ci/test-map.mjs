@@ -7594,7 +7594,7 @@ try {
 // 净态不抛零侵入。防自噬：regex 行 const 开头不撞 r189③ ^ *process 行首锚/r199 ok( 锚；
 // throw 行 if 开头同。本块插地板前=地板仍居执行末端，if(0) 停执行由地板咬（阈值
 // 374→375）；整块删除由 r199 面②+r200 清单咬。容忍面记注释：exitCode 行与网 exit(1)
-// 双双被删=真静默（多点协同删除，同整文件改静默级残差记档）；summary 缩进漂移由
+// 双删残差 r205 收编：catch 内 |=1 第三源兜住（handler 返回后按 exitCode 退）；summary 缩进漂移由
 // ^ * 容忍（r189③ 同款）。探针 A 预测：删 exitCode 行→4 红同根（r189③+本块×2+CRASH，
 // 全经网打印）+exit 1；探针 B 预测：if(0) 包裹本块→恰 1 红地板（下界 375，实得 374）+exit 1。
 try {
@@ -7605,6 +7605,10 @@ try {
   if (!exOk) throw new Error("summary 退出信号行缺失，红信号改道崩溃网硬退出");
 } catch (e) {
   ok("S5 gate exit-signal reroute", false, String(e));
+  // r205 退出信号第三源：exitCode 行与网 exit(1) 双删态下 handler 返回后按
+  // process.exitCode 退出（Node 实测 EXIT=1）——|= 字面不撞 r189③ "= 1;" 正则
+  // （防自噬），净态 catch 不执行零侵入。双删=多点协同删除面自此收编出记档态。
+  process.exitCode |= 1;
   throw e;
 }
 
