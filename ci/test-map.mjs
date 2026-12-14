@@ -2150,6 +2150,91 @@ try {
     throw new Error("正文分派漂移: got " + pbGot);
 } catch (e) { pbBad = e.message; }
 ok("S3 mp build parseBlocks dispatch", pbBad === "", pbBad);
+// r129: py create_trip.py build_trip 卡片组装回退归一簇行为级对账（py 侧序列化
+// 产物组装头面——r127 mp build.js buildTrip 的姊妹面，r117/r119/r125-127 姊妹
+// 面定式：单边收口不自动覆盖姊妹，r127 注释自证 py 面留后轮，本轮兑现）。六子
+// 面：title 回退「手帖 N」/location 默认「未知」/spots split+trim+filter 尾空段/
+// excerpt first_paragraph 派生（图/标题/星号块清洗后首非空段）/cover 空串
+// og_image_line 条件面 og:image 零注入/html 模板 title+description+canonical 三
+// slot 注入。动机——行任一漂移编译期无感且 r76 rebuild 零 diff 静默绿（r125 同
+// 形盲区）：当前 6 篇 md 键全在、spots 无尾空段（grep 实证），六子面漂移后产物
+// 逐字节不变——r76 咬不到，唯未来篇目缺键/尾逗号踩中即炸（Title: 缺→config
+// title 退「手帖 N」静默，站页卡片与小程序共享；Excerpt: 缺→first_paragraph
+// 清洗正则漂移→图行/标题行漏清洗进卡片摘要；Cover: 缺→og:image 恒注入/恒漏；
+// spots 尾逗号→图钉空位）。gate 内 build_trip 行为零断言引用 grep 实证（唯
+// r60/r63 产物级对账——值面在产物层、不在构建行为层）——唯本断言咬。机制：
+// S3 py build trip card norm（门禁第二个 py-exec harness，r126 同族）：复用
+// tplSrc，锚三元组头锚 def build_trip(md_path): split 计数=1 唯一性先证，收口
+// indexOf("\n\n\ndef ")（PEP8 两空行分节先证——下一函数 notify_aigf），体特征
+// includes("    save_json(TRIPS_CONFIG, config)") 唯一性先证；切片只做结构先
+// 证——体不可独立执行（依赖 parse_front_matter/trip_number/first_paragraph/
+// escape/HTML_TEMPLATE/TRIPS_CONFIG/SITE_BASE 模块级名，与 r126 函数体独立
+// exec 不同），行为实走全文 exec(src, g)（g={"__name__": "ct_sandbox"} 屏蔽
+// __main__）+ 七依赖 g 键遮蔽零自由变量（open 捕获写 WC 类/load_json 空
+// config/save_json 捕获 entry/write_sitemap/notify_aigf/print 空 lambda），
+// md 经 mkdtemp 真实落盘 trip9.md（同一 open 遮蔽双形态：mode 含 w 走 WC 捕
+// 获、否则透传真 open——md 读与 html 写同出口不同路），冻结样张 title/cover/
+// excerpt 缺失+spots 尾空段+正文图/标题/星号块踩满回退簇实跑，py 侧只 dump
+// {"e": entry, "h": html} 原始 JSON（needle 检查全挪 JS 侧——py 内嵌 needle 的
+// 引号转义过 bash -c 层吃一级，r129 探针期实锤），got = JSON.stringify({entry,
+// ogCount, titleTag, desc, ogDesc, canon, locUnknown}) 全串比对，任一漂移报文
+// 带 got 直指，提取失败/spawn 失败/exit 非 0/JSON 异常 try/catch 转 btpBad 直
+// 指（r125 bfmBad/r126 pfmBad/r127 btBad/r128 pbBad 同词根族：b=build_trip、
+// t=trip 组装面、p=py 侧，双字母与 r127 btBad 可辨）。锚纪律
+// （[[anchor-count-extraction-only]]）：头锚+收口+体特征三元组，体内行不设字
+// 面锚——行为由冻结样张咬。
+const btpH = "def build_trip(md_path):";
+let btpBad = "";
+try {
+  if (tplSrc.split(btpH).length - 1 !== 1) throw new Error("build_trip 头不唯一");
+  const bI = tplSrc.indexOf(btpH);
+  const bJ = tplSrc.indexOf("\n\n\ndef ", bI);
+  if (bJ < 0) throw new Error("build_trip 收口缺失");
+  const bBody = tplSrc.slice(bI + btpH.length, bJ);
+  if (!bBody.includes("    save_json(TRIPS_CONFIG, config)")) throw new Error("build_trip 体特征漂移");
+  const btpHarness = [
+    "import sys, json, os, tempfile",
+    'IN = "---\\ndate: D1\\nspots: a, b, x,\\n---\\n![图](x.jpg)\\n\\n# 标题行\\n\\n**星号**内容\\n\\n正常段落文字\\n\\n"',
+    "src = sys.stdin.read()",
+    'g = {"__name__": "ct_sandbox"}',
+    "exec(src, g)",
+    "capW = {}",
+    "saved = {}",
+    "class WC:",
+    "    def __init__(self, p): self.p = p; self.buf = []",
+    "    def __enter__(self): return self",
+    "    def write(self, s): self.buf.append(s)",
+    "    def __exit__(self, *a): capW[self.p] = ''.join(self.buf); return False",
+    'g["open"] = (lambda p, m="r", **kw: WC(p) if "w" in m else open(p, m, **kw))',
+    'g["load_json"] = lambda p, d: {"trips": []}',
+    'g["save_json"] = lambda p, d: saved.setdefault("cfg", d)',
+    'g["write_sitemap"] = lambda c: None',
+    'g["notify_aigf"] = lambda: None',
+    'g["print"] = lambda *a, **k: None',
+    "d = tempfile.mkdtemp()",
+    'md = os.path.join(d, "trip9.md")',
+    'with open(md, "w", encoding="utf-8") as f: f.write(IN)',
+    'g["build_trip"](md)',
+    'print(json.dumps({"e": saved["cfg"]["trips"][0], "h": capW["trip9.html"]}, ensure_ascii=False, separators=(",", ":")))',
+  ].join("\n");
+  const btpRun = require("child_process").spawnSync("python", ["-c", btpHarness], { input: tplSrc, encoding: "utf8" });
+  if (btpRun.error) throw new Error("python spawn 失败: " + btpRun.error.message);
+  if (btpRun.status !== 0)
+    throw new Error("py harness exit " + btpRun.status + ": " + (btpRun.stderr || "").trim().split("\n").pop());
+  const bpO = JSON.parse(btpRun.stdout.trim());
+  const btpGot = JSON.stringify({
+    entry: bpO.e,
+    ogCount: (bpO.h.match(/og:image/g) || []).length,
+    titleTag: bpO.h.includes("<title>手帖 9 · 山河手帖</title>"),
+    desc: bpO.h.includes('<meta name="description" content="正常段落文字">'),
+    ogDesc: bpO.h.includes('<meta property="og:description" content="正常段落文字">'),
+    canon: bpO.h.includes('<link rel="canonical" href="https://tokeiyo929.github.io/travel-articles/trip9.html">'),
+    locUnknown: bpO.h.includes("未知"),
+  });
+  if (btpGot !== '{"entry":{"id":9,"title":"手帖 9","excerpt":"正常段落文字","date":"D1","location":"未知","cover":"","spots":["a","b","x"],"link":"trip9.html"},"ogCount":0,"titleTag":true,"desc":true,"ogDesc":true,"canon":true,"locUnknown":true}')
+    throw new Error("trip 页组装漂移: got " + btpGot);
+} catch (e) { btpBad = e.message; }
+ok("S3 py build trip card norm", btpBad === "", btpBad);
 // r58: trips-config trips[].date 格式对账——index.js 与 sitemap 都以该字符串为
 // 排序键（localeCompare 逐字符），非 YYYY-MM-DD 形态（2025-1-2/带时间/空）排序
 // 静默乱序；r32 是 lastmod 与 date 的值相等比较，不验 date 本身格式
