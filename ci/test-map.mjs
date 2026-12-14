@@ -318,6 +318,119 @@ try {
   ok("S0 wgs2gcj internal transforms", false, String(e));
 }
 
+// r141: 站页 create_trip.py 四辅助函数簇行为级对账（trip_number 文件名→期数、
+// save_json UTF-8/LF 无翻译落盘、write_sitemap sitemap.xml 装配、first_paragraph
+// 正文首段提取——py 产物生成侧的四个辅助头面。r32 sitemap.xml 是产物级断言（读
+// 提交版旧文件），r126 parse_front_matter 是解析侧行为级——四函数体此前零行为
+// 断言 grep 实证（test-map.mjs 里四个函数名仅出现在 r127/r128 build_trip/main
+// 注入面的 mock lambda 与注释里，r127 注释自证「体不可独立执行、save_json/
+// write_sitemap 走 mock 捕获」即本体零咬）。动机——函数逻辑漂移编译期无感且
+// r32 产物断言读旧文件静默绿：save_json newline 漂移→未来篇落盘 CRLF（源内注
+// 释自证的产品语义：CI --rebuild 回推 LF、本机一跑 CRLF 翻烧饼）；trip_number
+// 漂移→下篇期数错（renumber 假名）；write_sitemap 排序/escape/lastmod 漂移→
+// sitemap 爬虫面假更新；first_paragraph 漂移→卡片摘要带图块/标题。早轮出口断
+// 言 grep 已查无重叠——r126 咬 parse_front_matter 解析面、r32 只比 sitemap.xml
+// 存在性）。子面：trip_number 全名大写忽略面（TRIP3.MD→3——re.IGNORECASE 产品
+// 语义）+tripn.md/trip.md→null 负样张+目录段穿透面（./sub/trip9.md→9——
+// basename 语义）+save_json 双 kw 面（encoding="utf-8"+newline="\n" 恰两个）
+// +first_paragraph 图块起跳面（图后第二段提取）+标题/星号清洗面（## 与 * 行剥
+// 净）+全空 body 空串面+纯图 body 空串面（剥净后无 clean 段）+write_sitemap
+// 装配冻结串（id 升序 sorted/首页 lastmod=max(dates) 站根/空 date lastmod 空/
+// &→&amp; escape/尾换行）。注入形：两常量行+四函数体提取经 stdin exec（g 含
+// re/os/json/escape/open——open 走 mock 类捕获 write 串与 kw，write_sitemap 的
+// sitemap.xml 与 save_json 的 out.json 双落盘全 mock 不触盘；tn 依赖 os.basename、
+// ws 依赖 SITE_BASE/escape 均走 g 注入真源）。锚纪律
+// （[[anchor-count-extraction-only]]）：头锚+收口（\n\n\ndef PEP8 两空行分节）
+// +体特征三元组（tn return int 行/sj json.dump 行/ws max(dates) 行/fp return
+// clean 行），体内行不设字面锚——A/B/C/D/EQ 探针落点（TRIP_FILE_PATTERN 常量
+// 行/save_json with-open 行/if clean 行/t.get('date','') 行/join(rows) 行）均
+// 非体特征锚行（r133/r137 锚行教训内化）。冻结样张 spawnSync 实算全串锁死
+// （python sys.stdout.reconfigure utf-8——干跑 cp1252 崩教训；中文样张 \u 转义
+// 避免 -c 参数编码面）。探针期如实记录在 commit。
+let ctBad = "";
+try {
+  const ctSrc = fs.readFileSync(path.join(ROOT, "create_trip.py"), "utf8");
+  const ctAnchors = {
+    "头锚 trip_number": "def trip_number(path):",
+    "头锚 save_json": "def save_json(path, data):",
+    "头锚 write_sitemap": "def write_sitemap(config):",
+    "头锚 first_paragraph": "def first_paragraph(body):",
+    "常量 TRIP_FILE_PATTERN": 'TRIP_FILE_PATTERN = re.compile(r"^trip(\\d+)\\.md$", re.IGNORECASE)',
+    "常量 SITE_BASE": 'SITE_BASE = "https://tokeiyo929.github.io/travel-articles"',
+    "体特征 tn": "return int(m.group(1)) if m else None",
+    "体特征 sj": "json.dump(data, f, ensure_ascii=False, indent=2)",
+    "体特征 ws": "max(dates)",
+    "体特征 fp": "return clean",
+  };
+  for (const [tag, s] of Object.entries(ctAnchors)) {
+    if (ctSrc.split(s).length - 1 !== 1) throw new Error(tag + " 计数漂移");
+  }
+  const ctLine = (s) => {
+    const i = ctSrc.indexOf(s);
+    if (i < 0) throw new Error("常量行缺失: " + s);
+    return ctSrc.slice(i, ctSrc.indexOf("\n", i) + 1);
+  };
+  const ctFn = (h) => {
+    const i = ctSrc.indexOf(h);
+    if (i < 0) throw new Error("头锚缺失: " + h);
+    const j = ctSrc.indexOf("\n\n\ndef ", i);
+    if (j < 0) throw new Error("收口缺失: " + h);
+    return ctSrc.slice(i, j);
+  };
+  const ctStdin =
+    ctLine('TRIP_FILE_PATTERN = ') +
+    ctLine('SITE_BASE = ') +
+    ["def trip_number(path):", "def save_json(path, data):", "def write_sitemap(config):", "def first_paragraph(body):"]
+      .map(ctFn)
+      .join("\n") +
+    "\n";
+  const ctHarness = [
+    "import sys, json, re, os, io",
+    'sys.stdout.reconfigure(encoding="utf-8")',
+    "from html import escape",
+    "captured = {}",
+    'def _open(p, mode="r", **kw):',
+    "    class F:",
+    "        def __enter__(self):",
+    "            return self",
+    "        def __exit__(self, *a):",
+    "            return False",
+    "        def write(self, s):",
+    '            captured.setdefault("bufs", {}).setdefault(p, []).append(s)',
+    '    captured["kw"] = (p, kw)',
+    "    return F()",
+    'g = {"re": re, "os": os, "json": json, "escape": escape, "open": _open}',
+    "exec(sys.stdin.read(), g)",
+    'g["write_sitemap"]({"trips": [{"id": 2, "link": "trip2.html", "date": "2025-06-01"}, {"id": 1, "link": "trip1.html", "date": "2025-09-15"}, {"id": 3, "link": "a&b.html", "date": ""}]})',
+    'g["save_json"]("out.json", {"title": "\\u5c71\\u6cb3\\u624b\\u5e16", "n": 2})',
+    'bufs = captured.get("bufs", {})',
+    "out = {",
+    '  "tn7": g["trip_number"]("trip7.md"),',
+    '  "tnU": g["trip_number"]("TRIP3.MD"),',
+    '  "tnN": g["trip_number"]("tripn.md"),',
+    '  "tnS": g["trip_number"]("./sub/trip9.md"),',
+    '  "fp1": g["first_paragraph"]("![x](u)\\n\\n\\u7b2c\\u4e8c\\u6bb5\\u6587\\u5b57"),',
+    '  "fp2": g["first_paragraph"]("## \\u6807\\u9898\\n*\\u5f3a\\u8c03*\\u6587\\u5b57\\n\\nB"),',
+    '  "fp3": g["first_paragraph"]("\\n\\n  \\n\\n"),',
+    '  "fp4": g["first_paragraph"]("![a](b)"),',
+    '  "ws": "".join(bufs.get("sitemap.xml", [])),',
+    '  "sjKw": {"encoding": captured["kw"][1].get("encoding"), "newline": captured["kw"][1].get("newline")},',
+    '  "sjC": "".join(bufs.get("out.json", []))',
+    "}",
+    'print(json.dumps(out, ensure_ascii=False, separators=(",", ":")))',
+  ].join("\n");
+  const pr = require("child_process").spawnSync("python", ["-c", ctHarness], { input: ctStdin, encoding: "utf8" });
+  if (pr.error) throw new Error("python spawn 失败: " + pr.error.message);
+  if (pr.status !== 0)
+    throw new Error("py harness exit " + pr.status + ": " + (pr.stderr || "").trim().split("\n").pop());
+  const ctGot = pr.stdout.trim();
+  const ctWant = '{"tn7":7,"tnU":3,"tnN":null,"tnS":9,"fp1":"第二段文字","fp2":"B","fp3":"","fp4":"","ws":"<?xml version=\\"1.0\\" encoding=\\"UTF-8\\"?>\\n<urlset xmlns=\\"http://www.sitemaps.org/schemas/sitemap/0.9\\">\\n  <url>\\n    <loc>https://tokeiyo929.github.io/travel-articles/</loc>\\n    <lastmod>2025-09-15</lastmod>\\n  </url>\\n  <url>\\n    <loc>https://tokeiyo929.github.io/travel-articles/trip1.html</loc>\\n    <lastmod>2025-09-15</lastmod>\\n  </url>\\n  <url>\\n    <loc>https://tokeiyo929.github.io/travel-articles/trip2.html</loc>\\n    <lastmod>2025-06-01</lastmod>\\n  </url>\\n  <url>\\n    <loc>https://tokeiyo929.github.io/travel-articles/a&amp;b.html</loc>\\n    <lastmod></lastmod>\\n  </url>\\n</urlset>\\n","sjKw":{"encoding":"utf-8","newline":"\\n"},"sjC":"{\\n  \\"title\\": \\"山河手帖\\",\\n  \\"n\\": 2\\n}"}';
+  if (ctGot !== ctWant) throw new Error("四函数行为漂移: got " + ctGot.slice(0, 160));
+} catch (e) {
+  ctBad = e.message;
+}
+ok("S3 py create_trip helpers", ctBad === "", ctBad);
+
 // ---- S1 data contract ----
 const DB = require(path.join(MP, "data", "articles.js"));
 // 性能预算门禁（r16）：小程序主包 2MB 硬上限，articles.js 是最大件且随 trip 补录
