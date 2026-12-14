@@ -6265,6 +6265,18 @@ ok("S4 trip.css media width contract",
    /#markdown-content img \{[^}]*width: 100%/.test(tripCssTxt) &&
    /#markdown-content video \{[^}]*width: 100%/.test(tripCssTxt),
    "正文媒体溢出防线断——宽图或视频横向撑破版式");
+// r218: trip.css 头部横排布局契约（r217 判空留下的 .site-head flex 布局面，
+// site-head 全门禁零命中实底）。漂移形态：(1) 删 display: flex——品牌标题与
+// 返回链接退块流各占一行=头部横排崩；(2) 删 justify-content: space-between
+// ——back-link 不推右端，与品牌挤左贴死。display: flex 全文件 3 处
+// （.site-head/.article-meta/.lightbox.open）起手锁死只咬 .site-head，
+// space-between 全文件唯一，node 预检实测。编译期无感（css 属性不在 class
+// 提取面）。容忍面记注释：align-items: baseline 基线对齐弱视觉不锁；
+// padding/border-bottom 视觉调优不锁（超最小面）。
+ok("S4 trip.css site-head layout contract",
+   /\.site-head \{[^}]*display: flex/.test(tripCssTxt) &&
+   /\.site-head \{[^}]*justify-content: space-between/.test(tripCssTxt),
+   "头部横排布局断——品牌与返回链接叠行或挤左贴死");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7646,8 +7658,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 385,
-     "ok 调用行总数缩水（下界 385，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 386,
+     "ok 调用行总数缩水（下界 386，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7824,8 +7836,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 387,
-     "运行时登记断言执行总数缩水（下界 387，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 388,
+     "运行时登记断言执行总数缩水（下界 388，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
