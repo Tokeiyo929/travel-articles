@@ -6105,6 +6105,121 @@ for (const k of Object.keys(R144WANT)) {
   ok("S3 py create_trip mn4", ctBad === "" && ctJ !== null && JSON.stringify(ctJ.mn4) === ctmn4w, ctBad || "mn4=" + (ctJ ? JSON.stringify(ctJ.mn4) : "null"));
 }
 
+// r149: 站页 run_server.py 全文件行为级对账（本地预览服务器——写稿自查循环的
+// 入口，此前 grep 实证零断言：end_headers no-store 漂移=改稿后浏览器缓存旧稿假
+// 显示、extensions_map 父 dict 展开五项覆盖漂移=.md fetch 下载不渲染/中文乱码、
+// PORT argv int 解析默认 8080 漂移=占端口换端口能力失守、ThreadingTCPServer 构造
+// 传 Handler 类漂移=启动即 TypeError）。三场景：rs1 模块级 reconfigure(utf-8,
+// replace) 记录 + Handler 实例调 end_headers 得 [Cache-Control no-store, base-end]
+// 序 + extensions_map sort_keys 全串（父 .htm 留无 charset、.html 被覆盖带
+// charset=utf-8——父展开+五项覆盖契约）+ isSubclass 继承面 + srv 空（main 块不跑）
+// + rs2 __main__ 无参默认 8080（构造 addr ["",8080] + Handler 类 isHandler true +
+// enter/serve/exit 序 + 启动文案全串）+ rs3 argv 带参 9001 同构。注入形：全文件
+// stdin exec——buffer.read().decode utf-8（-I 下 locale cp1252，r143 教训）；g
+// 白名单伪 sys/http/http.server/socketserver 预注 sys.modules（_Stream reconfigure
+// 记录/_BaseHandler extensions_map 基础 dict+send_header/end_headers 记录/
+// _Server 构造 enter serve exit 记录 serve_forever 即返防挂死）+ print 捕获 +
+// __doc__ RS_DOC 遮蔽。锚纪律：2 锚全唯一（class Handler 头+__main__ 收口——MIME
+// 全值/端口 8080/文案全串走行为面冻结串，体内行零字面锚）。
+{
+  let rsBad = "", rsJ = null;
+  try {
+    const rsSrc = fs.readFileSync(path.join(ROOT, "run_server.py"), "utf8");
+    const rsAnchors = {
+      "类头 Handler": "class Handler(",
+      "收口 __main__": "if __name__",
+    };
+    const rsMiss = [];
+    for (const [k, s] of Object.entries(rsAnchors)) {
+      if (rsSrc.split(s).length - 1 !== 1) rsMiss.push(k + "(x" + (rsSrc.split(s).length - 1) + ")");
+    }
+    if (rsMiss.length) throw new Error("锚漂移: " + rsMiss.join(", "));
+    let rsIn = rsSrc;
+    if (!rsIn.endsWith("\n")) rsIn += "\n";
+    const rsHarness = [
+      "import sys, json, types",
+      "sys.stdout.reconfigure(encoding=\"utf-8\")",
+      "",
+      "RS_SRC = sys.stdin.buffer.read().decode(\"utf-8\")",
+      "",
+      "def mk_modules(name_mode, argv):",
+      "    \"\"\"每场景一套伪模块与记录器，exec 一次全文件源码。返回记录 dict。\"\"\"",
+      "    CFG = []          # stdout.reconfigure 记录",
+      "    HDRS = []         # send_header / 基类 end_headers 记录",
+      "    SRV = []          # 服务器构造/enter/serve/exit 记录",
+      "    PRINTS = []",
+      "",
+      "    class _Stream:",
+      "        def reconfigure(self, **k): CFG.append(dict(k))",
+      "        def write(self, s): pass",
+      "",
+      "    class _BaseHandler:",
+      "        extensions_map = {'.htm': 'text/html', '.html': 'text/html'}",
+      "        def send_header(self, key, val): HDRS.append([key, val])",
+      "        def end_headers(self): HDRS.append('base-end')",
+      "",
+      "    class _Server:",
+      "        def __init__(self, addr, handler):",
+      "            SRV.append({'addr': list(addr), 'handler': handler.__name__,",
+      "                        'isHandler': handler.__name__ == 'Handler'})",
+      "        def __enter__(self): SRV.append('enter'); return self",
+      "        def __exit__(self, *a): SRV.append('exit'); return False",
+      "        def serve_forever(self): SRV.append('serve')",
+      "",
+      "    _fake_sys = types.ModuleType(\"sys\")",
+      "    _fake_sys.stdout = _Stream(); _fake_sys.stderr = _Stream()",
+      "    _fake_sys.argv = list(argv)",
+      "",
+      "    _fake_http = types.ModuleType(\"http\")",
+      "    _fake_hs = types.ModuleType(\"http.server\")",
+      "    _fake_hs.SimpleHTTPRequestHandler = _BaseHandler",
+      "    _fake_http.server = _fake_hs",
+      "    _fake_ss = types.ModuleType(\"socketserver\")",
+      "    _fake_ss.ThreadingTCPServer = _Server",
+      "",
+      "    def _print(*a, **k): PRINTS.append(' '.join(str(x) for x in a))",
+      "",
+      "    g = {'__name__': name_mode, '__doc__': 'RS_DOC_SENTINEL',",
+      "         'print': _print, 'sys': _fake_sys, 'json': json,",
+      "         'http': _fake_http, 'http.server': _fake_hs, 'socketserver': _fake_ss}",
+      "    sys.modules['sys'] = _fake_sys",
+      "    sys.modules['http'] = _fake_http",
+      "    sys.modules['http.server'] = _fake_hs",
+      "    sys.modules['socketserver'] = _fake_ss",
+      "    exec(RS_SRC, g)",
+      "    rec = {'cfg': CFG[:], 'hdrs': HDRS[:], 'srv': SRV[:], 'prints': PRINTS[:]}",
+      "    if name_mode == 'rs_sandbox' and 'Handler' in g:",
+      "        inst = g['Handler']()",
+      "        inst.end_headers()",
+      "        rec['hdrs'] = HDRS[:]",
+      "        rec['emap'] = json.dumps(g['Handler'].extensions_map, sort_keys=True)",
+      "        rec['isSubclass'] = issubclass(g['Handler'], _BaseHandler)",
+      "    return rec",
+      "",
+      "out = {}",
+      "# rs1: 模块级 reconfigure + extensions_map 全串 + end_headers 行为（main 块不跑）",
+      "out['rs1'] = mk_modules('rs_sandbox', [])",
+      "# rs2: __main__ 无参 → PORT 默认 8080",
+      "out['rs2'] = mk_modules('__main__', ['rs'])",
+      "# rs3: __main__ 带参 → PORT=9001",
+      "out['rs3'] = mk_modules('__main__', ['rs', '9001'])",
+      "",
+      "print(json.dumps(out, ensure_ascii=False, separators=(',', ':')))",
+    ].join("\n");
+    const pr = require("child_process").spawnSync("python", ["-I", "-c", rsHarness], { input: rsIn, encoding: "utf8" });
+    if (pr.status !== 0) throw new Error("py 退出 " + pr.status + ": " + (pr.stderr || "").trim().split("\n").slice(-6).join(" | "));
+    rsJ = JSON.parse((pr.stdout || "").trim());
+  } catch (e) {
+    rsBad = e.message;
+  }
+  const rsrs1w = "{\"cfg\":[{\"encoding\":\"utf-8\",\"errors\":\"replace\"}],\"hdrs\":[[\"Cache-Control\",\"no-store\"],\"base-end\"],\"srv\":[],\"prints\":[],\"emap\":\"{\\\".css\\\": \\\"text/css; charset=utf-8\\\", \\\".htm\\\": \\\"text/html\\\", \\\".html\\\": \\\"text/html; charset=utf-8\\\", \\\".js\\\": \\\"text/javascript; charset=utf-8\\\", \\\".json\\\": \\\"application/json; charset=utf-8\\\", \\\".md\\\": \\\"text/markdown; charset=utf-8\\\"}\",\"isSubclass\":true}";
+  const rsrs2w = "{\"cfg\":[{\"encoding\":\"utf-8\",\"errors\":\"replace\"}],\"hdrs\":[],\"srv\":[{\"addr\":[\"\",8080],\"handler\":\"Handler\",\"isHandler\":true},\"enter\",\"serve\",\"exit\"],\"prints\":[\"山河手帖预览: http://localhost:8080  (Ctrl+C 停止)\"]}";
+  const rsrs3w = "{\"cfg\":[{\"encoding\":\"utf-8\",\"errors\":\"replace\"}],\"hdrs\":[],\"srv\":[{\"addr\":[\"\",9001],\"handler\":\"Handler\",\"isHandler\":true},\"enter\",\"serve\",\"exit\"],\"prints\":[\"山河手帖预览: http://localhost:9001  (Ctrl+C 停止)\"]}";
+  ok("S3 py run_server rs1", rsBad === "" && rsJ !== null && JSON.stringify(rsJ.rs1) === rsrs1w, rsBad || "rs1=" + (rsJ ? JSON.stringify(rsJ.rs1) : "null"));
+  ok("S3 py run_server rs2", rsBad === "" && rsJ !== null && JSON.stringify(rsJ.rs2) === rsrs2w, rsBad || "rs2=" + (rsJ ? JSON.stringify(rsJ.rs2) : "null"));
+  ok("S3 py run_server rs3", rsBad === "" && rsJ !== null && JSON.stringify(rsJ.rs3) === rsrs3w, rsBad || "rs3=" + (rsJ ? JSON.stringify(rsJ.rs3) : "null"));
+}
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
