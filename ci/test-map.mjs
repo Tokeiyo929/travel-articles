@@ -4124,7 +4124,19 @@ const ymlSrc = fs.readFileSync(path.join(ROOT, ".github/workflows/rebuild-site.y
 // 新增 10 项全在块外假红）
 const pathsBlock = (ymlSrc.match(/paths:\n((?:[ \t]+(?:-[ \t]+"[^"]+"|#)[^\n]*\n)+)/) || [])[1] || "";
 const ciTriggers = [...pathsBlock.matchAll(/-\s+"([^"]+)"/g)].map((m) => m[1]);
-const requiredTriggers = ["README.md", "index.html", "index.css", "index.js",
+// r182 补欠账：r36 落块时锁 10 条=站壳面；r150-r152/r163/r168/r174 后续扩
+// paths 未同步扩锁面。探针 B（删 ci/test-map.mjs 条目）双红实锤 r124 liveness
+// 守护核心集已锁 9 条执行链条目（trip*.md/create_trip.py/build.js/test-map.mjs/
+// yml 自身/visited-cities/journeys/index.html/trip.js）——r182 扩面只取与
+// r124 零重叠的 6 条真增量：wgs2gcj.js/tracks_all.json（S0/_tracks 断言面无
+// 触发锁）、miniprogram/**（r174 mp 族 glob，r179 归属断言族）、
+// !miniprogram/data/**（负向守卫非 gate surface——删它=回推碰 data/ 自触发
+// 空转环回归，r174 排除理由原样反转）、.gitignore/.nojekyll（r168/r163 断言
+// 面远端零执行）。r124∩r36 历史重叠 index.html/trip.js 不动（r124 收口块）。
+// 字面 includes 同 r36 先例（改宽 glob 需同步改本清单，升级路径=改此数组）。
+const requiredTriggers = ["miniprogram/wgs2gcj.js", "materials/tracks/tracks_all.json",
+  "miniprogram/**", "!miniprogram/data/**", ".gitignore", ".nojekyll",
+  "README.md", "index.html", "index.css", "index.js",
   "404.html", "trip.css", "trip.js", "favicon.svg", "vendor/**", "robots.txt"];
 const missingTriggers = requiredTriggers.filter((t) => !ciTriggers.includes(t));
 ok("S3 CI trigger surface covers gate surface", missingTriggers.length === 0,
