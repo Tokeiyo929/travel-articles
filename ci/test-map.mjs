@@ -3989,6 +3989,28 @@ ok("S3 md front-matter key inventory", fmtKeysBad.length === 0, fmtKeysBad.join(
   }
   ok("S3 trip location country prefix in visited vocabulary", prefixBad.length === 0, prefixBad.join(","));
 }
+// r186: 产物 map 入口完备性——每篇已发布 CFG_IDS 必有 ≥1 个 visited[].trip 引用
+// （地图→手帖唯一入口链接面）。动机——小程序 index.js markertap 直拼
+// navigateTo("/pages/trip/trip?id=" + m.trip)（77-78 行），visited[].trip 是地图
+// 点→文章页唯一导航入口（transit 点按只 toast 点名·经停不导航，r95 五分支实锤）；
+// r62 只咬反向悬空（visited 非空 trip 必 ∈articles 键，其注释明文「trip 值缺位
+// 是『手帖未至』常态不咬」）——正向缺席零覆盖：新帖发布后 visited 无对应 trip 引
+// 用，文章线上可见但地图上永远点不进（地图即产品核心，站页/小程序唯一地图入口同
+// 缺）。r77 反向合法态同型：visited 有点无帖（未发布城市）照常合法，只锁
+// published→entry 单方向。首版双向（悬空+完备）探针暴露 r62 第三红重叠，缩面至
+// 完备单向；journeys[].trip 判弃——mp 端零消费（index.js 仅 77-78 用 visited.
+// trip，transit 装配不带 trip）、站壳零 journeys，写而不读按 r170 消费差判例不入
+// 面；源文件 visited-cities.json 侧漂移由 r76 产物=重跑 build 一致性兜底
+{
+  const entrySet = new Set(
+    visited
+      .map((c) => c.trip)
+      .filter((t) => t != null)
+      .map(Number)
+  );
+  const entryBad = CFG_IDS.filter((id) => !entrySet.has(id));
+  ok("S3 published trips map entry completeness", entryBad.length === 0, entryBad.map((id) => `trip${id} 地图无入口`).join(","));
+}
 // r68: tripN.md 正文图序 ↔ articles.js blocks 图序同源对账（正文图两表面分裂面）。
 // 站页正文由 md 渲染、小程序正文由 blocks 渲染——r48 只咬 blocks basename↔磁盘实存、
 // r51/r59 只咬各侧磁盘实存——同篇正文图只改一侧（换图/增删/换序）后站页正文与小程序
