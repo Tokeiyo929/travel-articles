@@ -3067,6 +3067,51 @@ ok("S3 index response.json parse", parseBad === "", parseBad);
   ok("S3 trip fetch-fail throw", tgBad === "", tgBad);
 }
 
+// r122: 站端 trip.js response.text() 解析行行为级对账（产物页 Markdown 文本
+// 反序列化唯一出口——r118 index.js response.json 解析的姊妹面，r119 取数参数/
+// r121 守卫/r120 渲染参数全链之间的解析面兑现）。行任一漂移直接挂产物页内容
+// 渲染：丢 await 则 markdownText 是 Promise——后续 markdownText.trim() 抛
+// TypeError（r92 showError 显示裸 TypeError——用户可见降级）、换 json() 则
+// Markdown 文本被当 JSON 反序列化（非 JSON 响应抛解析错；即使碰巧解析成功也
+// 得到对象、.trim() 同抛）——编译期无感（r119 只咬 fetch 参数行、r121 只咬守
+// 卫行、r120 只咬渲染参数行、gate 内 response.text 仅注释提及零断言 grep 实证
+// ——解析行唯本断言咬，姊妹面巡检定式落点）。取证——r122-repro 五形态单行实
+// 测产出确定性（base got="RAWMD-TRIP-1" 引用同、A HEAD 0 锚面、B got={}
+// Promise 引用异、C got={"md":1} 对象引用异、D 与 base 全同——三出口互异可区
+// 分），红绿走人为失效态。机制——ci/test-map.mjs 新增 S3 trip response.text
+// parse（紧贴 r121 段同族，复用 r92 段已读的 tripSrc，机制同 r118 蓝本）：头
+// 锚 const markdownText =  split 计数=1 唯一性先证（grep 实证 trip.js 全文件
+// 1x；丢 await/换 json 变异不动前缀——r114/r115 教训头锚收缩到变异不动子串），
+// 行尾 String.fromCharCode(10) 收口（r105 教训零反斜杠）、体特征
+// startsWith(头锚) 结构先证（r113~r121 内化），eval 改装 (response, obs) =>
+// (async () => { 行体 obs.raw = markdownText; return markdownText; })()（参数
+// 遮蔽——obs 行后同步即捕不穿外层 await，r118 纪律注「await 行冻结要同步观察
+// 者」定式），mock text/json 均 async 返回冻结样张 gate 内实跑，obs.raw 与样
+// 张引用比对（base/D 恒同引用、B Promise/C 对象引用必异——引用比对比全串比对
+// 更抗等价改写，r118 教训落点），报文带 JSON.stringify got 直指，提取失败/
+// eval 异常 try/catch 转 ttpBad 直指。锚纪律（[[anchor-count-extraction-only]]）：
+// 头锚+行尾+体特征三元组，体内行不设字面锚——行为由 mock 冻结咬。
+{
+  let ttpBad = "";
+  try {
+    const ttpH = "const markdownText = ";
+    if (tripSrc.split(ttpH).length - 1 !== 1) throw new Error("解析行头计数漂移: " + (tripSrc.split(ttpH).length - 1));
+    const ttpI = tripSrc.indexOf(ttpH);
+    const ttpNL = String.fromCharCode(10);
+    const ttpJ = tripSrc.indexOf(ttpNL, ttpI);
+    if (ttpJ < 0) throw new Error("解析行行尾未找到");
+    const ttpLine = tripSrc.slice(ttpI, ttpJ).trim();
+    if (!ttpLine.startsWith(ttpH)) throw new Error("解析行体特征缺失");
+    const ttpF = eval("((response, obs) => (async () => { " + ttpLine + " obs.raw = markdownText; return markdownText; })())");
+    const ttpObs = {};
+    await ttpF({ text: async () => "RAWMD-TRIP-1", json: async () => ({ md: 1 }) }, ttpObs);
+    if (ttpObs.raw !== "RAWMD-TRIP-1") throw new Error("解析值漂移: got " + JSON.stringify(ttpObs.raw));
+  } catch (e) {
+    ttpBad = "解析行漂移: " + e.message;
+  }
+  ok("S3 trip response.text parse", ttpBad === "", ttpBad);
+}
+
 // r92: 站页 trip.js showError 错误反馈三件套行为级对账（trip 详情页错误路径唯
 // 一用户可见出口，r91 首页 emptyTip 的姊妹面、对象独立）。trip 页 md 加载失败
 // 时 showError 是唯一用户可见反馈：loading.hidden = true 删后遮罩不撤（转圈不
