@@ -6484,6 +6484,22 @@ ok("S4 trip template head contract",
    /<link rel="stylesheet" href="trip\.css">/.test(tplSrc) &&
    /<script defer src="trip\.js"><\/script>/.test(tplSrc),
    "模板引用链断——七页全裸样式或零 JS 正文不渲染");
+// r233: trip.css blockquote/figcaption 正文渲染契约（r226 h2 左线同族延伸——
+// 正文引用块与图注样式，r211-r232 收录清单零涉：css 端 figcaption/blockquote
+// 词面仅 4103/4138/4749+ 行行为级对账（figcaption 产出结构非 css 块）与
+// r226 注释记录，css 选择器块零命中，判空收敛轮）。
+// 漂移形态两件：(1) blockquote 块删 border-left: 3px solid var(--line)——
+// 引用块与正文无区分，金句段落流失视觉锚（h2 左线同构面）；(2) figcaption
+// 块删 text-align: center——图注左对齐破居中版式。node 预检两判据 true
+// 实测（blockquote/figcaption 起手全文件各唯一；3px solid var(--line) 唯一
+// 不误中 h2 4px；text-align: center 3 处由块语义否定类限定）。编译期无感
+// （css 属性不在 class 提取面）。零新增读取：tripCssTxt 为 r79 块顶层既有
+// 变量。容忍面记注释：blockquote margin/padding/background 与 figcaption
+// font-size/margin-top 视觉调优不锁（超最小面）。
+ok("S4 trip.css body render contract",
+   /#markdown-content blockquote \{[^}]*border-left: 3px solid var\(--line\)/.test(tripCssTxt) &&
+   /#markdown-content figcaption \{[^}]*text-align: center;/.test(tripCssTxt),
+   "正文渲染断——引用块无区隔或图注版式崩");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7865,8 +7881,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 400,
-     "ok 调用行总数缩水（下界 400，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 401,
+     "ok 调用行总数缩水（下界 401，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -8043,8 +8059,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 402,
-     "运行时登记断言执行总数缩水（下界 402，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 403,
+     "运行时登记断言执行总数缩水（下界 403，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
