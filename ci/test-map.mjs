@@ -6437,6 +6437,22 @@ ok("S4 trip template shell-state contract",
    /<div class="error-container" id="error-container" hidden>/.test(tplSrc) &&
    /<div id="markdown-content" hidden><\/div>/.test(tplSrc),
    "模板壳态断——错误框或正文区初始藏匿丢失");
+// r230: create_trip.py 模板 article-header 元信息行契约（r229 三态容器同族
+// 延伸——七页游记位置/日期元信息结构真源，r211-r229 收录清单零涉：门禁
+// article-meta 词面仅 6272/6331 css 端两处（r218 site-head/r222 家族），html
+// 静态结构零命中；r74 只兜 h1+title 值面、r31 只对账 og meta）。
+// 漂移形态两件：(1) 模板删 <div class="article-meta"> 结构——七页游记头部
+// 位置/日期元信息行整体消失，游记失去时间地点锚点，正文裸文流水化；(2)
+// location span 改形（删图标/占位串改名/换字段）——生成页位置字段静默空
+// 或生成期错位。c2 完整 span 形制咬图标+占位一体。编译期无感（html 属性
+// 不在 class 提取面）。node 预检两词面 tplSrc 各唯一、两判据 true 实测。
+// 零新增读取：tplSrc 为 r454 块顶层既有变量（2819 行）。容忍面记注释：
+// date span 与 location span 同块对称、article-header 起手与 back-link 均不
+// 锁（r229 判空记录延续，超最小面）。
+ok("S4 trip template article-meta contract",
+   /<div class="article-meta">/.test(tplSrc) &&
+   /<span><i class="fas fa-location-dot" aria-hidden="true"><\/i>\{location\}<\/span>/.test(tplSrc),
+   "模板元信息断——游记位置日期行结构丢失");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7818,8 +7834,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 397,
-     "ok 调用行总数缩水（下界 397，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 398,
+     "ok 调用行总数缩水（下界 398，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7996,8 +8012,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 399,
-     "运行时登记断言执行总数缩水（下界 399，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 400,
+     "运行时登记断言执行总数缩水（下界 400，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
