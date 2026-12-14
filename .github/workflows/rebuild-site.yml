@@ -32,6 +32,18 @@ on:
       - "vendor/**"
       - "robots.txt"
       - "README.md"
+      # mp 源文件族（r174 对齐门禁覆盖面，r36 同哲学延伸）：r151 mp json 值面/
+      # S0-S2 map-data 纯函数/r150 资产魔数/r152 sitemap 的断言此前只在本机
+      # 门禁跑——mp 页面/资产 push 不在触发清单时这些断言在远端零执行。glob
+      # 自动跟随后续新增页（r169 动态收编同哲学），build.js/wgs2gcj.js 老条目
+      # 被 glob 收编保留无害；data/ 是生成产物由回推步骤管，负向排除避免
+      # 回推→触发→空转环（回推只碰 data/，排除后零命中不触发）。
+      - "miniprogram/**"
+      - "!miniprogram/data/**"
+      # 门禁咬过的仓库默认值件（r168 .gitignore 双面 / r163 nojekyll），同属
+      # 「断言只在 CI 兜底跑」清单——缺触发=远端零执行。
+      - ".gitignore"
+      - ".nojekyll"
   workflow_dispatch:
 
 permissions:

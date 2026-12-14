@@ -2972,7 +2972,7 @@ ok("S3 sitemap lastmod == config dates", lastmodBad.length === 0, lastmodBad.joi
 // ——唯本断言咬。机制：无 yaml 依赖行级提取——branches: [..] 全文唯一（grep 先证
 // 1x），run: python|node 单行三 token（run: | 多行块无脚本 token 不在面内；\S+
 // 不限后缀——.mjs 不匹配 \.(?:py|js) 字面、r124-repro B 态实锤）；paths 条目引号
-// 字面全提（19 条先证），守护核心集 9 条逐字面必须出现（删行即红），每条静态前缀
+// 字面全提（r124 时 19 条，r174 起 23 条含负向排除），守护核心集 9 条逐字面必须出现（删行即红），每条静态前缀
 // 目录盘面存在（vendor/** 取目录段、trip*.md 取 '.'——glob 条目不落文件校验）。
 // 变异锚纪律（r110-D）：探针锚 run: 行前缀——顶部注释 `node miniprogram/build.js`
 // 是首现，裸串 replace 打在注释上 run 行未动（r124-repro B 态首版假红实锤）
@@ -2987,7 +2987,10 @@ const wfPathEntries = [...wf.matchAll(/^\s*-\s+"([^"]+)"\s*$/gm)].map((m) => m[1
 for (const need of ["trip*.md", "create_trip.py", "miniprogram/build.js", "ci/test-map.mjs", ".github/workflows/rebuild-site.yml", "visited-cities.json", "journeys.json", "index.html", "trip.js"])
   if (!wfPathEntries.includes(need)) wfBad.push(`paths 缺守护核心: ${need}`);
 for (const p of wfPathEntries) {
-  const dir = p.split("/").slice(0, -1).join("/") || ".";
+  // r174: 负向排除条目（! 前缀，GitHub paths 官方语法）剥 ! 后再盘目录段——
+  // 否则 "!miniprogram/data" 当目录查必红；剥后照查，"!nonexistent/**" 仍红，
+  // 容忍不致盲
+  const dir = p.replace(/^!/, "").split("/").slice(0, -1).join("/") || ".";
   if (!fs.existsSync(path.join(ROOT, dir))) wfBad.push(`paths 前缀盘面缺失: ${p}`);
 }
 ok("S3 ci workflow liveness", wfBad.length === 0, wfBad.join(","));
