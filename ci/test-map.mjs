@@ -4183,6 +4183,18 @@ const viewportBad = siteHtmlFiles.filter(
   (f) => !/<meta\s+name="viewport"/i.test(fs.readFileSync(path.join(ROOT, f), "utf8")),
 );
 ok("S3 site html pages declare meta viewport", viewportBad.length === 0, viewportBad.join(", ") + " missing <meta viewport>");
+// r156: lang 值面——缺 lang 或漂成 en 时读屏器用英文音素朗读中文正文（整段听不懂）、
+// Chrome 对中文站误弹"翻译此页"、搜索引擎错分类页面语言，全页渲染照常编译期无感。
+// 同 r155 九页 readdirSync 清单逐页咬；值面锁 zh 族（zh-CN/zh-cn/zh-Hans 语义等价，
+// BCP47 大小写不敏感，容忍型不假红——EQ 探针自证），不锁具体子标签（地区/文字
+// 标签随收录扩展合法），属性序与引号形态容忍
+const langBad = siteHtmlFiles.map((f) => {
+  const src = fs.readFileSync(path.join(ROOT, f), "utf8");
+  if (!/<html\b[^>]*\blang\s*=/i.test(src)) return `${f} <html> missing lang`;
+  if (!/<html\b[^>]*\blang\s*=\s*(["'])zh[^"']*\1/i.test(src)) return `${f} lang 非 zh 族`;
+  return null;
+}).filter(Boolean);
+ok("S3 site html pages declare html lang zh", langBad.length === 0, langBad.join(", "));
 
 const tripSrc = fs.readFileSync(path.join(ROOT, "trip.js"), "utf8");
 const unsanitizedAssign = [...tripSrc.matchAll(/(\S[\w.]*)\s*\.innerHTML\s*=\s*(.+)/g)].filter(
