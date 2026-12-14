@@ -7477,13 +7477,13 @@ try {
     "S5 gate crash-net print-face", "S5 gate summary print-face",
     "S5 gate summary fail-gate", "S5 gate crash-net counter", "S5 gate crash-net exit-unconditional",
     "S5 gate roster-miss", "S5 gate roster-drift",
-    "S5 gate roster-literal-true", "S5 gate runtime-floor", "S5 gate push-landing parity"];
+    "S5 gate roster-literal-true", "S5 gate runtime-floor", "S5 gate push-landing parity", "S5 gate exit-signal reroute"];
   const wdMiss = wdNames.filter((n) => !wdSrc.includes('ok("' + n + '"'));
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 370,
-     "ok 调用行总数缩水（下界 370，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 372,
+     "ok 调用行总数缩水（下界 372，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7583,6 +7583,31 @@ try {
   ok("S5 gate push-landing parity", false, String(e));
 }
 
+// ---- r204 S5 gate exit-signal reroute（退出信号备份改道：summary exitCode 单点删除静默面）----
+// 判空：r189③ 只锁 exitCode 行存在（行删→静态红），但该红的落地仍走 summary 的
+// fails.length 门→exitCode 行本体——行删=红行照印 exit 0=机器绿（探针 B 实锤：恰 1 红
+// fail-signal self-lock + EXIT=0）。崩溃网 exit(1)（r189② 锁定，独立定位）是唯一现成
+// 备份 setter，但只在 uncaughtException 启用——常规失败路径到网之间零桥。落锁：本块
+// 正断言复测 exitCode 行存在（r189③ 共根双红：断言记录+改道触发一体），行缺即 throw
+// 改道崩溃网→CRASH 行+网内 exit(1)——备份通道零新增 setter 零新增打印行（复用 r189②
+// 锁定位）。catch 守卫例外重抛=改道本体（吞异常=改道失效，非守卫惯例，故意偏差记档）；
+// 净态不抛零侵入。防自噬：regex 行 const 开头不撞 r189③ ^ *process 行首锚/r199 ok( 锚；
+// throw 行 if 开头同。本块插地板前=地板仍居执行末端，if(0) 停执行由地板咬（阈值
+// 374→375）；整块删除由 r199 面②+r200 清单咬。容忍面记注释：exitCode 行与网 exit(1)
+// 双双被删=真静默（多点协同删除，同整文件改静默级残差记档）；summary 缩进漂移由
+// ^ * 容忍（r189③ 同款）。探针 A 预测：删 exitCode 行→4 红同根（r189③+本块×2+CRASH，
+// 全经网打印）+exit 1；探针 B 预测：if(0) 包裹本块→恰 1 红地板（下界 375，实得 374）+exit 1。
+try {
+  const exSrc = fs.readFileSync(path.join(HERE, "test-map.mjs"), "utf8");
+  const exOk = /^ *process\.exitCode = 1;$/m.test(exSrc);
+  ok("S5 gate exit-signal reroute", exOk,
+     "summary 退出信号行缺失——退出信号单点，备份改道通道应启用");
+  if (!exOk) throw new Error("summary 退出信号行缺失，红信号改道崩溃网硬退出");
+} catch (e) {
+  ok("S5 gate exit-signal reroute", false, String(e));
+  throw e;
+}
+
 // ---- r202 S5 gate runtime-floor（运行时登记断言执行总数下界：静态行在而执行消失的静默面）----
 // 判空：pass/fail 全引用盘点实底——r194 行为锁只沙盒 eval ok() 体（pass++ 行为），
 // r199 面②锁静态行数（if(0) 包裹后行仍在 ^ *ok\( 提取面计数不变），r180 配对/r199
@@ -7590,17 +7615,17 @@ try {
 // 任一正断言→运行时总数静默缩水（计数行照印 372 pass / 0 fail+exit 0，全链绿）。
 // 判据位设计：pass+fail 而非裸 pass——已有红（fail++）时总数不掉=地板不 co-red（单
 // 入口归属保真：真红行自己红，地板只咬消失面）；崩溃网 catch fail++ 同理计入=网兜住
-// 的崩溃不误咬。落点 r203 块后 summary 前=全块执行末端（r203 插本块前，r202 轮时点为 r201 块后）。阈值 374=净态 eval 时点执行
+// 的崩溃不误咬。落点 r204 块后 summary 前=全块执行末端（r204 插本块前，r203 轮时点为 r203 块后）。阈值 375=净态 eval 时点执行
 // 总数；>= 下界对后续合法新增天然容忍（新增只增不减，无需例行上调——与面②数字惯例
-// 分岔）。防自噬：本块自 ok 调用在判据求值后 pass++（374→375），不参与自身判据。
+// 分岔）。防自噬：本块自 ok 调用在判据求值后 pass++（375→376），不参与自身判据。
 // 容忍面记注释：地板自身 if(0) 停执行是自宿主盲区残差（静态面 r199 面②+清单仍兜
 // 删除，停执行残差记档）；整数行删除由 r199 面②+r200 清单咬。探针 A 预测：if(0)
 // 包裹 r195 count-line 正断言恰 1 红本块+exit 1+静态 368 不变/r180 配对不变/词面
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 374,
-     "运行时登记断言执行总数缩水（下界 374，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 375,
+     "运行时登记断言执行总数缩水（下界 375，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
