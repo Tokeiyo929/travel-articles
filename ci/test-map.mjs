@@ -2292,6 +2292,71 @@ try {
   })) throw new Error("行程归一漂移: got " + bjGot);
 } catch (e) { bjBad = e.message; }
 ok("S3 mp build journeys norm", bjBad === "", bjBad);
+// r131: mp build.js buildVisited 城市停留天数簇行为级对账（visited 序列化组装头
+// 面——visited-cities.json+tracks_all.json → data/articles.js 唯一出口，cairn
+// 「sized by the days you were there」产品核心视觉的数据源，r130 行程组装头面
+// 姊妹面本轮补齐）。六子面：country/trip/label 三键回退（缺→""/null）+ 有值透
+// 传（C/below 原样）+ 40km 就近落城记天（bestD<=LIMIT_M 且每点只记最近一城）+
+// Set 按日期去重（同天多点只记一次，d1 双点仍 1 天）+ days 下限 max(1,·)（无点
+// 城 0→1）+ 双 throw 面（城市缺坐标/缺 tracks 文件，数据管道前置要求）。动机—
+// —行任一漂移编译期无感且 r76 rebuild 零 diff 静默绿（r125 同形盲区）：当前
+// visited-cities.json 全城键全在且 tracks 全天多点（grep 实证），回退/下限子面
+// 漂移后产物逐字节不变——r76 咬不到，唯未来篇目新增缺键城/无轨迹城踩中即炸
+// （days 下限漂→新城市光晕 0 尺寸隐形；label 回退漂→重叠城对 callout 错位复
+// 发）。gate 内 buildVisited 行为零断言引用 grep 实证（唯 583/620 注释提及
+// 40km 半径用于别面）——唯本断言咬。机制：S3 mp build visited days norm
+// （build.js 第五个行为级断言）：复用 r125 的 mpBuildSrc，头锚 function
+// buildVisited() { 唯一性先证到收口 indexOf("\n}")+slice 整区域切片（r130 定
+// 式），体特征 includes("  return cities;") 结构先证，头改装形参注入 fs/path/
+// ROOT/distM 四依赖（distM 是 buildTracks 区模块级函数、不在切片内——mock 按
+// 纬度差分派 1km/99km 两档距离，40km 记天/不记分界由样张踩），eval IIFE 双重
+// 调用（r130 同形），三调用装互斥分支：主调用 mockFs 按 path 串分流双 JSON
+// （visited-cities/tracks_all）踩正常四子面（甲 d1+d2 双日落城 2 天/乙全键透
+// 传 1 天/丙无点回退+下限 1 天），throw 调用一 mock 缺 lat 咬「城市缺坐标: 名」、
+// throw 调用二 existsSync false 咬「缺失：先跑 pull_trackpoints_all.py」，got
+// = JSON.stringify(cities) 全串比对+两 throw message includes 比对，任一漂移报
+// 文带 got/message 直指，提取失败/eval 异常 try/catch 转 bvBad 直指（r125
+// bfmBad/r127 btBad/r128 pbBad/r129 btpBad/r130 bjBad 同词根族：b=build.js、
+// v=visited 面）。锚纪律（[[anchor-count-extraction-only]]）：头锚+收口+体特征
+// 三元组，体内行不设字面锚——行为由冻结样张咬。
+const bvH = "function buildVisited() {";
+let bvBad = "";
+try {
+  if (mpBuildSrc.split(bvH).length - 1 !== 1) throw new Error("buildVisited 头不唯一");
+  const bvI = mpBuildSrc.indexOf(bvH);
+  const bvJ = mpBuildSrc.indexOf("\n}", bvI);
+  if (bvJ < 0) throw new Error("buildVisited 收口不匹配");
+  const bvBody = mpBuildSrc.slice(bvI, bvJ + 2);
+  if (!bvBody.includes("  return cities;")) throw new Error("buildVisited 体特征漂移");
+  const bvFn = eval("(function () { " + bvBody.replace(bvH, "function buildVisited(fs, path, ROOT, distM) {") + " return buildVisited; })");
+  const bvCity = [
+    { name: "甲", lat: 10, lng: 100 },
+    { name: "乙", country: "C", trip: 3, lat: 20, lng: 100, label: "below" },
+    { name: "丙", lat: 30, lng: 100 },
+  ];
+  const bvTrk = { days: [
+    { date: "d1", points: [[10.0001, 100], [10.0002, 100.0001]] },
+    { date: "d2", points: [[10.0004, 100.0003], [10.0005, 100.0004]] },
+  ] };
+  const bvDist = (p, a) => (Math.abs(p[0] - a[0]) < 0.001 ? 1000 : 99000);
+  const bvMk = (cities, tracks, exists) => {
+    const mfs = { readFileSync: (p) => (String(p).includes("visited-cities") ? JSON.stringify({ cities }) : JSON.stringify(tracks)), existsSync: () => exists };
+    return bvFn()(mfs, { join: (...a) => a.join("/") }, "R", bvDist);
+  };
+  const bvGot = JSON.stringify(bvMk(bvCity, bvTrk, true));
+  if (bvGot !== JSON.stringify([
+    { name: "甲", country: "", trip: null, lat: 10, lng: 100, label: null, days: 2 },
+    { name: "乙", country: "C", trip: 3, lat: 20, lng: 100, label: "below", days: 1 },
+    { name: "丙", country: "", trip: null, lat: 30, lng: 100, label: null, days: 1 },
+  ])) throw new Error("visited 组装漂移: got " + bvGot);
+  let bvT1 = "";
+  try { bvMk([{ name: "缺", lng: 5 }], bvTrk, true); bvT1 = "NO-THROW"; } catch (e) { bvT1 = e.message; }
+  if (!bvT1.includes("城市缺坐标: 缺")) throw new Error("缺坐标 throw 漂移: " + bvT1);
+  let bvT2 = "";
+  try { bvMk(bvCity, bvTrk, false); bvT2 = "NO-THROW"; } catch (e) { bvT2 = e.message; }
+  if (!bvT2.includes("缺失：先跑 pull_trackpoints_all.py")) throw new Error("缺文件 throw 漂移: " + bvT2);
+} catch (e) { bvBad = e.message; }
+ok("S3 mp build visited days norm", bvBad === "", bvBad);
 // r58: trips-config trips[].date 格式对账——index.js 与 sitemap 都以该字符串为
 // 排序键（localeCompare 逐字符），非 YYYY-MM-DD 形态（2025-1-2/带时间/空）排序
 // 静默乱序；r32 是 lastmod 与 date 的值相等比较，不验 date 本身格式
