@@ -6366,6 +6366,20 @@ ok("S4 index.css mobile-breakpoint singlecol contract",
    /@media \(max-width: 760px\)/.test(idxCss) &&
    /@media \(max-width: 760px\) \{[^}]*grid-template-columns: 1fr/.test(idxCss),
    "移动端单列断——380px 定宽列窄屏溢出破版");
+// r225: trip.css 加载/错误 fallback 布局契约（r222 已收 wrap/article-meta、
+// r223 已收 lightbox 居中，fallback UI 布局主线末块；5773 行行为级 mock 只
+// 咬 error-container hidden 态、4571 行注释只记 UI 静态标记产出——属性级
+// css 块全门禁零锁实底）。
+// 漂移形态：(1) 删 text-align: center——加载中/加载失败提示左对齐破版式；
+// (2) 删 padding: 80px 0——fallback 区垂直空间塌缩贴顶视觉失衡。加载态与
+// 错误态共用此复合选择器块，任删其一两态同崩。node 预检两判据 true 实测
+// （复合起手全文件唯一，text-align: center 他处 2 端起手不同不误中）。
+// 编译期无感（css 属性不在 class 提取面）。容忍面记注释：color: var(
+// --ink-soft) 弱化字色视觉调优不锁（超最小面）。
+ok("S4 trip.css fallback layout contract",
+   /\.loading-indicator, \.error-container \{[^}]*text-align: center/.test(tripCssTxt) &&
+   /\.loading-indicator, \.error-container \{[^}]*padding: 80px 0/.test(tripCssTxt),
+   "fallback 居中断——提示左对齐或贴顶失衡");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7747,8 +7761,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 392,
-     "ok 调用行总数缩水（下界 392，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 393,
+     "ok 调用行总数缩水（下界 393，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7925,8 +7939,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 394,
-     "运行时登记断言执行总数缩水（下界 394，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 395,
+     "运行时登记断言执行总数缩水（下界 395，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
