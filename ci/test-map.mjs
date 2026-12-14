@@ -2635,6 +2635,42 @@ try {
   if (capM.mkdir[0] !== "OUT" || JSON.stringify(capM.mkdir[1]) !== '{"recursive":true}') mMainBad += "[mkdir recursive 漂移]";
   if (JSON.stringify(capM.write[1]) !== mWant) mMainBad += "[聚合出口漂移 got " + JSON.stringify(capM.write[1]) + "]";
   ok("S3 mp build main aggregation head", mMainBad === "", mMainBad);
+// r137: mp build.js writeData 序列化落盘簇行为级对账（生成文件唯一出口的函数
+// 体本体——r136 只咬 main 里 writeData 调用面（文件名参数），真实体此前零行为
+// 断言 grep 实证；模板块三段拼接是 data/articles.js 等 CommonJS 合法性的唯一
+// 执行点，头注释/前缀/尾分号任一漂移生成文件即不可 require）。四子面：模板块
+// 三段精确拼接（头注释 // 由 build.js 生成，勿手改 + module.exports = 前缀 +
+// 尾 ;\n 换行，got/want 全串比对任一段漂移即红）+JSON.stringify 紧凑序列化面
+// （无缩进——注释点名 tracks 全量 2.5 万点 pretty-print 包体直接翻倍
+// 1.67MB→0.85MB 的产品语义）+path.join(OUT_DIR, name) 落盘路径拼接面+
+// fs.writeFileSync(file, content) 双参面。注入形 r136 同法：头锚 function
+// writeData + 收口 \n} + 体特征锚 fs.writeFileSync(file, 三元组提取，形参遮
+// 蔽（name/value/path/OUT_DIR/fs/console 六依赖零自由变量）；体特征锚刻意选
+// writeFileSync 行——EQ 探针落点 ${JSON.stringify(value)} 在模板块行内，整串
+// 模板锚会被 EQ 变异打碎成假红（r133 锚行教训镜像面已内化）。冻结样张
+// {id:2,spots:["x"]} 实算锁死 content 全串（紧凑无空格+头注释+尾 ;\n）。
+// wDataBad 与 r125 bfmBad/r127 btBad/r128 pbBad/r129 btpBad/r130 bjBad/r131
+// bvBad/r132 trBad/r133 dpBad/r134 bdmBad/r135 sbjBad/r136 mMainBad 同词根族。
+try {
+  const mpSrcW = fs.readFileSync("miniprogram/build.js", "utf8");
+  const wH = mpSrcW.indexOf("function writeData(name, value) {");
+  const wJ = mpSrcW.indexOf("\n}", wH);
+  if (wH < 0 || wJ < 0 || wJ < wH) throw new Error("mp build writeData 提取锚缺失");
+  if (mpSrcW.split("fs.writeFileSync(file,").length - 1 !== 1) throw new Error("writeData 体特征锚计数漂移");
+  const wData = eval("(function () { " + mpSrcW.slice(wH, wJ + 2).replace("function writeData(name, value) {", "function writeData(name, value, path, OUT_DIR, fs, console) {") + " return writeData; })")();
+  const capW = {};
+  wData("articles.js", { id: 2, spots: ["x"] },
+    { join: (a, b) => a + "/" + b }, "OUT",
+    { writeFileSync: (f, c) => { capW.f = f; capW.c = c; } },
+    { log: () => {} });
+  const wWant = '// 由 build.js 生成，勿手改\nmodule.exports = {"id":2,"spots":["x"]};\n';
+  let wDataBad = "";
+  if (capW.f !== "OUT/articles.js") wDataBad += "[落盘路径漂移 got " + capW.f + "]";
+  if (capW.c !== wWant) wDataBad += "[序列化落盘漂移 got " + JSON.stringify(capW.c) + "]";
+  ok("S3 mp build writeData serialization", wDataBad === "", wDataBad);
+} catch (e) {
+  ok("S3 mp build writeData serialization", false, String(e));
+}
 } catch (e) {
   ok("S3 mp build main aggregation head", false, String(e));
 }
