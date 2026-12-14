@@ -6453,6 +6453,21 @@ ok("S4 trip template article-meta contract",
    /<div class="article-meta">/.test(tplSrc) &&
    /<span><i class="fas fa-location-dot" aria-hidden="true"><\/i>\{location\}<\/span>/.test(tplSrc),
    "模板元信息断——游记位置日期行结构丢失");
+// r231: create_trip.py 模板静态兜底 UI 契约（r230 元信息行同族延伸——模板
+// footer 返回链接与错误框标题，r211-r230 收录清单零涉：6240 行 r215 只咬
+// 404 页 h404 端更多手帖词面、5756/5778 行为级 mock 只咬 retry-load 事件流
+// 非模板词面、h3 标题全门禁零命中）。
+// 漂移形态两件：(1) 模板 footer 删 <a href="index.html">更多手帖</a>——七页
+// 页尾收尾处失去返回入口（r215 已立 404 端同构先例，模板端零锁盲区）；(2)
+// 错误框删 <h3>内容加载失败</h3>——错误态只见图标+消息文案无标题，用户
+// 不知发生了什么。node 预检两词面 tplSrc 各唯一、两判据 true 实测。零新增
+// 读取：tplSrc 为 r454 块顶层既有变量（2819 行）。编译期无感（html 属性
+// 不在 class 提取面）。容忍面记注释：retry button type="button" 与 spinner
+// 图标词面不锁（超最小面）。
+ok("S4 trip template static fallback contract",
+   /<a href="index\.html">更多手帖<\/a>/.test(tplSrc) &&
+   /<h3>内容加载失败<\/h3>/.test(tplSrc),
+   "模板兜底断——页尾返回或错误标题丢失");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7834,8 +7849,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 398,
-     "ok 调用行总数缩水（下界 398，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 399,
+     "ok 调用行总数缩水（下界 399，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -8012,8 +8027,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 400,
-     "运行时登记断言执行总数缩水（下界 400，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 401,
+     "运行时登记断言执行总数缩水（下界 401，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
