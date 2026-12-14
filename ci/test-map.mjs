@@ -432,6 +432,17 @@ try {
 }
 ok("S3 py create_trip helpers", ctBad === "", ctBad);
 
+// r170 判弃存档：create_trip.py 整文件语法面候选撤回——Why-4 翻案实锤。r129
+// 卡片组装 harness（S3 py build trip card norm）spawnSync python -c 时
+// { input: tplSrc } 把 create_trip.py 整文件 exec 进 namespace，exec 与
+// ast.parse 同一 compile 层，语法坏任何位置（锚行外/缩进/漏冒号/括号失配）
+// harness exit 1 即红——探针 A（尾部 append def broken(:）红双面实锤既有面
+// 已隐性全覆盖。判空教训：既有覆盖分类必须读到**数据流入参**一层（input:
+// tplSrc 整文件喂入=语法面隐性咬手），只读断言目的注释把 r129 归"行为面"
+// 漏掉了 exec 的语法副作用；grep 'ast|py_compile|语法' 词面判空对 exec 隐性
+// 覆盖天然免疫。lint_trip/gen_marker 纯本地工具语法坏跑时即炸有感知，消费差
+// 低不入面。基线维持 349/0。
+
 // r142: 站页 gen_marker.py cover/over/chunk 三函数簇行为级对账（圆面积覆盖率
 // 4x4 细分抗锯齿、RGBA 自下而上 over 合成、PNG chunk 长度+crc32 装配——
 // marker-dot.png/transit-dot.png 双产物的像素级源头，此前只有 S0 marker asset
