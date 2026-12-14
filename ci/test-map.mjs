@@ -6341,6 +6341,19 @@ ok("S4 trip.css wrap/meta/lightbox-img contract",
    /\.lightbox img \{[^}]*max-width: 94vw/.test(tripCssTxt) &&
    /\.lightbox img \{[^}]*max-height: 92vh/.test(tripCssTxt),
    "版心/元信息/灯箱图断——正文全宽或元信息叠行或灯箱图溢出视口");
+// r223: trip.css 灯箱居中模型契约（r213 主块 fixed/none/open flex 三属性
+// 收编时留下的 align-items/justify-content 居中面，flex 态激活后的展示模型）。
+// 漂移形态：(1) .lightbox 删 align-items: center——flex 交叉轴默认 stretch，
+// 灯箱图贴顶拉伸不居中；(2) 删 justify-content: center——主轴默认 flex-start
+// 灯箱图贴左上角。open display: flex 在（r213）而居中模型在（本块）——两块
+// 任缺其一灯箱展示崩。两起手 .lightbox \{ 全文件唯一、align-items:
+// center/justify-content: center 全文件各唯一，node 预检两判据 true 实测。
+// 编译期无感（css 属性不在 class 提取面）。容忍面记注释：cursor: zoom-out
+// 关闭提示视觉调优不锁（超最小面）。
+ok("S4 trip.css lightbox centering contract",
+   /\.lightbox \{[^}]*align-items: center/.test(tripCssTxt) &&
+   /\.lightbox \{[^}]*justify-content: center/.test(tripCssTxt),
+   "灯箱居中断——图贴顶拉伸或贴左上角");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7722,8 +7735,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 390,
-     "ok 调用行总数缩水（下界 390，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 391,
+     "ok 调用行总数缩水（下界 391，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7900,8 +7913,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 392,
-     "运行时登记断言执行总数缩水（下界 392，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 393,
+     "运行时登记断言执行总数缩水（下界 393，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
