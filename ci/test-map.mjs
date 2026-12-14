@@ -4273,6 +4273,28 @@ for (const [vf, ident] of [["vendor/marked.umd.js", "marked"], ["vendor/purify.m
 }
 ok("S3 vendor js compile + identity", vendorBad.length === 0, vendorBad.join(", "));
 
+// r171: vendor/fontawesome/all.min.css 身份字面面（vendor 三件最后空白——css
+// 侧身份）。此前判空两轮翻案定增量：①括号配平/注释未闭合子面 r161 已咬
+// （「S3 site css brace/comment integrity」三件清单明文含本文件，截断探针
+// 连红实锤）撤出不双染；②r158 只收 js 身份（marked/DOMPurify vm.Script 同
+// 咬语法），css 不进 vm.Script 且 r161 只配平——**错拿语法健康的他库 icon
+// css（bootstrap-icons/remixicon 等，配平正常）时 r161/r33/r169 全绿，九页
+// 图标全裸布局照常编译期无感**，清空占位同型（空文件 depth=0 配平绿）。漂移
+// 形态=升级依赖拷错同名文件/占位。机制：.fa- 身份字面 includes（任何
+// fontawesome css 必含类前缀；不锁版本号——头注释 Font Awesome Free 6.4.0
+// 升级容忍；不锁类数——版本升级容忍）；存在性豁免归 r33 不双染；BOM 剥除
+// （实测头带 BOM）。判空教训（r170 Why-4 增补再犯）：grep 命中 5566 注释行
+// 未回读所属断言全文，误判清单只含站页两件——命中行必须读全所属 ok() 块。
+{
+  const fp = path.join(ROOT, "vendor/fontawesome/all.min.css");
+  let faBad = "";
+  if (fs.existsSync(fp)) {
+    const src = fs.readFileSync(fp, "utf8").replace(/^\uFEFF/, "");
+    if (!src.includes(".fa-")) faBad = "缺 .fa- 身份字面（错拿/清空）";
+  }
+  ok("S3 vendor fontawesome css identity", faBad === "", faBad);
+}
+
 // r159: 站页自有 js 整文件语法完整性（r158 机制第 2 族）——站页既有对账全是
 // 片段级：r82/r83/r92/r120 在 gate 内 eval trip.js 提取的函数体切片、r116 咬
 // index.js loadTrips 片段、S3 wire bootstrap 只编译 (() => {…})(); 之间的
