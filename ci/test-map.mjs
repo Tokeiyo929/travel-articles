@@ -6159,6 +6159,22 @@ ok("S4 app.wxss page frame contract",
    /@keyframes fadein/.test(appCss) &&
    /\.fade-in \{[^}]*animation: fadein/.test(appCss),
    "page 版式块漂移或 fadein 帧接线断");
+// r211: index.wxss 浮层穿透与地图尺寸面（r44/r45 只对账 class token↔选择器
+// 存在性，块内属性面零涉）。漂移形态：(1) .brand/.stats 删 pointer-events:
+// none——浮层带（顶部品牌/底部统计）拦截地图触摸，v6 撤页面 catch 后手势全
+// 靠组件自理（12/22 行注释双处明档「不拦截地图拖动」），浮层拦截=地图即首
+// 页交互死，编译期无感（css 属性不在 class 提取面，全门禁 grep 零命中实底）；
+// (2) .map 删 width/height 100%——absolute 无尺寸收缩不定（2771 只锁
+// position: absolute 一半，塌陷面零涉）。判据四条 [^}]* 否定类同块语义一次
+// 锁（r208 形制）。零新增读取：wxss 为 1981 既有变量。容忍面记注释：.accent
+// 色值/字号/间距/text-shadow 投影值面不锁（视觉调优合法漂移，超最小面）；
+// pointer-events 改 auto=失配红 loud（穿透设计变更该红）。
+ok("S4 index.wxss overlay pass-through",
+   /\.brand \{[^}]*pointer-events: none/.test(wxss) &&
+   /\.stats \{[^}]*pointer-events: none/.test(wxss) &&
+   /\.map \{[^}]*width: 100%/.test(wxss) &&
+   /\.map \{[^}]*height: 100%/.test(wxss),
+   "浮层拦截地图手势或地图尺寸塌——穿透/铺底断");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7540,8 +7556,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 378,
-     "ok 调用行总数缩水（下界 378，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 379,
+     "ok 调用行总数缩水（下界 379，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7718,8 +7734,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 380,
-     "运行时登记断言执行总数缩水（下界 380，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 381,
+     "运行时登记断言执行总数缩水（下界 381，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
