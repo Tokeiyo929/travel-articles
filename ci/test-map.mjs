@@ -6127,6 +6127,23 @@ for (const d of fs.readdirSync(path.join(MP, "pages"), { withFileTypes: true }))
 for (const m of appCss.replace(/url\([^)]*\)/g, "").matchAll(/\.([A-Za-z_][A-Za-z0-9_-]*)/g))
   if (!usedAll.has(m[1])) deadCss.push(`app.wxss .${m[1]}`);
 ok("S4 wxss dead rule inventory", deadCss.length === 0, deadCss.join(","));
+// r208: app.wxss page 元素选择器+keyframes 帧接线（r44/r45 双向对账池含
+// appCss，但 .token 提取面只抓点前缀选择器——上方注释自证 page 元素选择器
+// 与 @keyframes 帧名「天然不在提取面」=盲区）。漂移形态：(1) page 全局版式
+// 块删/值漂——米白底/墨色字/Noto 衬线断（r151 锁的是 app.json window 窗口层
+// backgroundColor，内容区 page 层第二源零锁，双源单点漂移=同值互锁）；(2)
+// @keyframes fadein 与 .fade-in 的 animation: fadein 引用失配——淡入动画
+// css 编译期静默失效。零新增读取：appCss 为 r44 块顶层既有变量，判据纯内存
+// regex 单 ok（r207 形制）。容忍面记注释：backgroundTextStyle/fadein 关键帧
+// 内部百分比与 transform 值面不锁（动画曲线调优合法漂移，超最小面）；.kicker/
+// .accent 值面由 .token 对账兜存在性不锁具体色值。
+ok("S4 app.wxss page frame contract",
+   /^page \{$/m.test(appCss) &&
+   appCss.includes("background: #f8f4ec;") &&
+   appCss.includes('font-family: "Noto Serif SC"') &&
+   /@keyframes fadein/.test(appCss) &&
+   /\.fade-in \{[^}]*animation: fadein/.test(appCss),
+   "page 版式块漂移或 fadein 帧接线断");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7497,8 +7514,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 375,
-     "ok 调用行总数缩水（下界 375，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 376,
+     "ok 调用行总数缩水（下界 376，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7675,8 +7692,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 377,
-     "运行时登记断言执行总数缩水（下界 377，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 378,
+     "运行时登记断言执行总数缩水（下界 378，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
