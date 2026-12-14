@@ -5363,6 +5363,25 @@ for (const cf of ["index.css", "trip.css", "vendor/fontawesome/all.min.css"]) {
 }
 ok("S3 site css brace/comment integrity", r161CssBad.length === 0, r161CssBad.join("; "));
 
+// r162: webfonts 字体魔数面（r153 媒体魔数族第 2 族）——全站 fontawesome 图标
+// 由这四族字体渲染，r56 只咬存在性（改名/漏入库），本体字节无人咬：woff2 被
+// 半截下载/压缩工具截断/手工清理误伤时浏览器仅 console 一条字体加载警告、
+// 图标全站豆腐块化，css 本体照常 200（r56/r161 均绿）编译期无感。机制：
+// readdirSync 清单（增删字体自动跟随，v4compatibility 同族收编）逐文件按扩展
+// 名咬头四字节——.woff2=wOF2、.ttf=sfnt version 1.0（00 01 00 00）；只咬头
+// 四字节，尾部/体内字节变化容忍（EQ 探针自证），不锁 size 数字（锁死型假红）
+const r162FontBad = [];
+const r162FontDir = path.join(ROOT, "vendor/fontawesome/webfonts");
+for (const f of fs.readdirSync(r162FontDir).filter((f) => /\.woff2$|\.ttf$/.test(f))) {
+  const b = fs.readFileSync(path.join(r162FontDir, f));
+  if (f.endsWith(".woff2")) {
+    if (b.length < 4 || b.slice(0, 4).toString("latin1") !== "wOF2") r162FontBad.push(`${f} 非法 woff2 头`);
+  } else if (b.length < 4 || b[0] !== 0 || b[1] !== 1 || b[2] !== 0 || b[3] !== 0) {
+    r162FontBad.push(`${f} 非法 ttf 头`);
+  }
+}
+ok("S3 webfonts magic", r162FontBad.length === 0, r162FontBad.join(", "));
+
 // r57: CSS var() 使用⊆定义（站页 index.css/trip.css 各自独立对账）——var 未定义
 // 时该声明整条无效、渲染静默空（回退值缺省形态编译期无感）；var(--X) 引用跨文件
 // （vendor）不在面内，fontawesome 自带 :root 自洽不属本站契约。剥块注释再提取
