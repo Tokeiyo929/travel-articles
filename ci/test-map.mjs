@@ -4168,6 +4168,31 @@ ok("S3 CI trigger surface covers gate surface", missingTriggers.length === 0,
   ok("S3 workflow yml structure", wfStructBad.length === 0, wfStructBad.join(" | "));
 }
 
+// r181: rebuild-site.yml 管道 run 步骤存在轴（r124 只咬「在位的 run 行」——
+// existsSync 对整行删除天然免疫，matchAll 剩余行照常全绿；r152 监视/收集/push
+// 行独立对账不受 step 删除影响；r36 paths 轴/r167 结构轴不触 run 面——四轴全
+// 过判空实证）。漂移形态=手工精简 yml 删任一管道步骤，CI 照跑绿：rebuild 删→
+// 产物不重建、回推零 diff 永假绿（r76 静默绿的 CI 步骤级版）；build 删→
+// articles.js 滞留旧版照常入库；gate 删→门禁零执行（兜底核心失守，r124 注释
+// 「门禁静默失守」的存在轴反面——值面全绿、守卫缺席）。机制：三 token 子串按
+// run: 行扫描各须有落点（不锁全行字面——flag/引号/参数重排容忍型，EQ 纪律同
+// r152 集合不锁序列）；run: | 多行块无脚本 token 不在面内（块内行不以 run:
+// 起头，与 r124 同面同界）；wf 空串（文件缺失）由 r124 paths 前缀盘面断言咬，
+// 本断言豁免防双红（r167 同款先例）。
+{
+  const runLack = [];
+  if (wf) {
+    for (const need of ["create_trip.py", "miniprogram/build.js", "ci/test-map.mjs"]) {
+      const hit = wf.split("\n").some((l) => {
+        const t = l.trimStart();
+        return t.startsWith("run: ") && t.includes(need);
+      });
+      if (!hit) runLack.push(need);
+    }
+  }
+  ok("S3 ci workflow run steps", runLack.length === 0, runLack.length ? "run 步骤缺失: " + runLack.join(",") : "");
+}
+
 // ---- S3 site page asset wiring (r33) ----
 // 页面壳引用实存守卫：index.html/trip*.html 引用的本地 css/js/favicon/数据 md、
 // 以及 md 正文引用的本地图片，任何一个改名或漏入库，此前的门禁全绿但线上批量
