@@ -6393,6 +6393,18 @@ ok("S4 trip.css h2 leftline contract",
    /#markdown-content h2 \{[^}]*border-left: 4px solid var\(--accent\)/.test(tripCssTxt) &&
    /#markdown-content h2 \{[^}]*padding-left: 14px/.test(tripCssTxt),
    "小节左线断——游记版式核心标记消失流水化");
+// r227: trip.css 正文排版契约（p 段落间距+列表缩进阅读主线，r211-r226
+// 收录清单零涉——#markdown-content p / ul,ol 块全门禁零命中实底）。
+// 漂移形态：(1) p 删 margin: 0 0 1.4em——段落全贴死正文密不透风阅读节奏
+// 崩；(2) ul,ol 删 padding-left: 1.6em——列表顶格与正文混排层级消失。
+// 两词面全文件各唯一（p 简写与 ul/ol margin-bottom: 1.4em 属性形态不
+// 同不误中）。node 预检两判据 true 实测。编译期无感（css 属性不在 class
+// 提取面）。容忍面记注释：p/ul 字号与 li margin-bottom 间距调优不锁（超
+// 最小面）。
+ok("S4 trip.css body typography contract",
+   /#markdown-content p \{[^}]*margin: 0 0 1\.4em/.test(tripCssTxt) &&
+   /#markdown-content ul, #markdown-content ol \{[^}]*padding-left: 1\.6em/.test(tripCssTxt),
+   "正文排版断——段落贴死或列表顶格阅读崩");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7774,8 +7786,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 394,
-     "ok 调用行总数缩水（下界 394，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 395,
+     "ok 调用行总数缩水（下界 395，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7952,8 +7964,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 396,
-     "运行时登记断言执行总数缩水（下界 396，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 397,
+     "运行时登记断言执行总数缩水（下界 397，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
