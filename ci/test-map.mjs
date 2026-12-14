@@ -1291,6 +1291,57 @@ ok("S1 md media format magic", mdMediaFmtOk, mdMediaFmtBad);
   const nojOk = fs.existsSync(fp);
   ok("S3 .nojekyll pages contract", nojOk, nojOk ? "" : "缺失：Pages 将跑 Jekyll 转换带 frontmatter 的 trip*.md 撞壳页");
 }
+// r168: .gitignore 双面（安全豁免条目存在锁 + 条目×tracked 冲突检查）。此前 grep
+// 实证零断言：ci/test-map.mjs 对 .gitignore 本体零提及（5608 gitignored 是注释、
+// 5856 packOptions.ignore 是上传包排除清单、6651 upload ignores 是 CLI 参数——
+// 三个同形词全是别的面；'ignored|checkIgnore|ls-files' 二轮 grep 亦零断言）。
+// 消费面 = r163 nojekyll 同族「发布链路默认值」：①安全豁免条目（ci/profiles/*.key
+// 上传私钥、/.local/ 本机档案、ci/output|out/ 产物、.zcode/ 会话态、node_modules/、
+// materials/tracks/_raw_days_cache.json 抽稀缓存）任一被删→下次该文件 git add -A
+// 入公开仓（私钥泄露/本机档案上线），手工清理 gitignore 删行编辑期零感，git status
+// 才显形；②条目×tracked 冲突（glob 简译正则：** 通配段、* 单段、? 单字符，含 /
+// 条目根锚定、无 / 任意层级——git 语义）非零命中=条目比库宽：意图忽略却已 tracked，
+// 后续同名新文件被静默跳过 add、push 后远端缺文件本地全绿（[[probe-must-reach-
+// the-gate]] 的 git 版：门禁只吃 checkout 树）。现态实测 863 tracked×18 条目零冲
+// 突、七条目全在，两面可咬。容忍型：注释/空行/否定 ! 行（不吞）/新增条目不假红。
+// git ls-files 子进程失败（git 不可用）照红——不可知库态宁红勿绿。
+{
+  let giOk = true, giBad = "";
+  let raw = "";
+  try { raw = fs.readFileSync(path.join(ROOT, ".gitignore"), "utf8"); } catch { giOk = false; giBad = ".gitignore 缺失"; }
+  if (giOk) {
+    raw = raw.replace(/^\uFEFF/, "");
+    const eff = raw.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#") && !l.startsWith("!"));
+    const need = ["ci/profiles/*.key", "/.local/", "ci/output/", "ci/out/", ".zcode/", "node_modules/", "materials/tracks/_raw_days_cache.json"];
+    const miss = need.filter((k) => !eff.includes(k));
+    if (miss.length) { giOk = false; giBad = "安全豁免条目缺失: " + miss.join(","); }
+    if (giOk) {
+      let tracked = [];
+      try {
+        tracked = require("child_process").execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
+      } catch (e) { giOk = false; giBad = "git ls-files 失败: " + String(e).slice(0, 60); }
+      if (giOk) {
+        const ESC = /[.+^${}()|[\]\\]/;
+        const toRe = (p) => {
+          const body = p.endsWith("/") ? p.slice(0, -1) : p;
+          let r = "";
+          for (let i = 0; i < body.length; i++) {
+            const c = body[i];
+            if (c === "*") { if (body[i + 1] === "*") { r += ".*"; i++; if (body[i + 1] === "/") i++; } else r += "[^/]*"; }
+            else if (c === "?") r += "[^/]";
+            else r += ESC.test(c) ? "\\" + c : c;
+          }
+          return body.includes("/") ? new RegExp("^" + r + "$") : new RegExp("(^|/)" + r + "$");
+        };
+        outer: for (const p of eff) {
+          const re = toRe(p);
+          for (const t of tracked) if (re.test(t)) { giOk = false; giBad = "gitignore 条目命中 tracked: " + p + " <- " + t; break outer; }
+        }
+      }
+    }
+  }
+  ok("S3 .gitignore key entries + tracked conflict", giOk, giBad);
+}
 let mdJsSetOk = true, mdJsSetBad = "";
 for (const t of DB.trips || []) {
   const m = mdMedia[String(t.id)];
