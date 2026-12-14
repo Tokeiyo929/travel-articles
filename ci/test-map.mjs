@@ -2704,6 +2704,48 @@ else
   }
 ok("S3 index catch emptyTip feedback", catchTipBad === "", catchTipBad);
 
+// r113: 站页 index.js 空列表分支 empty-trips 提示行为级对账（成功路径零数据的唯一
+// 用户可见出口）。if (!trips.length) 分支是 trips.json 拉到但数组为空时首页唯一
+// 反馈：emptyTip.hidden = false 删后空配置页零提示（tip 恒 hidden、卡片列表空——
+// 用户白屏不知是空还是挂）、条件反转则非空配置直接早退（首页卡片永不渲染、灾难
+// 可见面）、false 字面量漂移（如串 "false"）真实 DOM 赋真值强制 hidden——编译期
+// 无感（r91 只咬 catch 错误反馈面 hidden+错误前缀文案、r88 只咬 stat-places、
+// r90 只咬卡片装配——空列表成功路径唯本断言咬）。行为级双态对账：case1 空数组
+// →hidden 显形且 textContent 不写（默认文案「手帖还在路上……」留 HTML 原文——
+// 有人把 catch 的 textContent 写法抄进本分支即红）、case2 非空数组→零写不动
+// （hidden 恒 true）。机制：头锚 if (!trips.length) { split 计数=1 唯一性先证、
+// 行尾 String.fromCharCode(10) 收口（r105 教训零反斜杠）、体特征 startsWith(头锚)
+// 结构先证防提空行（不与行为字面量同串——r113 探针实锤：includes("emptyTip.hidden
+// = false") 体特征与 A/C/D 变异面同串必被打掉，红走锚面假红非行为面），eval 改装
+// (emptyTip, trips) => { 行体 }（两自由变量参数遮蔽），
+// mock tip {hidden:true, textContent:默认文案}，gate 内实跑双态 JSON.stringify
+// 全串比对，任一漂移报文带 got 直指，提取失败/eval 异常 try/catch 转 emptyTipBad
+// 直指。锚纪律（[[anchor-count-extraction-only]]）：头锚+行尾+体特征三元组，
+// 体内行不设字面锚——行为由双态序列咬。
+let emptyTipBad = "";
+try {
+  const etH = "if (!trips.length) {";
+  if (idxSrc.split(etH).length - 1 !== 1) throw new Error("空列表分支头不唯一");
+  const etI = idxSrc.indexOf(etH);
+  const etNL = String.fromCharCode(10);
+  const etJ = idxSrc.indexOf(etNL, etI);
+  if (etJ < 0) throw new Error("空列表分支行尾未找到");
+  const etLine = idxSrc.slice(etI, etJ).trim();
+  if (!etLine.startsWith(etH)) throw new Error("空列表分支体特征缺失");
+  const etF = eval("((emptyTip, trips) => { " + etLine + " })");
+  const t1 = { hidden: true, textContent: "手帖还在路上……" };
+  etF(t1, []);
+  const t2 = { hidden: true, textContent: "手帖还在路上……" };
+  etF(t2, [{ title: "x" }]);
+  const got = JSON.stringify(t1) + "|" + JSON.stringify(t2);
+  if (got !== '{"hidden":false,"textContent":"手帖还在路上……"}|{"hidden":true,"textContent":"手帖还在路上……"}') {
+    emptyTipBad = "空列表提示漂移: " + got;
+  }
+} catch (e) {
+  emptyTipBad = "空列表分支 eval 异常: " + e.message;
+}
+ok("S3 index empty-trips tip", emptyTipBad === "", emptyTipBad);
+
 // r92: 站页 trip.js showError 错误反馈三件套行为级对账（trip 详情页错误路径唯
 // 一用户可见出口，r91 首页 emptyTip 的姊妹面、对象独立）。trip 页 md 加载失败
 // 时 showError 是唯一用户可见反馈：loading.hidden = true 删后遮罩不撤（转圈不
