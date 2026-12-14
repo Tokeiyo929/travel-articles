@@ -265,6 +265,59 @@ ok("S0 wgs2gcj overseas anchor exempt", GOS[0] === 34.6937 && GOS[1] === 135.502
 const GMS = WG.wgs2gcj ? WG.wgs2gcj(55.606, 37.288) : [0, 0];
 ok("S0 wgs2gcj out-of-bbox passthrough", GMS[0] === 55.606 && GMS[1] === 37.288);
 
+// r140: wgs2gcj 三内部函数簇行为级对账（transformLat/transformLng 多项式+三角级数、
+// inOverseasAnchor 境外锚点圆豁免——GCJ02 贴街契约的数学核心，模块只导出 wgs2gcj，
+// 内部体此前零行为断言 grep 实证；出口三样张（r-早期 S0 国内偏移/大阪豁免/莫斯科
+// bbox 直通）只覆盖三个坐标点，多项式系数/三角级数子项/锚点圆 km 阈值在其他坐标
+// 下漂移静默同漂即轨迹离街）。九子面：Lat 常数面（transformLat(0,0)=-100 精确——
+// 全子项归零零三角噪声）+Lng 常数面（300 同理）+Lat 三角级数面（(1,2) 实算
+// 29.9818... 容差 1e-6——系数级漂移产生 0.1~100 级差远超容差，libm 跨平台 1ulp
+// 噪声 2e-16 量级远小于容差）+Lng 三角级数面（(3,1)=438.887... 同理）+x/y 角色
+// 非对称面（lat(1,2)≠lat(2,1)——Lat 主导 y 系数 3、Lng 主导 x 系数 1，同参对调
+// 即漂）+锚点圆命中面（东京锚纬+0.05≈5.5km true）+未命中面（+0.5≈55.3km false、
+// 北京境内 false）+dx 经向 cos 平均纬度缩放+km 阈值边界双咬面（同纬东京锚经度
+// +0.44≈39.8km 边界内 true / +0.45≈40.7km 边界外 false——cos 被去除则 0.44×
+// 111.32=49km 翻红，km 阈值漂移亦翻红）+多锚点遍历面（符拉迪沃斯托克锚内经度
+// +0.2≈18km true——非只查首锚）。注入形：四段提取 OVERSEAS_ANCHORS 定义+三函数
+// 体（模块只导出 wgs2gcj，内部体须文本提取 eval），eval (Math)=> 包装传真实
+// Math 形参遮蔽（三函数仅依赖 Math 与锚点数组零其他自由变量）；三体特征锚
+// sin(y*PI)+40*sin(y/3（Lat y 版唯一）/150*sin(x/12（Lng 150 系数唯一）/for
+// const a of（inOA 遍历行——A/B/C 落点在 Lat/Lng 首行、D/EQ 落点在 inOA dx/dy
+// 行，均不在锚行，r133/r137 锚行教训内化）。冻结样张 node 实算锁死。
+try {
+  const wjs = fs.readFileSync(path.join(MP, "wgs2gcj.js"), "utf8");
+  if (wjs.split("(20 * Math.sin(y * Math.PI) + 40 * Math.sin((y / 3)").length - 1 !== 1) throw new Error("Lat 体特征锚计数漂移");
+  if (wjs.split("(150 * Math.sin((x / 12) * Math.PI)").length - 1 !== 1) throw new Error("Lng 体特征锚计数漂移");
+  if (wjs.split("for (const a of OVERSEAS_ANCHORS)").length - 1 !== 1) throw new Error("inOA 体特征锚计数漂移");
+  const wCut = (head, close) => {
+    const h = wjs.indexOf(head);
+    const j = wjs.indexOf(close, h);
+    if (h < 0 || j < 0) throw new Error("提取锚缺失: " + head);
+    return wjs.slice(h, j + close.length);
+  };
+  const wOA = wCut("const OVERSEAS_ANCHORS = [", "];");
+  const wInOA = wCut("function inOverseasAnchor(lat, lng) {", "\n}");
+  const wLat = wCut("function transformLat(x, y) {", "\n}");
+  const wLng = wCut("function transformLng(x, y) {", "\n}");
+  const F = eval("((Math) => { " + wOA + " " + wInOA + " " + wLat + " " + wLng + " return { transformLat, transformLng, inOverseasAnchor }; })")(Math);
+  let wBad = "";
+  const wEps = 1e-6;
+  if (F.transformLat(0, 0) !== -100) wBad += "[T1 Lat 常数漂移 got " + F.transformLat(0, 0) + " want -100]";
+  if (F.transformLng(0, 0) !== 300) wBad += "[T2 Lng 常数漂移 got " + F.transformLng(0, 0) + " want 300]";
+  if (Math.abs(F.transformLat(1, 2) - 29.98183814204033) > wEps) wBad += "[T3 Lat 三角级数漂移 got " + F.transformLat(1, 2) + "]";
+  if (Math.abs(F.transformLng(3, 1) - 438.887282074401) > wEps) wBad += "[T4 Lng 三角级数漂移 got " + F.transformLng(3, 1) + "]";
+  if (F.transformLat(1, 2) === F.transformLat(2, 1)) wBad += "[T5 x/y 角色非对称漂移 got " + F.transformLat(1, 2) + "/" + F.transformLat(2, 1) + "]";
+  if (F.inOverseasAnchor(35.7262, 139.6503) !== true) wBad += "[T6 东京锚内 5.5km 误判 false]";
+  if (F.inOverseasAnchor(36.1762, 139.6503) !== false) wBad += "[T7 东京锚外 55.3km 误判 true]";
+  if (F.inOverseasAnchor(39.9042, 116.4074) !== false) wBad += "[T8 北京境内误判 true]";
+  if (F.inOverseasAnchor(35.6762, 139.6503 + 0.44) !== true) wBad += "[T8a 经向 cos 缩放边界内 39.8km 误判 false——cos 或 111.32 漂移]";
+  if (F.inOverseasAnchor(35.6762, 139.6503 + 0.45) !== false) wBad += "[T8b km 阈值边界外 40.7km 误判 true]";
+  if (F.inOverseasAnchor(43.1155, 131.8855 + 0.2) !== true) wBad += "[T9 符拉锚内 18km 误判 false——多锚点遍历面]";
+  ok("S0 wgs2gcj internal transforms", wBad === "", wBad);
+} catch (e) {
+  ok("S0 wgs2gcj internal transforms", false, String(e));
+}
+
 // ---- S1 data contract ----
 const DB = require(path.join(MP, "data", "articles.js"));
 // 性能预算门禁（r16）：小程序主包 2MB 硬上限，articles.js 是最大件且随 trip 补录
