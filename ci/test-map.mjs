@@ -1179,6 +1179,23 @@ ok(
 {
   const artPath = path.join(MP, "data", "articles.js");
   const artBefore = fs.readFileSync(artPath, "utf8");
+  // r184（对标 TS ci.yml test job「git add . + git diff --staged --exit-code」纪律直译：
+  // 测量过程自身不得改 tracked files；React sizebot 同型 problem→exit 1）：门禁自身
+  // 是工作区写手——本块 execFileSync 复跑 build.js 落盘 articles.js，finally 回写
+  // 提交版，「绿跑零污染」此前只靠 restore 自觉零断言咬。restore 写错路径/漏回写/
+  // build.js 未来新增产物文件落 miniprogram/data（r76 只对账 articles.js 单文件，
+  // 新文件 untracked 零断言咬；yml 回推步骤 git add miniprogram/data 无条件暂存
+  // untracked=静默入库）任一发生即静默污染。断言：块执行前后 git status
+  // --porcelain -uall 范围快照逐字节相等——范围=回推四根（trip*.html/
+  // trips-config.json/sitemap.xml/miniprogram/data，恰是「绿跑后无条件 git add」
+  // 的暂存面，-uall 显式压过 status.showUntrackedFiles 配置防豁口回潮）；untracked
+  // 计入，新增产物文件正是 untracked 形态。本地发布流树脏（成稿未提交先跑门禁，
+  // [[publish-without-confirmation]]）不误伤：脏行前后两现等价照绿，只咬门禁自身
+  // 新增漂移。git 在门禁内已有先例（1332 行 ls-files），execFileSync 同类零新依赖。
+  const wsPaths = ["trip*.html", "trips-config.json", "sitemap.xml", "miniprogram/data"];
+  const wsGit = () => require("child_process").execFileSync("git", ["status", "--porcelain", "-uall", "--", ...wsPaths], { cwd: ROOT, encoding: "utf8" });
+  let wsBefore = null, wsAfter = null, wsErr = "";
+  try { wsBefore = wsGit(); } catch (e) { wsErr = String((e && e.message) || e).slice(0, 200); }
   let artAfter = null;
   let buildErr = null;
   try {
@@ -1190,6 +1207,10 @@ ok(
     fs.writeFileSync(artPath, artBefore);
   }
   ok("S1 articles.js rebuild zero diff", !buildErr && artBefore === artAfter, buildErr || "rebuild diverges from committed articles.js");
+  if (wsErr === "") {
+    try { wsAfter = wsGit(); } catch (e) { wsErr = String((e && e.message) || e).slice(0, 200); }
+  }
+  ok("S1 gate workspace unchanged", wsErr === "" && wsBefore !== null && wsBefore === wsAfter, wsErr || `before=${JSON.stringify(wsBefore)} after=${JSON.stringify(wsAfter)}`);
 }
 // 正文纯文本契约（r23）：渲染层 text 组件直插（rich-text 退役），正文字段残留
 // HTML 标签或 & 实体会被当源码文本渲染——产物全部 x/alt/cap 必须纯文本
