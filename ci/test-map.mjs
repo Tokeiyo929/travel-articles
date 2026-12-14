@@ -7155,6 +7155,43 @@ try {
   ok("S5 gate ok-name pairing", false, String(e));
 }
 
+// ---- r189 S5 gate fail-signal self-lock（门禁失败信号自锁：exit 码线路存在性）----
+// 消费端链两端已核——CI rebuild-site.yml `node ci/test-map.mjs` 与 CLI
+// upload-miniprogram.js runTestGate（execSync try/catch→throw）消费的都是 exit 码；
+// exit 码线路被拆=红门静默 0 退出、两端消费面全数假绿。r150 十三场景只锁 upload 脚本
+// 自身尾行 exit(1)（另一文件另一面）；r188 崩溃网的显式 exit(1)（其注释明文本轴最危险
+// 面）只被探针一次性验证，未来重构漂移零持久覆盖——真增量=门禁自身失败信号线路。
+// 机制=自读源码行锚存在性（mirror S5 pairing 自读同源），不选递归跑门禁：崩溃态 exit 1
+// 已由 r188 探针 A/B PIPESTATUS 实测，递归复跑（含 r76 build 复跑）过重且引自递归风险；
+// 本锁只咬「信号线路被拆」，不咬「信号语义错」（exit 码被误消费属消费端 fixture 域）。
+// 行锚防自噬（r162 Why-2 教训同源）：断言行内字面量不入锚——四条 regex 全 ^ 行首结构
+// 锚，自身源行以 const/if/else if 开头永不自匹配；②用注册行后 10 行窗近似「网内」，
+// 既躲 7085 TAIL fixture 字面量含 process.exit(1) 的全源 includes 陷阱（handler 重构后
+// 仍被 fixture 串喂绿），又容忍网体注释/行数小幅增长。四入口：①网注册行 ②网内显式
+// process.exit(1);（注册监听后 Node 不再默认崩溃退出，缺=崩溃态 exit 0 假绿——r188
+// 探针 A 实锤面）③summary process.exitCode = 1;（常规失败路径信号）④CRASH 红行标签
+// 行锚（「  - 名 | 详情」格式契约，探针过滤器 r144 族依赖）。
+try {
+  const selfSrc = fs.readFileSync(path.join(HERE, "test-map.mjs"), "utf8");
+  const lines = selfSrc.split("\n");
+  const bad = [];
+  const regIdx = lines.findIndex((l) => /^ *process\.on\("uncaughtException"/.test(l));
+  if (regIdx < 0) {
+    bad.push("崩溃网注册行 process.on(uncaughtException) 缺——未知 throw 零兜底");
+  } else if (!lines.slice(regIdx + 1, regIdx + 11).some((l) => /^ *process\.exit\(1\);/.test(l))) {
+    bad.push("崩溃网内无显式 process.exit(1);——注册监听后 Node 不再默认崩溃退出，缺=崩溃态 exit 0 假绿（r188 最危险面）");
+  }
+  if (!lines.some((l) => /^ *process\.exitCode = 1;/.test(l))) {
+    bad.push("summary 失败路径 process.exitCode = 1; 缺——红门静默 0 退出");
+  }
+  if (!lines.some((l) => /^ *fails\.push\("gate: CRASH uncaughtException \| "/.test(l))) {
+    bad.push("CRASH 红行标签漂移——「  - 名 | 详情」格式契约破坏（探针过滤器 r144 族）");
+  }
+  ok("S5 gate fail-signal self-lock", bad.length === 0, bad.join("; "));
+} catch (e) {
+  ok("S5 gate fail-signal self-lock", false, String(e));
+}
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
