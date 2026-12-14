@@ -1420,6 +1420,16 @@ for (const c of visited) {
 }
 ok("S1 visited real lat/lng", vOK);
 ok("S1 visited no plane x/y/side", vNoXY);
+// label 值域锁（mirror journeys mode 三元值域同型）：map-data.js 分派唯一认
+// c.label === "below"，其余非空值（typo「belwo」/中文/新词）静默落默认 callout——
+// 重叠城对叠字回归无声无痕。新加坡/大阪 below 单点断言只锁既有两城的分派结果，
+// 未来新增重叠城对手填 label 错值零覆盖（r186 未来条目洞同型）；null/缺位合法
+// （默认 callout 分派），空串等杂值一并拒收
+let vLbl = true;
+for (const c of visited) {
+  if (c.label != null && c.label !== "below") vLbl = false;
+}
+ok("S1 visited label below-or-null", vLbl);
 const journeys = DB.journeys || [];
 ok("S1 journeys >= 20 legs", journeys.length >= 20, String(journeys.length));
 let jOK = true;
@@ -1709,8 +1719,8 @@ ok(
 ok(
   "S1 Singapore top-tier 32px label anchorY 18 anchorX 0",
   sgIdx.length === 1 && prodMarkers[sgIdx[0]].width === 32 && prodMarkers[sgIdx[0]].height === 32 &&
-    prodMarkers[sgIdx[0]].label.anchorY === 18 && prodMarkers[sgIdx[0]].label.anchorX === 0 &&
-    prodMarkers[sgIdx[0]].label.content === "新加坡"
+    prodMarkers[sgIdx[0]].label?.anchorY === 18 && prodMarkers[sgIdx[0]].label?.anchorX === 0 &&
+    prodMarkers[sgIdx[0]].label?.content === "新加坡"
 );
 // 标记尺寸分级（cairn sized by days）：width===height 且落三档集合；对拍用独立
 // 字面量档位逻辑（非 MD.sizeForDays 引用——回滚后引用是 undefined TypeError
