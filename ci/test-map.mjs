@@ -2062,6 +2062,50 @@ try {
     throw new Error("front-matter 解析漂移: got " + pfmGot);
 } catch (e) { pfmBad = e.message; }
 ok("S3 py build fm key norm", pfmBad === "", pfmBad);
+// r127: mp build.js buildTrip 卡片组装回退归一簇行为级对账（front-matter 解析后
+// 的消费面——r125/r126 是反序列化键归一姊妹、本轮是序列化产物组装头面：meta
+// 进 data 的 title 回退/cover abs+空串回退/spots split+trim+filter 三子面）。
+// 动机——行任一漂移编译期无感且 r76 rebuild 零 diff 静默绿（r125 同形盲区）：
+// 当前 6 篇 md title/cover/excerpt 全在、spots 无尾空段（grep 实证），三子面
+// 漂移后产物逐字节不变——r76 咬不到，唯未来篇目缺键/尾逗号踩中即炸（Title:
+// 缺→小程序卡片 title 退「手帖 N」静默；Cover: 缺→abs("") 空串路径拼 null 险
+// 面；spots "a, b," 尾空段→cards 图钉空位）。gate 内 buildTrip 行为零断言引
+// 用 grep 实证（唯 294 行 r76 注释自引用）——唯本断言咬。机制：ci/test-map
+// .mjs 新增 S3 mp build trip card norm（build.js 第二个行为级断言）：复用 r125
+// 的 mpBuildSrc 读取，头锚 function buildTrip(num) { split 计数=1 唯一性先证，
+// 顶层函数收口 indexOf("\n}") + slice(j+2)（体切片含收口大括号——CRLF 下 j 指
+// \n，j+1 恰排除 } 的坑先证，r125 体切片无需 +2、r127 整函数切片必须），体特
+// 征 includes("  return data;") 结构先证，eval 改装整函数注入七依赖（num 首参
+// 保留+fs/path/ROOT/parseFrontMatter/parseBlocks/abs/console 形参遮蔽全局——零
+// 自由变量），冻结样张 meta 缺 title/cover/excerpt 踩满回退簇+spots "a, b, x,"
+// 尾空段+blocks 冻结单块实跑，got = JSON.stringify(产物) 全串比对 {"id":1,
+// "title":"手帖 1","date":"D1","location":"LOC1","cover":"","spots":["a","b",
+// "x"],"excerpt":"","blocks":[...]}，任一漂移报文带 got 直指，提取失败/eval 异
+// 常 try/catch 转 btBad 直指（r125 bfmBad/r126 pfmBad 同词根族：b=build.js、
+// t=trip 卡片组装面）。锚纪律（[[anchor-count-extraction-only]]）：头锚+收口+
+// 体特征三元组，体内行不设字面锚——行为由冻结样张咬。
+const btH = "function buildTrip(num) {";
+let btBad = "";
+try {
+  if (mpBuildSrc.split(btH).length - 1 !== 1) throw new Error("buildTrip 头不唯一");
+  const btI = mpBuildSrc.indexOf(btH);
+  const btJ = mpBuildSrc.indexOf("\n}", btI);
+  if (btJ < 0) throw new Error("buildTrip 收口不匹配");
+  const btBody = mpBuildSrc.slice(btI, btJ + 2);
+  if (!btBody.includes("  return data;")) throw new Error("buildTrip 体特征漂移");
+  const btFn = eval("(" + btBody.replace(btH, "function buildTrip(num, fs, path, ROOT, parseFrontMatter, parseBlocks, abs, console) {") + ")");
+  const btGot = JSON.stringify(btFn(1,
+    { readFileSync: () => "MD" },
+    { join: (...a) => a.join("/") },
+    "ROOT",
+    () => ({ meta: { date: "D1", location: "LOC1", spots: "a, b, x," }, body: "BODY" }),
+    () => [{ t: "p", x: "P1" }],
+    (p) => p,
+    { log: () => {} }));
+  if (btGot !== '{"id":1,"title":"手帖 1","date":"D1","location":"LOC1","cover":"","spots":["a","b","x"],"excerpt":"","blocks":[{"t":"p","x":"P1"}]}')
+    throw new Error("trip 卡片组装漂移: got " + btGot);
+} catch (e) { btBad = e.message; }
+ok("S3 mp build trip card norm", btBad === "", btBad);
 // r58: trips-config trips[].date 格式对账——index.js 与 sitemap 都以该字符串为
 // 排序键（localeCompare 逐字符），非 YYYY-MM-DD 形态（2025-1-2/带时间/空）排序
 // 静默乱序；r32 是 lastmod 与 date 的值相等比较，不验 date 本身格式
