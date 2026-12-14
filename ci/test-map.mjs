@@ -2012,6 +2012,56 @@ try {
     throw new Error("front-matter 解析漂移: got " + bfmGot);
 } catch (e) { bfmBad = e.message; }
 ok("S3 mp build fm key norm", bfmBad === "", bfmBad);
+// r126: py create_trip.py parse_front_matter 键归一行为级对账（front-matter 反
+// 序列化 py 侧唯一出口——r125 mp build.js parseFrontMatter 的姊妹面，r117/r119
+// 姊妹面定式：单边收口不自动覆盖姊妹，r125 注释自证 py 面留后轮，本轮兑现）。
+// 动机——行任一漂移编译期无感且 r76 rebuild 零 diff 静默绿（r125 同形）：当前
+// 6 篇 md 键全小写、值零冒号（grep 实证），键 lower/键 strip/partition 首冒号
+// 三子面漂移后产物逐字节不变——r76 咬不到，唯未来篇目踩中即炸（Date: 大写→
+// meta.get("date") 空→sitemap lastmod/articles.js 卡片日期空；键带空格→同炸；
+// partition 被人「改 URL 兼容」成 rsplit 末冒号→URL 值截断+键吞 http 段）。
+// gate 内 py 侧解析行为零断言引用 grep 实证（唯 r125 注释自引用）——唯本断言
+// 咬。机制：门禁内 spawnSync("python", ["-c", 固定 harness]) 行为实跑（python
+// 是 r124 面 run: python create_trip.py 的既有 CI/本地依赖，非新引入；门禁另
+// 一 spawn 是 r76 mp build 沙盒）：头锚 def parse_front_matter(text): split 计
+// 数=1 唯一性先证，顶层函数收口 indexOf("\n\n\ndef ")（PEP8 两空行分节先证、
+// 体内无空行先证），体特征 includes("    return meta, body") 结构先证，体经
+// stdin 喂 harness exec("def _fm(text):" + body, g)（g={"re": re} 唯一自由名，
+// 调用走 g["_fm"] 不落模块全局），冻结样张 BOM+\r\n 开界+值内 URL 冒号+键带
+// 空格+无冒号行+无 FM 尾实跑（---\s*\n 贪吃连尾空行一并吃掉——base 实测
+// body="body line" 无前导 \n，冻结串照实），got = harness json.dumps({"m":
+// meta,"b":body}, separators=(",",":")) 全串比对 {"m":{"title":"T1","cover":
+// "https://c/x.jpg"},"b":"body line"}，任一漂移报文带 got 直指，spawn 失败/
+// exit 非 0/异常 try/catch 转 pfmBad 直指（r125 bfmBad 的 py 侧姊妹标识——
+// 同词根 p 前缀区分面：r125 咬 mp 构建侧、本轮咬 py 产物生成侧）。锚纪律
+// （[[anchor-count-extraction-only]]）：头锚+收口+体特征三元组，体内行不设
+// 字面锚——行为由冻结样张咬。
+const pfmH = "def parse_front_matter(text):";
+let pfmBad = "";
+try {
+  if (tplSrc.split(pfmH).length - 1 !== 1) throw new Error("parse_front_matter 头不唯一");
+  const pi = tplSrc.indexOf(pfmH);
+  const pj = tplSrc.indexOf("\n\n\ndef ", pi);
+  if (pj < 0) throw new Error("parse_front_matter 收口缺失");
+  const pbody = tplSrc.slice(pi + pfmH.length, pj);
+  if (!pbody.includes("    return meta, body")) throw new Error("parse_front_matter 体特征漂移");
+  const pHarness = [
+    "import sys, json, re",
+    'g = {"re": re}',
+    'exec("def _fm(text):" + sys.stdin.read(), g)',
+    'IN = "\\uFEFF---\\r\\nTitle : T1\\nCOVER: https://c/x.jpg\\nnoColon\\n---\\n\\nbody line"',
+    'meta, b = g["_fm"](IN)',
+    'print(json.dumps({"m": meta, "b": b}, ensure_ascii=False, separators=(",", ":")))',
+  ].join("\n");
+  const pr = require("child_process").spawnSync("python", ["-c", pHarness], { input: pbody, encoding: "utf8" });
+  if (pr.error) throw new Error("python spawn 失败: " + pr.error.message);
+  if (pr.status !== 0)
+    throw new Error("py harness exit " + pr.status + ": " + (pr.stderr || "").trim().split("\n").pop());
+  const pfmGot = pr.stdout.trim();
+  if (pfmGot !== '{"m":{"title":"T1","cover":"https://c/x.jpg"},"b":"body line"}')
+    throw new Error("front-matter 解析漂移: got " + pfmGot);
+} catch (e) { pfmBad = e.message; }
+ok("S3 py build fm key norm", pfmBad === "", pfmBad);
 // r58: trips-config trips[].date 格式对账——index.js 与 sitemap 都以该字符串为
 // 排序键（localeCompare 逐字符），非 YYYY-MM-DD 形态（2025-1-2/带时间/空）排序
 // 静默乱序；r32 是 lastmod 与 date 的值相等比较，不验 date 本身格式
