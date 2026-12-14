@@ -1260,6 +1260,23 @@ for (const f of fs.readdirSync(ROOT).filter((f) => /^trip\d+\.md$/.test(f))) {
 }
 for (const t of DB.trips || []) if (t.cover && !/^https?:/.test(t.cover)) mediaFmt(t.cover);
 ok("S1 md media format magic", mdMediaFmtOk, mdMediaFmtBad);
+// r154: favicon.svg 族魔数面——index/404/模板三页 link rel="icon"
+// type="image/svg+xml" 引用，r33 资产对账只咬存在性，字节不是 SVG 时浏览器按
+// image/svg+xml Content-Type 解析静默失败（tab 图标消失，无报错无感），r153
+// 同机制第 4 族。漂移形态=手工编辑破坏根元素、或错拿同名非 svg 内容入库（扩展
+// 名定族同 r153）。机制：SVG 族签名=根元素 <svg 前缀；容忍 BOM/前导空白与
+// <?xml 声明——三者均为合法 SVG 头形态（容忍型覆盖行，防格式假红）；只读头部
+// 不锁全文（XML 完整性超出族签名，同 r153 不锁整文件自证）；缺失豁免（存在性
+// 归 r33 资产对账管辖，不双染）。
+{
+  const fp = path.join(ROOT, "favicon.svg");
+  let svgOk = true, svgBad = "";
+  if (fs.existsSync(fp)) {
+    const head = fs.readFileSync(fp).slice(0, 64).toString("utf8");
+    if (!/^\uFEFF?\s*(?:<\?xml[\s\S]*?\?>\s*)?<svg[\s>]/.test(head)) { svgOk = false; svgBad = "内容不是 svg"; }
+  }
+  ok("S3 favicon.svg family magic", svgOk, svgBad);
+}
 let mdJsSetOk = true, mdJsSetBad = "";
 for (const t of DB.trips || []) {
   const m = mdMedia[String(t.id)];
