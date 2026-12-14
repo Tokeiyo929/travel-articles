@@ -1948,6 +1948,34 @@ const lastmodBad = expectLocs.filter((u) => {
   return sitemapMap[u] !== want;
 });
 ok("S3 sitemap lastmod == config dates", lastmodBad.length === 0, lastmodBad.join(","));
+// r124: CI workflow 引用活性对账（.github/workflows/rebuild-site.yml——门禁执行载体
+// 的自守面，r32 爬虫发现守卫的载体同层）：三子面任一漂移的形态都是「门禁静默失守」
+// ——branches 漂走 main 则 push 不触发（本地全绿、远端断言零执行，恰是 r36 注释
+// 自述兜底面的反面）；run 脚本改名则 CI 每 push 红 X 且守卫没跑（rebuild/门禁步骤
+// 悬空）；paths 删守护核心行则该文件的面在远端零执行（r36 注释「纯壳 push 不触发
+// 时断言在远端零执行」承诺的触发面收缩）。workflow 在 gate 内零断言引用 grep 实证
+// ——唯本断言咬。机制：无 yaml 依赖行级提取——branches: [..] 全文唯一（grep 先证
+// 1x），run: python|node 单行三 token（run: | 多行块无脚本 token 不在面内；\S+
+// 不限后缀——.mjs 不匹配 \.(?:py|js) 字面、r124-repro B 态实锤）；paths 条目引号
+// 字面全提（19 条先证），守护核心集 9 条逐字面必须出现（删行即红），每条静态前缀
+// 目录盘面存在（vendor/** 取目录段、trip*.md 取 '.'——glob 条目不落文件校验）。
+// 变异锚纪律（r110-D）：探针锚 run: 行前缀——顶部注释 `node miniprogram/build.js`
+// 是首现，裸串 replace 打在注释上 run 行未动（r124-repro B 态首版假红实锤）
+const wfPath = path.join(ROOT, ".github", "workflows", "rebuild-site.yml");
+const wf = fs.existsSync(wfPath) ? fs.readFileSync(wfPath, "utf8") : "";
+const wfBad = [];
+const wfBranches = (wf.match(/branches:\s*\[([^\]]*)\]/) || [])[1] || "";
+if (!wfBranches.split(",").map((s) => s.trim()).includes("main")) wfBad.push(`触发分支不含 main: got [${wfBranches.trim()}]`);
+for (const m of wf.matchAll(/run: (?:python|node) (\S+)/g))
+  if (!fs.existsSync(path.join(ROOT, m[1]))) wfBad.push(`run 引用盘面缺失: ${m[1]}`);
+const wfPathEntries = [...wf.matchAll(/^\s*-\s+"([^"]+)"\s*$/gm)].map((m) => m[1]);
+for (const need of ["trip*.md", "create_trip.py", "miniprogram/build.js", "ci/test-map.mjs", ".github/workflows/rebuild-site.yml", "visited-cities.json", "journeys.json", "index.html", "trip.js"])
+  if (!wfPathEntries.includes(need)) wfBad.push(`paths 缺守护核心: ${need}`);
+for (const p of wfPathEntries) {
+  const dir = p.split("/").slice(0, -1).join("/") || ".";
+  if (!fs.existsSync(path.join(ROOT, dir))) wfBad.push(`paths 前缀盘面缺失: ${p}`);
+}
+ok("S3 ci workflow liveness", wfBad.length === 0, wfBad.join(","));
 // r58: trips-config trips[].date 格式对账——index.js 与 sitemap 都以该字符串为
 // 排序键（localeCompare 逐字符），非 YYYY-MM-DD 形态（2025-1-2/带时间/空）排序
 // 静默乱序；r32 是 lastmod 与 date 的值相等比较，不验 date 本身格式
