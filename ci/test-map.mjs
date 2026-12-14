@@ -2482,6 +2482,47 @@ try {
   if (dpGot4 !== JSON.stringify([[0, 0], [0.01, 0.01]])) throw new Error("端点保留漂移: got " + dpGot4);
 } catch (e) { dpBad = e.message; }
 ok("S3 mp build dpSimplify geometry", dpBad === "", dpBad);
+// r134: mp build.js distM 度平面距离核心簇行为级对账（四个阈值公共底座——
+// visited 40km 就近落城 r131 / merge 700m r132 / splitByJump 50km r132 /
+// dpSimplify eps 600m r133 全部经 distM 计距，一步漂移四阈值静默同漂；r133
+// 仅以真 distM 注入保 dpSimplify 换算保真，其自身函数体此前零行为断言）。
+// 五子面：kx=111320×cos(平均纬度) 度→米换算随纬度余弦缩放（赤道 111320 /
+// 纬 60° 缩半 55660——常数化即漂）+平均纬度 (a[0]+b[0])/2（单端 a[0] 在跨纬
+// 样张漂约 500m）+dx=Δlng×kx 经向分量（除以 kx 即漂）+dy=Δlat×110540 纬向
+// 固定系数（经线距离各纬度恒定，不随 cos 缩放——翻倍即漂）+sqrt 欧氏合成
+// （对角样张 156877，去 dx/dy 任一分量即漂）。冻结七样张全走数值容差比对
+// （0.5m 上限吃 FP 噪声 ~2e-3m 量级），真值先行 node 实算冻结；零位移样张
+// 恒 0，对称性样张 distM(a,b)===distM(b,a)（加法交换+平方偶函数，midlat
+// 单端化即破）。机制同 r133 定式：头锚 function distM(a, b) { 唯一性先证到
+// 收口 indexOf("\n}")+slice 整区域切片（r130/r131/r132/r133 定式），体特征
+//   return Math.sqrt(dx * dx + dy * dy);
+// 三元组咬合成语义，体内行不设字面锚——行为由冻结样张咬。distM 零外部依赖，
+// eval IIFE 直接 return distM（r130 同形），单调用装样张序列逐张比对；
+// bdmNear 以 Number.isFinite 前置守 NaN 静默通过。bdmBad/r125 bfmBad/r127
+// trBad/r128 pbBad/r129 btpBad/r130 bjBad/r131 bvBad/r132 trBad/r133 dpBad
+// 同词根族：b=build.js、dm=distM 面。
+const bdmH = "function distM(a, b) {";
+let bdmBad = "";
+try {
+  if (mpBuildSrc.split(bdmH).length - 1 !== 1) throw new Error("distM 头不唯一");
+  const bdmI = mpBuildSrc.indexOf(bdmH);
+  const bdmJ = mpBuildSrc.indexOf("\n}", bdmI);
+  if (bdmJ < 0) throw new Error("distM 收口不匹配");
+  const bdmBody = mpBuildSrc.slice(bdmI, bdmJ + 2);
+  if (!bdmBody.includes("  return Math.sqrt(dx * dx + dy * dy);")) throw new Error("distM 体特征漂移");
+  const bdmFn = eval("(function () { " + bdmBody + " return distM; })")();
+  const bdmNear = (got, want, tag) => {
+    if (!Number.isFinite(got) || Math.abs(got - want) > 0.5) throw new Error(tag + ": got " + got);
+  };
+  bdmNear(bdmFn([0, 0], [0, 1]), 111320, "赤道经向 1°");
+  bdmNear(bdmFn([60, 0], [60, 1]), 55660.000000000015, "纬 60° 经向缩半");
+  bdmNear(bdmFn([0, 0], [1, 0]), 110540, "纬向 1° 固定系数");
+  bdmNear(bdmFn([40, 0], [50, 1]), 1108199.0936650326, "平均纬度缩放");
+  bdmNear(bdmFn([0, 0], [1, 1]), 156876.6722886003, "对角合成");
+  bdmNear(bdmFn([31.23, 121.47], [31.23, 121.47]), 0, "零位移");
+  bdmNear(bdmFn([40, 0], [60, 1]), bdmFn([60, 1], [40, 0]), "对称性");
+} catch (e) { bdmBad = e.message; }
+ok("S3 mp build distM planar distance", bdmBad === "", bdmBad);
 // r58: trips-config trips[].date 格式对账——index.js 与 sitemap 都以该字符串为
 // 排序键（localeCompare 逐字符），非 YYYY-MM-DD 形态（2025-1-2/带时间/空）排序
 // 静默乱序；r32 是 lastmod 与 date 的值相等比较，不验 date 本身格式
