@@ -4089,6 +4089,25 @@ for (const [vf, ident] of [["vendor/marked.umd.js", "marked"], ["vendor/purify.m
 }
 ok("S3 vendor js compile + identity", vendorBad.length === 0, vendorBad.join(", "));
 
+// r159: 站页自有 js 整文件语法完整性（r158 机制第 2 族）——站页既有对账全是
+// 片段级：r82/r83/r92/r120 在 gate 内 eval trip.js 提取的函数体切片、r116 咬
+// index.js loadTrips 片段、S3 wire bootstrap 只编译 (() => {…})(); 之间的
+// wBody 切片——中段/尾部语法坏（编辑器粘贴残句、手工重构漏闭合）时切片仍合法
+// 照绿，浏览器 script 整文件加载 SyntaxError → 首页列表/文章页渲染全挂，GitHub
+// Pages 无编译校验直接发布，编译期无感。小程序侧 js 有微信开发者工具编译兜底
+// （语法坏 upload 即报错，有感面不属本断言）；mp index.js 已被 r144 new
+// Function 整文件注入咬过不双染。机制：vm.Script 编译试加载（只编译不执行，
+// 同 r158；合法 ES node 支持自洽），尾部注释/换行容忍（EQ 探针自证）
+const siteJsBad = [];
+for (const sjf of ["index.js", "trip.js"]) {
+  try {
+    new vm.Script(fs.readFileSync(path.join(ROOT, sjf), "utf8"), { filename: sjf });
+  } catch (e) {
+    siteJsBad.push(`${sjf} 语法坏: ${String(e.message).slice(0, 80)}`);
+  }
+}
+ok("S3 site js compile clean", siteJsBad.length === 0, siteJsBad.join(", "));
+
 // r75: 站页 js 动态 DOM 类名 ↔ css 选择器对账（渲染样式分裂面，r15 渲染假绿同族
 // 教训）。index.js 模板串 class="a b c" 与 trip.js className/classList.add 字面量
 // 生成 DOM 类名——重构改类名（stamp→cover-stamp）后对应 css 规则失配，卡片邮戳/
