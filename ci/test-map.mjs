@@ -4303,6 +4303,29 @@ ok("S3 CI trigger surface covers gate surface", missingTriggers.length === 0,
   ok("S3 ci workflow fail-propagation", fpBad.length === 0, fpBad.join(" | "));
 }
 
+// r191: rebuild-site.yml job 悬挂网 timeout-minutes（r189 门禁信号线/r190 失败
+// 传播线之后第三条韧性不变量——信号有出口、传播不断链、挂死有上限）。判空
+// （Why-6 ⑧链两端）：门禁全源 grep timeout 仅命中 create_trip.py subprocess
+// timeout=60 / postgres connect_timeout 异文件面；r181 存在轴与 r190 传播轴都只
+// 扫 run: 行（timeout-minutes 是 job 级属性行不在面内，与 r190 对 continue-on-error
+// 的免疫面互为镜像），r124/r36/r182 触发与引用轴、r152 回推对账——job 级配置面
+// （runs-on/timeout-minutes/concurrency）零覆盖。真增量=悬挂网存在性：concurrency
+// 组 cancel-in-progress: false 串行排队，无 timeout 时门禁或 build 悬挂（r76
+// execFileSync 复跑 build.js 无超时参数、未来 while 循环 bug）→ job 挂死，后续
+// push 的 run 全部排队积压，回推与 Pages 停更且无任何红——唯一网就是 job 级
+// timeout。锁存在性+正值单行锚：行删或值 0（挂死等价形态）都红，数值漂移 5→10
+// 容忍（数值本身非面，EQ 纪律容忍型）；注释行豁免；wf 空串（文件缺失）由 r124
+// paths 前缀盘面断言咬，本断言豁免防双红（r181 同款先例）。
+{
+  let tmOk = true;
+  if (wf) {
+    tmOk = wf
+      .split("\n")
+      .some((l) => !/^\s*#/.test(l) && /^\s*timeout-minutes\s*:\s*[1-9][0-9]*\s*$/.test(l));
+  }
+  ok("S3 ci workflow job timeout", tmOk, tmOk ? "" : "timeout-minutes 行缺失或值非正整数——job 悬挂网被拆");
+}
+
 // ---- S3 site page asset wiring (r33) ----
 // 页面壳引用实存守卫：index.html/trip*.html 引用的本地 css/js/favicon/数据 md、
 // 以及 md 正文引用的本地图片，任何一个改名或漏入库，此前的门禁全绿但线上批量
