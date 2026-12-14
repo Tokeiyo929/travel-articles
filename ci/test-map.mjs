@@ -4326,6 +4326,31 @@ ok("S3 CI trigger surface covers gate surface", missingTriggers.length === 0,
   ok("S3 ci workflow job timeout", tmOk, tmOk ? "" : "timeout-minutes 行缺失或值非正整数——job 悬挂网被拆");
 }
 
+// r192: rebuild-site.yml rebuild 行 --rebuild flag 锁（r181 token includes 的 flag
+// 盲区）。判空（Why-6 ⑧链两端）：r124 是 token 集合比对非全行字面（r124-repro B
+// 实锤裸串 replace 打注释 run 行未动），r181 token "create_trip.py" 在
+// 「python create_trip.py」（flag 删）照常命中照绿——token 存在轴对 flag 漂移
+// 天然免疫（r190 中性化免疫同族）；mn2 行为面（6602-6764）锁的是 create_trip.py
+// 语义端（--rebuild sorted listdir 逐个 build_trip），yml 调用端 flag 零覆盖。
+// 真增量=调用端 flag：main() 无参路径 print(__doc__) return（exit 0 静默，
+// create_trip.py:249），flag 删→CI 裸调用打印用法退出 0→job 绿→产物不重建→
+// 回推零 diff（「无差异，无需回推」）→站页与 articles.js 滞留旧版，全链无红
+// ——r181 注释点名「rebuild 删→产物不重建、回推零 diff 永假绿」的 flag 版。
+// 机制：scalar run: 行 same-line token 对（create_trip.py ∧ --rebuild）some 锁，
+// r181 容忍型纪律同款（不锁全行字面——python3/引号重排容忍）；--list 若被手工
+// 加上同行为 main() 先查 --list return（list-only 不重建）本锁不咬（余面记注释，
+// 非漂移形态是蓄意改写）；注释行豁免；wf 空串豁免归 r124（r181 同款防双红）。
+{
+  let flOk = true;
+  if (wf) {
+    flOk = wf.split("\n").some((l) => {
+      const t = l.trimStart();
+      return t.startsWith("run: ") && t.includes("create_trip.py") && t.includes("--rebuild");
+    });
+  }
+  ok("S3 ci workflow rebuild flag", flOk, flOk ? "" : "rebuild run 行缺 --rebuild——裸调用静默退出产物不重建回推零 diff 永假绿");
+}
+
 // ---- S3 site page asset wiring (r33) ----
 // 页面壳引用实存守卫：index.html/trip*.html 引用的本地 css/js/favicon/数据 md、
 // 以及 md 正文引用的本地图片，任何一个改名或漏入库，此前的门禁全绿但线上批量
