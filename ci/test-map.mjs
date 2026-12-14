@@ -6307,6 +6307,24 @@ ok("S4 index.css trip-list/wrap/statrow layout contract",
    /\.wrap \{[^}]*max-width: 1080px/.test(idxCss) &&
    /\.hero \.stat-row \{[^}]*display: flex/.test(idxCss),
    "版心/列表/统计布局断——卡片贴死或版心全宽或统计叠行");
+// r221: index.css 卡片内容列/标签横排契约（r219 判空记录的 .trip-excerpt
+// flex: 1 推底链收编 + .trip-body 纵列 + .spot-tags 标签横排同族）。
+// 漂移形态：(1) .trip-body 删 display: flex 或 flex-direction: column——
+// 子元素退块流，flex: 1 推底失效，等高卡片 read-more/spot-tags 不贴底对齐崩；
+// (2) .trip-excerpt 删 flex: 1——同上推底链断（r219 判空记录收编）；(3) 
+// .spot-tags 删 display: flex——span 退 inline 文本流，flex gap 失效标签贴死；
+// (4) 删 flex-wrap: wrap——标签多时 nowrap 溢出卡片。三起手全文件各唯一、
+// flex: 1 恰 2 处（.trip-excerpt 端与 r219 已锁 ::after 端起手不同不误中）、
+// flex-direction: column/flex-wrap: wrap 各 1 处，node 预检五判据 true 实测。
+// 编译期无感（css 属性不在 class 提取面）。容忍面记注释：.trip-body padding、
+// .spot-tags gap: 8px/label 字号边框及各 hover 视觉调优不锁（超最小面）。
+ok("S4 index.css trip-body/excerpt/spottags contract",
+   /\.trip-body \{[^}]*display: flex/.test(idxCss) &&
+   /\.trip-body \{[^}]*flex-direction: column/.test(idxCss) &&
+   /\.trip-excerpt \{[^}]*flex: 1/.test(idxCss) &&
+   /\.spot-tags \{[^}]*display: flex/.test(idxCss) &&
+   /\.spot-tags \{[^}]*flex-wrap: wrap/.test(idxCss),
+   "卡片内容列/标签横排断——摘要推底失效或标签贴死溢出");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7688,8 +7706,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 388,
-     "ok 调用行总数缩水（下界 388，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 389,
+     "ok 调用行总数缩水（下界 389，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7866,8 +7884,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 390,
-     "运行时登记断言执行总数缩水（下界 390，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 391,
+     "运行时登记断言执行总数缩水（下界 391，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
