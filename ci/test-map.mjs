@@ -1976,6 +1976,42 @@ for (const p of wfPathEntries) {
   if (!fs.existsSync(path.join(ROOT, dir))) wfBad.push(`paths 前缀盘面缺失: ${p}`);
 }
 ok("S3 ci workflow liveness", wfBad.length === 0, wfBad.join(","));
+// r125: mp build.js parseFrontMatter 键归一行行为级对账（front-matter 反序列化
+// 唯一出口——create_trip.py parse_front_matter 的姊妹面，r117/r119 姊妹面定式：
+// 单边收口不自动覆盖姊妹，py 面留后轮）。动机——行任一漂移编译期无感且 r76
+// rebuild 零 diff 静默绿：当前 6 篇 md 键全小写、值零冒号（grep 实证），故键
+// toLowerCase/键 trim/值首冒号三子面漂移后产物逐字节不变——r76 咬不到，唯未来
+// 篇目踩中即炸（Cover: 大写→小程序卡片 title 退「手帖 N」+cover 空串；键带空格
+// → 同炸；值内冒号 URL→last-colon 变异截断值）。gate 内 parseFrontMatter 零断
+// 言引用 grep 实证——唯本断言咬。机制：ci/test-map.mjs 新增 S3 mp build fm key
+// norm（build.js 首个行为级断言，r76 是产物级）：头锚 function parseFrontMatter
+// (text) { split 计数=1 唯一性先证，顶层函数收口 indexOf("\n}")（体内无列零大
+// 括号先证），体特征 includes("return { meta, body };") 结构先证（r113~r124 内
+// 化），eval 改装 (text) => fn（零自由变量），混合行尾冻结样张（\r\n 开界 +
+// \n 收界 + 值内 URL 冒号 + 键带空格 + 无冒号行 + 无 FM 尾体）gate 内实跑，
+// got = JSON.stringify(meta)+body 全串比对 {"title":"T1","cover":"https://c/x
+// .jpg"}|\nbody line，任一漂移报文带 got 直指，提取失败/eval 异常 try/catch 转
+// bfmBad 直指（fmBad 名已被 r50 族站端 front-matter 剥离断言占用——同词根不同
+// 面：r50 咬站端 loadMarkdown 消费侧剥离、本轮咬构建侧键归一）。锚纪律（[[anchor-count-extraction-only]]）：头锚+收口+体特征三元
+// 组，体内行不设字面锚——行为由冻结样张咬。
+const mpBuildSrc = fs.readFileSync(path.join(MP, "build.js"), "utf8");
+const bfmH = "function parseFrontMatter(text) {";
+let bfmBad = "";
+try {
+  if (mpBuildSrc.split(bfmH).length - 1 !== 1) throw new Error("parseFrontMatter 头不唯一");
+  const bfmI = mpBuildSrc.indexOf(bfmH);
+  const bfmJ = mpBuildSrc.indexOf("\n}", bfmI);
+  if (bfmJ < 0) throw new Error("parseFrontMatter 收口不匹配");
+  const bfmBody = mpBuildSrc.slice(bfmI + bfmH.length, bfmJ);
+  if (!bfmBody.includes("return { meta, body };")) throw new Error("parseFrontMatter 体特征漂移");
+  const bfmFn = eval("(function (text) { " + bfmBody + " })");
+  const bfmIn = "---" + String.fromCharCode(13, 10) + "Title : T1" + String.fromCharCode(10) + "COVER: https://c/x.jpg" + String.fromCharCode(10) + "noColon" + String.fromCharCode(10) + "---" + String.fromCharCode(10) + String.fromCharCode(10) + "body line";
+  const bfmR = bfmFn(bfmIn);
+  const bfmGot = JSON.stringify(bfmR.meta) + "|" + JSON.stringify(bfmR.body);
+  if (bfmGot !== '{"title":"T1","cover":"https://c/x.jpg"}|"\\nbody line"')
+    throw new Error("front-matter 解析漂移: got " + bfmGot);
+} catch (e) { bfmBad = e.message; }
+ok("S3 mp build fm key norm", bfmBad === "", bfmBad);
 // r58: trips-config trips[].date 格式对账——index.js 与 sitemap 都以该字符串为
 // 排序键（localeCompare 逐字符），非 YYYY-MM-DD 形态（2025-1-2/带时间/空）排序
 // 静默乱序；r32 是 lastmod 与 date 的值相等比较，不验 date 本身格式
