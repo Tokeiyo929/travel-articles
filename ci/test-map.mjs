@@ -2706,6 +2706,76 @@ try {
     if (got !== want) escBad += "[escapeHtml(" + JSON.stringify(String(inp)).slice(0, 24) + ") 漂移 got " + JSON.stringify(got) + " want " + JSON.stringify(want) + "]";
   }
   ok("S2 site index escapeHtml xss guard", escBad === "", escBad);
+// r139: 站页 index.js loadTrips 首页数据管线函数体行为级对账（r116 只咬
+// loadTrips(); 自启动调用行，函数体本身此前零行为断言 grep 实证；日期降序
+// 是「新手帖在前」产品语义唯一执行点，fetch 缓存/错误态/空态任一漂移即首页
+// 假数据或全灭）。六子面：降序排序面（b.localeCompare(a) 新在前，两卡乱序
+// 实算顺序反转即红）+fetch 契约面（url='trips-config.json' + cache:'no-store'
+// 缓存禁用——列表页不读陈旧配置）+response.ok throw 错误态面（ok:false →
+// emptyTip.hidden=false + 文案「手帖列表加载失败：trips-config.json 加载失
+// 败」全串 + console.error 恰 1 次）+空列表短路面（emptyTip.hidden=false 且
+// trip-list innerHTML 保持 INIT 哨兵不被装配——删 return 则装配空串覆盖）+
+// stat-places '·' 前缀去重面（'A·x'/'A·y' 同前缀 size=1，undefined location
+// 经 filter(Boolean) 剔除）+卡片装配面（无 cover 卡无 trip-cover + link||'#'
+// 回退 + spot <span> 标签 + stat-trips=trips.length）。注入形：头锚 async
+// function loadTrips() { + 收口 \n    }（4 空格函数闭合——indexOf 返回子串
+// 起点，slice 须 + CLOSE.length，首跑曾只截到 \n 丢闭合括号 SyntaxError 如
+// 实记录）+体特征锚 getElementById('stat-trips')（A/B/C/D/EQ 探针均不落此行，
+// r133/r137 锚行教训内化）；escapeHtml 定义在 loadTrips 体外 IIFE 同作用域，
+// 提取体漏它则 map 回调 ReferenceError 直走 catch——包装体内联 escapeHtml
+// 提取段（r138 同源），document/fetch/console 三全局形参遮蔽 mock 注入（el
+// 记录器 innerHTML 初值 INIT 哨兵）；顶层 await 驱动 async（r116 前例）。
+// 四场景八子面实算锁死（happy 两卡/去重三卡/空列表/ok:false）。
+try {
+  const siteIdxSrc = fs.readFileSync("index.js", "utf8");
+  const ltH = siteIdxSrc.indexOf("async function loadTrips() {");
+  const LT_CLOSE = "\n    }";
+  const ltJ = siteIdxSrc.indexOf(LT_CLOSE, ltH);
+  if (ltH < 0 || ltJ < 0 || ltJ < ltH) throw new Error("site index loadTrips 提取锚缺失");
+  if (siteIdxSrc.split("getElementById('stat-trips')").length - 1 !== 1) throw new Error("loadTrips 体特征锚计数漂移");
+  const ltEh = siteIdxSrc.indexOf("const escapeHtml = s =>");
+  const ltEj = siteIdxSrc.indexOf(";\n", ltEh);
+  if (ltEh < 0 || ltEj < 0) throw new Error("site index escapeHtml 内联提取锚缺失");
+  const ltLoad = eval("((document, fetch, console) => { " + siteIdxSrc.slice(ltEh, ltEj + 1) + " " + siteIdxSrc.slice(ltH, ltJ + LT_CLOSE.length) + " return loadTrips; })");
+  const ltEls = {};
+  const ltReset = () => { for (const k of Object.keys(ltEls)) delete ltEls[k]; };
+  const ltDoc = { getElementById: id => ltEls[id] || (ltEls[id] = { id, hidden: false, textContent: "", innerHTML: "INIT" }) };
+  let ltFetchCalls = [];
+  const ltFetch = (okv, data) => async (url, opts) => { ltFetchCalls.push([url, opts]); return { ok: okv, json: async () => data }; };
+  const ltConsole = { errors: [], error: (...a) => { ltConsole.errors.push(a); } };
+  let ltBad = "";
+  // S1+S2+S6: 两卡乱序降序 + fetch 契约 + 装配
+  ltReset(); ltConsole.errors = []; ltFetchCalls = [];
+  await ltLoad(ltDoc, ltFetch(true, { trips: [
+    { title: "T1", date: "2025-01-02", location: "B·西", cover: null, link: null, excerpt: "", spots: ["s1"] },
+    { title: "T2", date: "2026-03-01", location: "A·东", cover: "c.jpg", link: "t2.html", excerpt: "", spots: [] }
+  ] }), ltConsole)();
+  if (ltConsole.errors.length !== 0) ltBad += "[happy path 走 catch: " + JSON.stringify(ltConsole.errors) + "]";
+  const ltHtml = ltEls["trip-list"] ? ltEls["trip-list"].innerHTML : "";
+  if (!(ltHtml.indexOf("T2") >= 0 && ltHtml.indexOf("T2") < ltHtml.indexOf("T1"))) ltBad += "[S1 日期降序漂移 got " + JSON.stringify(ltHtml.slice(0, 80)) + "]";
+  if (ltFetchCalls.length !== 1 || ltFetchCalls[0][0] !== "trips-config.json" || ltFetchCalls[0][1].cache !== "no-store") ltBad += "[S2 fetch 契约漂移 got " + JSON.stringify(ltFetchCalls[0]) + "]";
+  if (!ltHtml.includes("trip-cover") || !ltHtml.includes('href="#"') || !ltHtml.includes("<span>s1</span>")) ltBad += "[S6 装配漂移 got " + JSON.stringify(ltHtml.slice(0, 80)) + "]";
+  if (ltEls["stat-trips"].textContent !== 2) ltBad += "[stat-trips 漂移 got " + JSON.stringify(ltEls["stat-trips"].textContent) + "]";
+  // S5: '·' 前缀去重（undefined location 经 filter(Boolean) 剔除）
+  ltReset(); ltConsole.errors = []; ltFetchCalls = [];
+  await ltLoad(ltDoc, ltFetch(true, { trips: [
+    { title: "a", date: "2025-01-01", location: "A·x" },
+    { title: "b", date: "2024-01-01", location: "A·y" },
+    { title: "c", date: "2023-01-01", location: undefined }
+  ] }), ltConsole)();
+  if (ltEls["stat-places"].textContent !== 1) ltBad += "[S5 stat-places '·'前缀去重漂移 got " + JSON.stringify(ltEls["stat-places"].textContent) + "]";
+  // S4: 空列表短路（innerHTML 保持 INIT 哨兵不被装配）
+  ltReset(); ltConsole.errors = []; ltFetchCalls = [];
+  await ltLoad(ltDoc, ltFetch(true, { trips: [] }), ltConsole)();
+  if (ltEls["empty-tip"].hidden !== false || ltEls["trip-list"].innerHTML !== "INIT") ltBad += "[S4 空列表短路漂移 got hidden=" + ltEls["empty-tip"].hidden + " list=" + JSON.stringify(ltEls["trip-list"].innerHTML) + "]";
+  // S3: ok:false 错误态（文案全串 + console.error 恰 1 次）
+  ltReset(); ltConsole.errors = []; ltFetchCalls = [];
+  await ltLoad(ltDoc, ltFetch(false, null), ltConsole)();
+  if (ltEls["empty-tip"].hidden !== false || ltEls["empty-tip"].textContent !== "手帖列表加载失败：trips-config.json 加载失败" || ltConsole.errors.length !== 1) ltBad += "[S3 错误态漂移 got hidden=" + ltEls["empty-tip"].hidden + " 文案=" + JSON.stringify(ltEls["empty-tip"].textContent) + " errors=" + ltConsole.errors.length + "]";
+  ok("S2 site index loadTrips pipeline", ltBad === "", ltBad);
+} catch (e) {
+  ok("S2 site index loadTrips pipeline", false, String(e));
+}
 } catch (e) {
   ok("S2 site index escapeHtml xss guard", false, String(e));
 }
