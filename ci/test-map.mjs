@@ -7475,16 +7475,53 @@ try {
     "S5 gate ok-name pairing", "S5 gate fail-signal self-lock", "S5 gate ok-counter self-test",
     "S5 gate summary count-line", "S5 gate summary fail-header", "S5 gate summary red-line print",
     "S5 gate crash-net print-face", "S5 gate summary print-face",
-    "S5 gate summary fail-gate", "S5 gate crash-net counter", "S5 gate crash-net exit-unconditional"];
+    "S5 gate summary fail-gate", "S5 gate crash-net counter", "S5 gate crash-net exit-unconditional",
+    "S5 gate roster-miss", "S5 gate roster-drift"];
   const wdMiss = wdNames.filter((n) => !wdSrc.includes('ok("' + n + '"'));
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 360,
-     "ok 调用行总数缩水（下界 360，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 364,
+     "ok 调用行总数缩水（下界 364，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
+}
+
+// ---- r200 S5 gate watchdog roster-complete（清单收编完备性：gate 族 ok 名↔清单双向集合对账）----
+// r199 面①只单向锁「清单名必须存在于源码」（wdMiss includes 面），新增 gate 块忘把 ok 名
+// 收编进 wdNames 清单时面①照绿（清单不认识新名）——删该新块时仅面②行数兜底，单入口
+// 归属弱。判空：grep 全门禁无清单收编对账（roster/收编/双向零命中自锁面）。双向两轴：
+// miss=源码 gate 族 ok 名（行首 ok( 提取去重，豁免 "S5 gate coverage watchdog" 前缀=
+// r199 看门狗族自身）未收编进清单→红；drift=清单名在源码提取面无→红（清单幽灵名/块
+// 改名漏同步）。清单面从 r199 块 const wdNames 数组段提取（头锚 indexOf 唯一+尾锚 ];
+// +空串护栏 throw→catch 红 loud）。本块断言名 roster-miss/drift 为 S5 gate 前缀被自身
+// 提取面抓到——已同步收编进 wdNames（12→14），自洽面注释在案。
+// 容忍面记注释：名前缀 S1/S5 gate 改字=提取面清空=drift 满红 loud——前缀即族登记约定，
+// 改前缀必先改本块提取面与清单（loud 面可接受）。探针 A 预测：清单加幽灵名→drift 红+
+// 面①红双红同根（清单面污染）；探针 B 预测：源码加未收编 gate 名→miss 红单入口
+// （面①②全绿=清单盲区实底）。
+try {
+  const rcSrc = fs.readFileSync(path.join(HERE, "test-map.mjs"), "utf8");
+  const rcListHead = rcSrc.indexOf("const wdNames = [");
+  const rcListEnd = rcSrc.indexOf("];", rcListHead);
+  if (rcListHead < 0 || rcListEnd < 0) throw new Error("清单锚缺失");
+  const rcListSeg = rcSrc.slice(rcListHead, rcListEnd);
+  const rcList = (rcListSeg.match(/"(?:S1|S5) gate [^"]*"/g) || [])
+    .map((s) => s.slice(1, -1));
+  if (rcList.length === 0) throw new Error("清单提取空");
+  const rcCalls = (rcSrc.match(/^ *ok\("(S1|S5) gate ([^"]*)"/gm) || [])
+    .map((m) => m.replace(/^ *ok\("/, "").replace(/"$/, ""))
+    .filter((n) => !n.startsWith("S5 gate coverage watchdog"));
+  const rcMiss = [...new Set(rcCalls)].filter((n) => !rcList.includes(n));
+  const rcDrift = [...new Set(rcList)].filter((n) => !rcCalls.includes(n));
+  ok("S5 gate roster-miss", rcMiss.length === 0,
+     rcMiss.length ? "gate 族 ok 名未收编清单: " + rcMiss.join(",") : "");
+  ok("S5 gate roster-drift", rcDrift.length === 0,
+     rcDrift.length ? "清单幽灵名/漂移: " + rcDrift.join(",") : "");
+} catch (e) {
+  ok("S5 gate roster-miss", false, String(e));
+  ok("S5 gate roster-drift", false, String(e));
 }
 
 // ---- summary ----
