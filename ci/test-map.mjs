@@ -2859,6 +2859,70 @@ ok("S3 trip setupLightbox behavior", lbBad === "", lbBad);
   ok('S3 trip loadMarkdown state-machine', lmBad === '', lmBad);
 }
 
+// r111 站端 trip.js IIFE 装载触发链三接线行为级对账（页面装载唯一出口——retryButton 绑定
+// loadMarkdown 重试链、setupLightbox() 灯箱安装、loadMarkdown() 自启动）。r109 咬
+// setupLightbox 函数体行为、r110 咬 loadMarkdown 函数体五态、r92 咬 showError 终态文案——
+// 三面均靠手动调用提取出的函数体，接线行删则函数永不触发：删重试绑定则错误页永不恢复、
+// 删自启动则首次装载永不发生（loading 初始显形但 fetch 永不发、内容/错误零态机翻转）、
+// 删灯箱安装则点图无响应——编译期无感（r110 尾锚仅作提取锚零运行时断言，触发链唯本断言咬）。
+// 机制——IIFE 整体提取（头 (() => { / 尾 })(); 头尾二元组，自启动行不设体内锚——r110-D
+// 教训：体内行字面锚把括号包裹等价重构锁成假红），eval 改装
+// function (document, marked, DOMPurify, console) 四自由变量参数遮蔽（库置 undefined 走最短
+// 同步失败路径 throw→catch→showError 终态兑现），mock DOM 对账九段序列（RUN/重试绑定/建箱/
+// 挂箱/箱 click/内容 click/doc keydown/终态 L+E+EM+errs/重试 handler 复调 errs+1——绑定
+// handler 留档复调，换空 handler 或换事件或删绑定均断），任一漂移报文带 got 直指。
+
+let wireBad = "";
+{
+  const wSrc = tripSrc;
+  const wH = '(() => {';
+  const wT = '})();';
+  const wN = (a) => wSrc.split(a).length - 1;
+  if (wN(wH) !== 1 || wN(wT) !== 1) {
+    wireBad = '\u951a\u6f02\u79fb: ' + [wN(wH), wN(wT)].join(',');
+  } else {
+    const wBody = wSrc.slice(wSrc.indexOf(wH) + wH.length, wSrc.indexOf(wT));
+    try {
+      const wNL = String.fromCharCode(10);
+      const wFn = new Function('document', 'marked', 'DOMPurify', 'console',
+        'function wireFake() {' + wBody + '}' + wNL + 'return wireFake;');
+      const wc = [];
+      const wEls = {};
+      let wRetry = null;
+      const wMk = (id) => ({
+        id, hidden: id === 'loading' ? false : true, textContent: '',
+        addEventListener: (ev, fn) => { wc.push(id + ':' + ev); if (id === 'retry-load') wRetry = fn; },
+        querySelector: () => ({}),
+        querySelectorAll: () => [],
+        classList: { add: () => {}, remove: () => {} },
+        contains: () => false
+      });
+      const wDoc = {
+        getElementById: (id) => { if (!wEls[id]) wEls[id] = wMk(id); return wEls[id]; },
+        createElement: (t) => { wc.push('mk' + t); return wMk('lightboxBox'); },
+        addEventListener: (ev) => wc.push('doc:' + ev),
+        body: { append: () => wc.push('bodyAppend') }
+      };
+      const wErrs = [];
+      const wConsole = { error: (e) => wErrs.push(String((e && e.message) || e)) };
+      wc.push('RUN');
+      wFn(wDoc, undefined, undefined, wConsole)();
+      const wL = wEls.loading || { hidden: '?' };
+      const wE = wEls['error-container'] || { hidden: '?' };
+      const wEM = wEls['error-message'] || { textContent: '?' };
+      wc.push('fin:L=' + !wL.hidden + ',E=' + !wE.hidden + ',EM=' + JSON.stringify(wEM.textContent) + ',errs:' + wErrs.length);
+      if (typeof wRetry === 'function') wRetry();
+      wc.push('re:errs:' + wErrs.length);
+      const wWant = 'RUN|retry-load:click|mkdiv|bodyAppend|lightboxBox:click|markdown-content:click|doc:keydown|fin:L=false,E=true,EM="Markdown \u5e93\u52a0\u8f7d\u5931\u8d25",errs:1|re:errs:2';
+      if (wc.join('|') !== wWant) wireBad = '\u89e6\u53d1\u94fe\u6f02\u79fb: ' + wc.join('|');
+    } catch (e) {
+      wireBad = '\u89e6\u53d1\u94fe eval/\u8fd0\u884c\u5f02\u5e38: ' + e.message;
+    }
+  }
+  ok('S3 trip wire bootstrap', wireBad === '', wireBad);
+}
+
+
 
 
 // ---- S3/S4 css url targets (r56) ----
