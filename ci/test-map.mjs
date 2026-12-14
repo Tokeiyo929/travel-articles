@@ -6258,6 +6258,21 @@ for (let i = 0; i < branchTs.length; i++) {
 }
 ok("S4 section required field inventory", reqBad.length === 0, reqBad.join(","));
 
+// ---- r207 S3 trip root guard（详情页根守卫 wx:if="{{trip}}"）----
+// 判空：trip.wxml 有读取但只锁内层块面（r40 wx:key/r47 t 字面量与子字段/2771
+// user-select），根节点零涉；根类 class="page"↔.page 选择器对账+r44 页面 wxss
+// 读取已由 r44 wxml class selector inventory 全量对账覆盖（探针 B 实锤 co-red，
+// 首版判空搜 path.join 词面漏 readdirSync 变量拼接路径误判 trip.wxss 零读取，
+// 三件套收窄为守卫单件）。漂移形态：删根守卫 wx:if="{{trip}}"——装载期 data.trip
+// undefined 直接渲染 {{trip.title}} 空串与整树空壳闪烁，编译期无感（wx:if 缺失
+// 是渲染态差异非语法错）；r43 根字段对账咬 data 键存在不咬 wxml 条件渲染守卫。
+// 防自噬：regex 行 const 开头不撞 ok( 行首锚（r199 面②按行提取不受影响）。
+// 容忍面记注释：守卫值改 {{trip && loaded}} 等复合表达式=行锚失配 loud 可接受；
+// wx:if 全量清单对账=超最小面不锁。
+const tRootOk = /^ *<view class="page" wx:if="\{\{trip\}\}">$/m.test(tripWxmlText);
+ok("S3 trip root guard wx-if", tRootOk,
+   "根守卫 wx:if={{trip}} 缺失——冷启动空壳闪烁（渲染态差异非语法错）");
+
 // ---- S4 数据键消费对账（r52'）：build 产物顶层键 ↔ 消费侧字段读取 ----
 // 动机：r43 咬 wxml 根字段在 page.js data 存在、r47 咬 blocks 子字段——中间面：
 // trip.js loadTrip 原样透传 DB.articles[id]（trip: trip 无重组），数据键改名后
@@ -7482,8 +7497,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 374,
-     "ok 调用行总数缩水（下界 374，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 375,
+     "ok 调用行总数缩水（下界 375，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7660,8 +7675,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 376,
-     "运行时登记断言执行总数缩水（下界 376，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 377,
+     "运行时登记断言执行总数缩水（下界 377，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
