@@ -2854,6 +2854,44 @@ try {
 }
 ok("S3 index boot loadTrips call", bootBad === "", bootBad);
 
+// r117: 站页 index.js fetch 参数行行为级对账（取数 URL + no-store 缓存策略唯
+// 一出口）。fetch('trips-config.json', { cache: 'no-store' }) 是首页管线的取
+// 数参数面：cache 删/换后浏览器按默认启发式缓存旧配置——改完 trips-config 发
+// 布后老访客首页仍旧列表（无报错，r91 catch/r113 空态/r114/r115 守卫全绿兜不
+// 住，纯静默退化——发布可见性的第一道保证）、URL 漂移则取数错位（r115 守卫兜
+// 住成报文，但报文写 trips-config.json 与真实 URL 脱钩）——编译期无感（r115
+// 只咬 !response.ok 守卫行、r116 只咬自启动调用行、gate 内 no-store/cache:
+// 零引用——fetch 参数行唯本断言咬）。机制：头锚 await fetch( split 计数先证
+// （全文件 1x 唯一，B 态 URL 变异不动前缀——r114/r115 教训头锚收缩到变异不
+// 动子串；从锚位截到行尾恰好掐掉 const response = 前缀，半行即纯调用语句），
+// 行尾 String.fromCharCode(10) 收口（r105 教训零反斜杠）、体特征 startsWith
+// (头锚) 结构先证，eval 改装 (fetch) => (async () => { 行体 })()（参数遮蔽
+// + async 包 await），mock 记录 {url, init} gate 内实跑冻结 u|cache 全串
+// "trips-config.json|no-store"，任一漂移报文带 got 直指，提取失败/eval 异常
+// try/catch 转 fetchParamBad 直指。锚纪律（[[anchor-count-extraction-only]]
+// ）：头锚+行尾+体特征三元组，体内行不设字面锚——行为由 mock 冻结咬。
+let fetchParamBad = "";
+try {
+  const fpH = "await fetch(";
+  const fpN = idxSrc.split(fpH).length - 1;
+  if (fpN !== 1) throw new Error("取数调用头计数漂移: " + fpN);
+  const fpI = idxSrc.indexOf(fpH);
+  const fpNL = String.fromCharCode(10);
+  const fpJ = idxSrc.indexOf(fpNL, fpI);
+  if (fpJ < 0) throw new Error("取数行行尾未找到");
+  const fpLine = idxSrc.slice(fpI, fpJ).trim();
+  if (!fpLine.startsWith(fpH)) throw new Error("取数行体特征缺失");
+  const fpF = eval("((fetch) => (async () => { " + fpLine + " })())");
+  const fpCalls = [];
+  await fpF((u, o) => { fpCalls.push([u, o]); return {}; });
+  if (fpCalls.length !== 1) throw new Error("取数触发次数漂移: " + fpCalls.length);
+  const fpGot = fpCalls[0][0] + "|" + (fpCalls[0][1] && fpCalls[0][1].cache);
+  if (fpGot !== "trips-config.json|no-store") throw new Error("取数参数漂移: got " + fpGot);
+} catch (e) {
+  fetchParamBad = "fetch 参数漂移: " + e.message;
+}
+ok("S3 index fetch params url+no-store", fetchParamBad === "", fetchParamBad);
+
 // r92: 站页 trip.js showError 错误反馈三件套行为级对账（trip 详情页错误路径唯
 // 一用户可见出口，r91 首页 emptyTip 的姊妹面、对象独立）。trip 页 md 加载失败
 // 时 showError 是唯一用户可见反馈：loading.hidden = true 删后遮罩不撤（转圈不
