@@ -6220,6 +6220,248 @@ for (const k of Object.keys(R144WANT)) {
   ok("S3 py run_server rs3", rsBad === "" && rsJ !== null && JSON.stringify(rsJ.rs3) === rsrs3w, rsBad || "rs3=" + (rsJ ? JSON.stringify(rsJ.rs3) : "null"));
 }
 
+// r150: 站页 ci/upload-miniprogram.js 发布 CLI 全文件行为级对账（成稿推送链的
+// 终端一环——tripN.md 成稿后 create_trip 产卡、push-travel 推站，最后经此脚本
+// upload 微信小程序；此前 grep 实证零断言：parseArgs 键值对解析与 --k --other 值
+// 占位漂移=参数错位静默、gitCommit rev-parse 漂移=nogit 回退失守、runTestGate
+// skip 双真值 warn 漂移=假跳过、门红不抛=红门照上传、loadCi 本地 require 抛异常
+// 后 npm root -g 全局回退漂移=CI 无依赖环境上传崩、preview/upload 的 Project 构造
+// 参数（appid/type/projectPath/privateKeyPath/ignores）与 setting 四开关漂移=
+// 上传错包/未压缩、robot 1-30 越界与 appid 空、私钥三路径校验漂移=上传前才在微信
+// 工具端爆、--skip-tests "true" 字面解析漂移、mkdirSync recursive 漂移=产物目录
+// 缺失即崩、尾行 main().catch stack + exit(1) 漂移=失败静默 0 退出）。十三场景：
+// m1 四态解析（正常/flag/值占位/未知参抛）、m2 gitCommit 双态（正常 abc1234 带
+// encoding utf8 / 异常 nogit）、m3a skip 双真值 warn 双发零 exec、m3b 门放行
+// exec cwd=/FD 全串、m3c 门红抛文案、m4a 本地 require 直取零 exec 零 cr、m4b 全局
+// 回退（ci 抛→npm root -g→GROOT/noop.js createRequire）、m5 preview 全链（TEST_GATE
+// →mkdir output recursive→Project 五参→preview 七参含 qrcodeOutputDest→onProgress
+// 对象/串双型→PREVIEW_RESULT/QR/SUCCESS 全串）、m6a 显式 version/robot/desc、
+// m6b 默认 1.0.0/robot1/desc 模板、m7 校验簇六面（robot 0/31 双越界抛、appid 空
+// 抛、私钥缺失抛双行文案、显式 keyPath 进 up、skip-tests true 只 warn 仍上传）、
+// mc0 尾行冷跑（私钥缺失→console.error stack→exit 1）。注入形：五段提取
+// （parseArgs/gitCommit/runTestGate/loadCi/main）同步 eval——main 去 async/await
+// 微任务化，mc0 尾行独立冷跑；mock path 垫片（POSIX 语义合成根 /FD/ci，resolve/
+// join/dirname 三 API）锁路径语义双端恒等；七参遮蔽 fs/execSync/console/process/
+// __dirname/require。锚纪律：6 锚全唯一（四 def 头+main 头+main().catch 收口），
+// 体内行零字面锚。
+{
+  let umBad = "", umS = null;
+  try {
+    const umSrc = fs.readFileSync(path.join(ROOT, "ci", "upload-miniprogram.js"), "utf8");
+    const umAnchors = {
+      "parseArgs头": "function parseArgs(",
+      "gitCommit头": "function gitCommit() {",
+      "runTestGate头": "function runTestGate(",
+      "loadCi头": "function loadCi() {",
+      "main头": "async function main() {",
+      "收口 catch": "main().catch",
+    };
+    const umMiss = [];
+    for (const [k, s] of Object.entries(umAnchors)) {
+      if (umSrc.split(s).length - 1 !== 1) umMiss.push(k + "(x" + (umSrc.split(s).length - 1) + ")");
+    }
+    if (umMiss.length) throw new Error("锚漂移: " + umMiss.join(", "));
+    const SRC = umSrc;
+    const cut = (head, close) => {
+      const h = SRC.indexOf(head);
+      const j = SRC.indexOf(close, h);
+      if (h < 0 || j < 0) throw new Error("提取锚缺失: " + head);
+      return SRC.slice(h, j + close.length);
+    };
+    const PA = cut("function parseArgs(argv) {", "\n}");
+    const GC = cut("function gitCommit() {", "\n}");
+    const RT = cut("function runTestGate(skip) {", "\n}");
+    const LC = cut("function loadCi() {", "\n}");
+    const MH = SRC.indexOf("async function main() {");
+    const MT = SRC.indexOf("main().catch", MH);
+    let MAIN = SRC.slice(MH, MT).trimEnd();
+    MAIN = MAIN.replace(/^async function main\(\)/, "function main()").replace(/\bawait\s+/g, "");
+    
+    const DIR = "/FD/ci";
+    // mock path 垫片：POSIX 语义 + 合成根，Windows/CI Linux 双端恒等
+    const pathM = {
+      resolve: (...parts) => {
+        let cur = "";
+        for (const p of parts) {
+          if (p === "..") cur = cur.replace(/\/[^/]*$/, "") || "/";
+          else if (p.startsWith("/") || /^[A-Za-z]:\//.test(p)) cur = p;
+          else cur = cur ? cur + "/" + p : p;
+        }
+        return cur;
+      },
+      join: (...parts) => parts.join("/").replace(/\/+/g, "/"),
+      dirname: (p) => p.replace(/\/[^/]*$/, "") || "/",
+    };
+    
+    // o: {argv, cfg, keyOk, exec[], ciThrow, pvProg}
+    function umBuild(o) {
+      const REC = { fs: [], ex: [], mkdir: [], logs: [], warns: [], errs: [], exits: [], pj: null, pv: null, up: null, cr: [] };
+      const fsM = {
+        readFileSync(p) { REC.fs.push(String(p)); return o.cfg; },
+        existsSync(p) { return o.keyOk(String(p)); },
+        statSync(p) { return { isFile: () => o.keyOk(String(p)) }; },
+        mkdirSync(p, kw) { REC.mkdir.push([String(p), kw]); },
+      };
+      const execM = (cmd, kw) => {
+        REC.ex.push([String(cmd), kw || null]);
+        const m = (o.exec || []).shift();
+        if (m === "throw") throw new Error("EXEC_FAIL_" + REC.ex.length);
+        if (m === "npmroot") return "GROOT\n  ";
+        return "abc1234\n  ";
+      };
+      const con = { log: (...a) => REC.logs.push(a.join(" ")), warn: (...a) => REC.warns.push(a.join(" ")), error: (...a) => REC.errs.push(a.join(" ")) };
+      const proc = { argv: o.argv, exit: (c) => REC.exits.push(c) };
+      const localCi = {
+        Project: class { constructor(kw) { REC.pj = kw; } },
+        preview: (kw) => { REC.pv = kw; if (o.pvProg) { kw.onProgressUpdate("stage1"); kw.onProgressUpdate({ a: 1 }); } return { some: "res" }; },
+        upload: (kw) => { REC.up = kw; return { r: 1 }; },
+      };
+      const FALLBACK = { fb: 1, Project: class { constructor(kw) { REC.pj = kw; } }, upload: (kw) => { REC.up = kw; return { r: 1 }; } };
+      const req = (name) => {
+        if (name === "miniprogram-ci") { if (o.ciThrow) throw new Error("CI_NOT_FOUND"); return localCi; }
+        if (name === "module") return { createRequire: (p) => { REC.cr.push(String(p)); return () => FALLBACK; } };
+        throw new Error("unexpected require " + name);
+      };
+      const f = new Function("fs", "path", "execSync", "console", "process", "__dirname", "require",
+        PA + "\n" + GC + "\n" + RT + "\n" + LC + "\n" + MAIN + "\nreturn { parseArgs, gitCommit, runTestGate, loadCi, main };");
+      const R = f(fsM, pathM, execM, con, proc, DIR, req);
+      return { REC, R, FALLBACK, localCi };
+    }
+    
+    function umClean(kw) {
+      const c = {};
+      for (const k of Object.keys(kw || {})) { if (typeof kw[k] !== "function") c[k] = kw[k]; }
+      return c;
+    }
+    const out = {};
+    // m1 parseArgs 四态
+    {
+      const { R } = umBuild({ argv: ["n"], cfg: "{}", keyOk: () => false });
+      let thr = "";
+      try { R.parseArgs(["foo"]); } catch (e) { thr = String(e.message); }
+      out.m1 = {
+        happy: R.parseArgs(["--version", "2.0.1", "--desc", "X", "--robot", "3"]),
+        flag: R.parseArgs(["--preview"]),
+        dashval: R.parseArgs(["--k", "--other"]),
+        thr,
+      };
+    }
+    // m2 gitCommit 双态
+    {
+      const a = umBuild({ argv: ["n"], cfg: "{}", keyOk: () => false });
+      const g1 = a.R.gitCommit();
+      const b = umBuild({ argv: ["n"], cfg: "{}", keyOk: () => false, exec: ["throw"] });
+      out.m2 = { g1, ex: a.REC.ex[0], g2: b.R.gitCommit() };
+    }
+    // m3a runTestGate 双真值跳过
+    {
+      const a = umBuild({ argv: ["n"], cfg: "{}", keyOk: () => false });
+      a.R.runTestGate(true); a.R.runTestGate("true");
+      out.m3a = { warns: a.REC.warns, exN: a.REC.ex.length, logsN: a.REC.logs.length };
+    }
+    // m3b 正常放行
+    {
+      const a = umBuild({ argv: ["n"], cfg: "{}", keyOk: () => false });
+      a.R.runTestGate(false);
+      out.m3b = { logs: a.REC.logs, ex: a.REC.ex };
+    }
+    // m3c 门红抛
+    {
+      const a = umBuild({ argv: ["n"], cfg: "{}", keyOk: () => false, exec: ["throw"] });
+      let thr = "";
+      try { a.R.runTestGate(false); } catch (e) { thr = String(e.message); }
+      out.m3c = { thr };
+    }
+    // m4a 本地 require 直取
+    {
+      const a = umBuild({ argv: ["n"], cfg: "{}", keyOk: () => false });
+      const got = a.R.loadCi();
+      out.m4a = { isLocal: got === a.localCi, exN: a.REC.ex.length, crN: a.REC.cr.length, gotKeys: Object.keys(got) };
+    }
+    // m4b 全局回退
+    {
+      const a = umBuild({ argv: ["n"], cfg: "{}", keyOk: () => false, ciThrow: true, exec: ["npmroot"] });
+      const got = a.R.loadCi();
+      out.m4b = { isFb: got === a.FALLBACK, cr: a.REC.cr, ex: a.REC.ex };
+    }
+    // m5 preview 全链
+    {
+      const a = umBuild({ argv: ["node", "upm", "--preview"], cfg: '{"appid":"wxTEST"}', keyOk: () => true, pvProg: true });
+      a.R.main();
+      out.m5 = { logs: a.REC.logs, mkdir: a.REC.mkdir, pj: a.REC.pj, pv: umClean(a.REC.pv), fs: a.REC.fs };
+    }
+    // m6a upload 显式参数
+    {
+      const a = umBuild({ argv: ["node", "upm", "--version", "9.9.9", "--robot", "7", "--desc", "D"], cfg: '{"appid":"wxTEST"}', keyOk: () => true });
+      a.R.main();
+      out.m6a = { logs: a.REC.logs, up: umClean(a.REC.up), pj: a.REC.pj };
+    }
+    // m6b upload 默认值
+    {
+      const a = umBuild({ argv: ["node", "upm"], cfg: '{"appid":"wxTEST"}', keyOk: () => true });
+      a.R.main();
+      out.m6b = { logs: a.REC.logs, up: umClean(a.REC.up) };
+    }
+    // m7 校验簇六面
+    {
+      const mk = (o2) => umBuild(o2);
+      let t1 = "", t2 = "", t3 = "", t4 = "", e7 = null;
+      try { mk({ argv: ["node", "upm", "--robot", "0"], cfg: '{"appid":"wxTEST"}', keyOk: () => true }).R.main(); } catch (ex) { t1 = String(ex.message); }
+      try { mk({ argv: ["node", "upm", "--robot", "31"], cfg: '{"appid":"wxTEST"}', keyOk: () => true }).R.main(); } catch (ex) { t2 = String(ex.message); }
+      try { mk({ argv: ["node", "upm"], cfg: '{"appid":""}', keyOk: () => true }).R.main(); } catch (ex) { t3 = String(ex.message); }
+      try { mk({ argv: ["node", "upm"], cfg: '{"appid":"wxTEST"}', keyOk: () => false }).R.main(); } catch (ex) { t4 = String(ex.message); }
+      const a5 = mk({ argv: ["node", "upm", "--private-key-path", "C:/abs/key.key"], cfg: '{"appid":"wxTEST"}', keyOk: (p) => p === "C:/abs/key.key" });
+      a5.R.main();
+      const a6 = mk({ argv: ["node", "upm", "--skip-tests", "true"], cfg: '{"appid":"wxTEST"}', keyOk: () => true });
+      a6.R.main();
+      e7 = { t1, t2, t3, t4, keyPath: a5.REC.up.privateKeyPath, warns: a6.REC.warns, exN: a6.REC.ex.length, upStarted: a6.REC.logs[0] };
+      out.m7 = e7;
+    }
+    // mc0 尾行冷跑（私钥缺失 → catch → exit 1）
+    {
+      const REC = { fs: [], ex: [], mkdir: [], logs: [], warns: [], errs: [], exits: [], pj: null, pv: null, up: null, cr: [] };
+      const fsM = { readFileSync(p) { REC.fs.push(String(p)); return '{"appid":"wxT0"}'; }, existsSync: () => false, statSync: () => ({ isFile: () => false }), mkdirSync() {} };
+      const con = { log: (...a) => REC.logs.push(a.join(" ")), warn: () => {}, error: (...a) => REC.errs.push(a.join(" ")) };
+      const proc = { argv: ["node", "upm"], exit: (c) => REC.exits.push(c) };
+      const req = () => { throw new Error("unexpected require"); };
+      const TAIL = "try { main(); } catch (error) { console.error(error && error.stack ? error.stack : String(error)); process.exit(1); }";
+      const f = new Function("fs", "path", "execSync", "console", "process", "__dirname", "require", PA + "\n" + GC + "\n" + RT + "\n" + LC + "\n" + MAIN + "\n" + TAIL);
+      f(fsM, pathM, () => "abc1234\n", con, proc, DIR, req);
+      out.mc0 = { errsN: REC.errs.length, errHas: REC.errs[0] && REC.errs[0].includes("上传私钥不存在: /FD/ci/profiles/private.wxT0.key"), exits: REC.exits };
+      out.tailText = { head: SRC.slice(MT, MT + 30), hasExit: SRC.slice(MT).includes("process.exit(1)") };
+    }
+    umS = out;
+  } catch (e) {
+    umBad = e.message;
+  }
+  const umWm1 = "{\"happy\":{\"version\":\"2.0.1\",\"desc\":\"X\",\"robot\":\"3\"},\"flag\":{\"preview\":true},\"dashval\":{\"k\":\"\",\"other\":true},\"thr\":\"Unknown argument: foo\"}";
+  const umWm2 = "{\"g1\":\"abc1234\",\"ex\":[\"git rev-parse --short HEAD\",{\"encoding\":\"utf8\"}],\"g2\":\"nogit\"}";
+  const umWm3a = "{\"warns\":[\"!! SKIP-TESTS：本次上传跳过回归门（风险自负）\",\"!! SKIP-TESTS：本次上传跳过回归门（风险自负）\"],\"exN\":0,\"logsN\":0}";
+  const umWm3b = "{\"logs\":[\"TEST_GATE running ci/test-map.mjs ...\"],\"ex\":[[\"node ci/test-map.mjs\",{\"stdio\":\"inherit\",\"cwd\":\"/FD\"}]]}";
+  const umWm3c = "{\"thr\":\"TEST_GATE FAILED：test-map 未全绿，拒绝上传/预览（确需绕过用 --skip-tests）\"}";
+  const umWm4a = "{\"isLocal\":true,\"exN\":0,\"crN\":0,\"gotKeys\":[\"Project\",\"preview\",\"upload\"]}";
+  const umWm4b = "{\"isFb\":true,\"cr\":[\"GROOT/noop.js\"],\"ex\":[[\"npm root -g\",{\"encoding\":\"utf8\"}]]}";
+  const umWm5 = "{\"logs\":[\"TEST_GATE running ci/test-map.mjs ...\",\"PREVIEW_START appid=wxTEST commit=abc1234\",\"stage1\",\"{\\\"a\\\":1}\",\"PREVIEW_RESULT {\\\"some\\\":\\\"res\\\"}\",\"PREVIEW_QR /FD/ci/output/preview-qr.png\",\"PREVIEW_SUCCESS\"],\"mkdir\":[[\"/FD/ci/output\",{\"recursive\":true}]],\"pj\":{\"appid\":\"wxTEST\",\"type\":\"miniProgram\",\"projectPath\":\"/FD/miniprogram\",\"privateKeyPath\":\"/FD/ci/profiles/private.wxTEST.key\",\"ignores\":[\"node_modules/**/*\"]},\"pv\":{\"project\":{},\"desc\":\"travel-articles preview abc1234\",\"setting\":{\"es6\":true,\"es7\":true,\"minify\":true,\"autoPrefixWXSS\":true},\"qrcodeFormat\":\"image\",\"qrcodeOutputDest\":\"/FD/ci/output/preview-qr.png\"},\"fs\":[\"/FD/miniprogram/project.config.json\"]}";
+  const umWm6a = "{\"logs\":[\"TEST_GATE running ci/test-map.mjs ...\",\"UPLOAD_START appid=wxTEST version=9.9.9 robot=7 commit=abc1234\",\"UPLOAD_RESULT {\\\"r\\\":1}\",\"UPLOAD_SUCCESS\"],\"up\":{\"project\":{},\"version\":\"9.9.9\",\"desc\":\"D\",\"robot\":7,\"setting\":{\"es6\":true,\"es7\":true,\"minify\":true,\"autoPrefixWXSS\":true}},\"pj\":{\"appid\":\"wxTEST\",\"type\":\"miniProgram\",\"projectPath\":\"/FD/miniprogram\",\"privateKeyPath\":\"/FD/ci/profiles/private.wxTEST.key\",\"ignores\":[\"node_modules/**/*\"]}}";
+  const umWm6b = "{\"logs\":[\"TEST_GATE running ci/test-map.mjs ...\",\"UPLOAD_START appid=wxTEST version=1.0.0 robot=1 commit=abc1234\",\"UPLOAD_RESULT {\\\"r\\\":1}\",\"UPLOAD_SUCCESS\"],\"up\":{\"project\":{},\"version\":\"1.0.0\",\"desc\":\"travel-articles v1.0.0 abc1234\",\"robot\":1,\"setting\":{\"es6\":true,\"es7\":true,\"minify\":true,\"autoPrefixWXSS\":true}}}";
+  const umWm7 = "{\"t1\":\"robot must be 1-30\",\"t2\":\"robot must be 1-30\",\"t3\":\"appid missing in miniprogram/project.config.json\",\"t4\":\"上传私钥不存在: /FD/ci/profiles/private.wxTEST.key\\n从 mp.weixin.qq.com（开发管理-开发设置-小程序代码上传）下载后放到该位置\",\"warns\":[\"!! SKIP-TESTS：本次上传跳过回归门（风险自负）\"],\"exN\":2,\"upStarted\":\"UPLOAD_START appid=wxTEST version=1.0.0 robot=1 commit=abc1234\"}";
+  const umWmc0 = "{\"errsN\":1,\"errHas\":true,\"exits\":[1]}";
+  const umWtailText = "{\"head\":\"main().catch((error) => {\\n  co\",\"hasExit\":true}";
+  ok("S3 js upload m1 parseArgs四态", umBad === "" && umS !== null && JSON.stringify(umS.m1) === umWm1, umBad || "m1=" + (umS ? JSON.stringify(umS.m1) : "null"));
+  ok("S3 js upload m2 gitCommit双态", umBad === "" && umS !== null && JSON.stringify(umS.m2) === umWm2, umBad || "m2=" + (umS ? JSON.stringify(umS.m2) : "null"));
+  ok("S3 js upload m3a skip双真值", umBad === "" && umS !== null && JSON.stringify(umS.m3a) === umWm3a, umBad || "m3a=" + (umS ? JSON.stringify(umS.m3a) : "null"));
+  ok("S3 js upload m3b 门放行", umBad === "" && umS !== null && JSON.stringify(umS.m3b) === umWm3b, umBad || "m3b=" + (umS ? JSON.stringify(umS.m3b) : "null"));
+  ok("S3 js upload m3c 门红抛", umBad === "" && umS !== null && JSON.stringify(umS.m3c) === umWm3c, umBad || "m3c=" + (umS ? JSON.stringify(umS.m3c) : "null"));
+  ok("S3 js upload m4a local直取", umBad === "" && umS !== null && JSON.stringify(umS.m4a) === umWm4a, umBad || "m4a=" + (umS ? JSON.stringify(umS.m4a) : "null"));
+  ok("S3 js upload m4b 全局回退", umBad === "" && umS !== null && JSON.stringify(umS.m4b) === umWm4b, umBad || "m4b=" + (umS ? JSON.stringify(umS.m4b) : "null"));
+  ok("S3 js upload m5 preview全链", umBad === "" && umS !== null && JSON.stringify(umS.m5) === umWm5, umBad || "m5=" + (umS ? JSON.stringify(umS.m5) : "null"));
+  ok("S3 js upload m6a upload显式", umBad === "" && umS !== null && JSON.stringify(umS.m6a) === umWm6a, umBad || "m6a=" + (umS ? JSON.stringify(umS.m6a) : "null"));
+  ok("S3 js upload m6b upload默认", umBad === "" && umS !== null && JSON.stringify(umS.m6b) === umWm6b, umBad || "m6b=" + (umS ? JSON.stringify(umS.m6b) : "null"));
+  ok("S3 js upload m7 校验簇六面", umBad === "" && umS !== null && JSON.stringify(umS.m7) === umWm7, umBad || "m7=" + (umS ? JSON.stringify(umS.m7) : "null"));
+  ok("S3 js upload mc0 尾行冷跑", umBad === "" && umS !== null && JSON.stringify(umS.mc0) === umWmc0, umBad || "mc0=" + (umS ? JSON.stringify(umS.mc0) : "null"));
+  ok("S3 js upload tail 收口文案", umBad === "" && umS !== null && JSON.stringify(umS.tailText) === umWtailText, umBad || "tailText=" + (umS ? JSON.stringify(umS.tailText) : "null"));
+}
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
