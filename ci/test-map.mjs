@@ -7296,6 +7296,43 @@ try {
   ok("S5 gate fail-signal self-lock", false, String(e));
 }
 
+// ---- r194 S5 gate ok-counter self-test（门禁计数器注册行为自测：ok() 败注册行行为级自锁）----
+// 供给端链两端已核——供给=ok() else 分支败注册（fail++ 计数 + fails.push 红行登记，
+// 34-44 行），消费=summary 的 fails.length 门（exitCode=1，r189③ 锁出口行）与探针过滤
+// 器红行格式「  - 名 | 详情」（r144 族）。ok() 是全部断言红信号的最上游单点：r189 四入口
+// 只锁崩溃网与 summary 出口行、r180 只锁 ok 调用行配对，ok() 函数体自身零覆盖——
+// fail++ 删=fail 计数恒 0（fails.length 门靠 fails 数组仍开、exit 1 在但计数面失真），
+// fails.push 模板漂移=「名 | 详情」格式契约破坏（r144 族过滤器读数失配）、整行删=
+// fails.length 恒 0→exitCode 永不置位全链假绿。机制=r150 um 块五段提取 eval 同族（r189
+// 已否的递归复跑不沾边——段提取零复跑零自递归），对门禁自身计数器做行为级对账：ok
+// 真值×2+败值×1，watch {p:2,f:1,fs:["t3 | d3"]} 精确对账——fail++/fails.push/pass++ 删、
+// 条件反转四形态全咬；等价改写（++fail/括号包裹/模板重排）天然容忍（EQ 纪律：行为级
+// 防字面锚脆断，r110-D 括号假红同源教训）。锚纪律（r189 防自噬同款）：头锚/体特征锚
+// 全用行首结构锚 ^$+m 计数——真实声明在列 0，本块注释与锚面字符串的自引全部缩进不
+// 命中（首版 split 字面锚被自噬打穿 ×4 实红：本块两处自引+历史块引用，净态首跑自家
+// 锚漂移护栏先咬——护栏自身有效性顺带实证）；尾锚=ok 头后首个行首 }（体内 } 全缩进
+// 不撞），体内行零字面锚。认知余面：fails.push 整行删=红通道自身被拆，
+// 本锁内部照红但红行印不出（exit 0+pass 掉一）——信号不能穿过自身断掉的通道，外部
+// 唯一残留读数是 pass 计数掉一，记注释不设外显承诺（r189②「最危险面」的通道悖论实底）。
+try {
+  const cntSrc = fs.readFileSync(path.join(HERE, "test-map.mjs"), "utf8");
+  for (const [k, re] of [["pass头", /^let pass = 0;$/], ["ok头", /^function ok\(name, cond, detail\) \{$/]]) {
+    const n = (cntSrc.match(new RegExp(re.source, "gm")) || []).length;
+    if (n !== 1) throw new Error("锚漂移: " + k + "(x" + n + ")");
+  }
+  const okHead = cntSrc.indexOf("function ok(name, cond, detail) {");
+  const okClose = cntSrc.indexOf("\n}", okHead);
+  if (okClose < 0) throw new Error("ok 体收口缺失");
+  const CNT = cntSrc.slice(cntSrc.indexOf("let pass = 0;"), okClose + 2);
+  const cntF = new Function(CNT + "\nreturn { ok, snap: () => ({ p: pass, f: fail, fs: fails.slice() }) };");
+  const cntR = cntF();
+  cntR.ok("t1", true); cntR.ok("t2", true); cntR.ok("t3", false, "d3");
+  const cntS = cntR.snap();
+  ok("S5 gate ok-counter self-test", cntS.p === 2 && cntS.f === 1 && cntS.fs.length === 1 && cntS.fs[0] === "t3 | d3", "snap=" + JSON.stringify(cntS));
+} catch (e) {
+  ok("S5 gate ok-counter self-test", false, String(e));
+}
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
