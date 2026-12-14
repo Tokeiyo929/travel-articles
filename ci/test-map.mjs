@@ -7476,13 +7476,14 @@ try {
     "S5 gate summary count-line", "S5 gate summary fail-header", "S5 gate summary red-line print",
     "S5 gate crash-net print-face", "S5 gate summary print-face",
     "S5 gate summary fail-gate", "S5 gate crash-net counter", "S5 gate crash-net exit-unconditional",
-    "S5 gate roster-miss", "S5 gate roster-drift"];
+    "S5 gate roster-miss", "S5 gate roster-drift",
+    "S5 gate roster-literal-true"];
   const wdMiss = wdNames.filter((n) => !wdSrc.includes('ok("' + n + '"'));
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 364,
-     "ok 调用行总数缩水（下界 364，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 366,
+     "ok 调用行总数缩水（下界 366，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7522,6 +7523,35 @@ try {
 } catch (e) {
   ok("S5 gate roster-miss", false, String(e));
   ok("S5 gate roster-drift", false, String(e));
+}
+
+// ---- r201 S5 gate roster-literal-true（gate 族判据 true 字面禁令：r180 配对锁的判据位盲区）----
+// 判空与收窄实底（本轮探针 A 首版实锤）：r180 ok-name pairing 全文回读——单现放行/
+// 两现恰 1 守卫配对/三现红，判据位零感知：正断言判据换 true 字面时名仍两现、守卫仍
+// 1 处（配对计数只看守卫行尾式）→r180 照绿=静默；首版三轴探针 A（删 r195 count-line
+// 正断言行）实测 co-red「ok-name pairing」——删行=名单现无守卫，r180 早已咬住=轴①区间
+// （1..2）对 r180 零增量撤；轴③ false 位每名恰 1——守卫复制形态=r180 三现/双守卫已咬
+// （配对规则 g!==1 红）撤；真增量收窄为轴②单轴。判据位 grep '^ *ok("[^"]*", *true,'
+// 全门禁零命中（正断言判据恒表达式、守卫恒 false 字面）——真值替换真空面。守卫真值化
+// 形态分岔：两现块守卫 false→true 时 r180 判「两现无守卫配对」红（守卫行尾式不匹配）
+// 已覆盖；单现块级守卫名（r194/r195 家法）真值化 r180 单现放行=静默+正断言真值化
+// （两现块）r180 配对保持绿——轴② true 字面为此独咬。落锁：gate 族行首 ok( 判据位
+// true 字面（ok\("(S1|S5) gate [^"]*",\s*true\s*[,)]）计数恰 0；\s* 跨行判据同咬，
+// [^"]* 闭引号后紧跟 true 才咬——详情串内 true 不在判据位天然不撞。防自噬：断言行
+// 缩进 try 内，行首锚对自引照命中提取面但判据是 false 字面→零命中绿；本块名单现+守卫
+// 名单现自洽。清单收编 1 名（wdNames 15 项）。容忍面记注释：true&&x 等价式重排会误咬
+// ——字面即位面契约，改写必先核本块读数链（loud 面可接受）。探针 A 实底：r195
+// count-line 判据表达式→true 字面恰 1 红本块+exit 1+r180 零 co-red（两现/守卫配对
+// 保持=真值化对位次零扰动实底）；探针 B 实底：r195 块级守卫名 false→true 恰 1 红
+// 单入口（预测双红未兑现——r194/r195 块级守卫名无同名正断言=单现家法，r180 单现
+// 放行不判配对；两现块守卫真值化才是 r180 双红形态），A/B 同轴单入口正交实底。
+try {
+  const ltSrc = fs.readFileSync(path.join(HERE, "test-map.mjs"), "utf8");
+  const ltTrue = (ltSrc.match(/^ *ok\("(S1|S5) gate [^"]*",\s*true\s*[,)]/gm) || []).length;
+  ok("S5 gate roster-literal-true", ltTrue === 0,
+     ltTrue ? "gate 族判据 true 字面（真值替换）: " + ltTrue : "");
+} catch (e) {
+  ok("S5 gate roster-literal-true", false, String(e));
 }
 
 // ---- summary ----
