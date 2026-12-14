@@ -4284,6 +4284,36 @@ const langBad = siteHtmlFiles.map((f) => {
 }).filter(Boolean);
 ok("S3 site html pages declare html lang zh", langBad.length === 0, langBad.join(", "));
 
+// r165: 九页 html 吞块级结构坏——html 整文件结构轴无人咬（r155/156/160 值/编码
+// 轴、r83/r79 id 契约轴、r31 og 值面轴、r164 良构词 grep 全命中他文件均不咬
+// html 结构，Why-3 复查实证）。三形态浏览器零容错：
+// ① `<!--` 未闭合 → 其后全文进 comment token（r161 css 注释吞块同型），index.html
+//    两处注释是既有锚点面，手工编辑漏 `-->` 时 body/卡片容器消失整页空白；
+// ② `<script>` 缺 `</script>` → 其后全文进脚本体 SyntaxError，trip.js/index.js
+//    全挂（trip 壳页 3 script、index 1 script）；`<style>` 同型 raw-text 解析
+//    （现无 style，手工加内联 style 合法，漂移形态=加了漏闭合）；
+// ③ DOCTYPE 缺失或漂位（前面有任何内容即非首 token）→ 怪异模式渲染，盒模型/
+//    图片基线/表格宽度全漂。普通标签（div/p/header）配平豁免不咬——HTML5 纠错
+//    解析自动补全/交叉嵌套容错（与 r164 sitemap XML 严格解析不同族），咬必假红；
+//    三吞块形态是 raw-text/CDATA 特殊解析态浏览器不纠错才入咬。
+// 机制：BOM 剥除后 ①DOCTYPE 锚文件头（大小写容忍——`<!DOCTYPE html>`/`<!doctype
+//    html>` 语义等价）②剥成对完整注释（非贪婪）后残留 `<!--` 即未闭合态③对剥
+//    注释后源开闭计数配平 script/style（\b 防前缀词；计数容忍注释内合法提及，
+//    EQ 自证）。r155 siteHtmlFiles 清单（增删页自动跟随）
+const htmlStructBad = siteHtmlFiles.map((f) => {
+  const src = fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^\uFEFF/, "");
+  if (!/^<!doctype html>/i.test(src)) return `${f} DOCTYPE 缺/漂位（怪异模式）`;
+  const noComment = src.replace(/<!--[\s\S]*?-->/g, "");
+  if (noComment.includes("<!--")) return `${f} 注释未闭合`;
+  for (const t of ["script", "style"]) {
+    const open = (noComment.match(new RegExp(`<${t}\\b`, "gi")) || []).length;
+    const close = (noComment.match(new RegExp(`</${t}\\b`, "gi")) || []).length;
+    if (open !== close) return `${f} <${t}> 开闭不配平 (${open}/${close})`;
+  }
+  return null;
+}).filter(Boolean);
+ok("S3 site html structure intact", htmlStructBad.length === 0, htmlStructBad.join(" | "));
+
 const tripSrc = fs.readFileSync(path.join(ROOT, "trip.js"), "utf8");
 const unsanitizedAssign = [...tripSrc.matchAll(/(\S[\w.]*)\s*\.innerHTML\s*=\s*(.+)/g)].filter(
   ([, , rhs]) => !/^\s*['"`]/.test(rhs) && !rhs.includes("DOMPurify.sanitize("),
