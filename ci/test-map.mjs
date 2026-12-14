@@ -2235,6 +2235,63 @@ try {
     throw new Error("trip 页组装漂移: got " + btpGot);
 } catch (e) { btpBad = e.message; }
 ok("S3 py build trip card norm", btpBad === "", btpBad);
+// r130: mp build.js buildJourneys mode 归一+倒序簇行为级对账（行程序列化组装头
+// 面——journeys.json → data/articles.js 唯一出口，r125 键归一/r128 分派链同族
+// 下游；r127 卡片组装/r129 py 姊妹面已收，mp 行程组装头面本轮补齐）。四子面：
+// mode 三值归一（train/bus 保留，ferry 等未知/缺键退 flight 弧）+ date 倒序
+// （同日稳定序保持原相对次序）+ no/trip 回退（""/null，ferry 无 no/trip 踩中）
+// + modeLabel 三值透传。动机——行任一漂移编译期无感且 r76 rebuild 零 diff 静默
+// 绿（r125 同形盲区）：当前 journeys.json 段全为 flight/train/bus 三值且 date
+// 互异（grep 实证），四子面任一漂移后产物逐字节不变——r76 咬不到，唯未来篇目
+// 新增 ferry/夜行段或同日段踩中即炸（mode 漂→夜行巴士误走航班弧色线；倒序漂→
+// 行程列表最新段沉底；no 缺→班次号 toast 空）。gate 内 buildJourneys 行为零断
+// 言引用 grep 实证（唯 r54 S4 元素键消费对账——面在消费层、不在构建序列化行为
+// 层）——唯本断言咬。机制：S3 mp build journeys norm（build.js 第四个行为级断
+// 言）：复用 r125 的 mpBuildSrc，声明区头锚 const MODE_LABEL（modeLabel 透传值
+// 在面内）到 buildJourneys 收口 indexOf("\n}")+slice 整区域切片（r128 定式），
+// 体特征 includes("  return { journeys, modeLabel: MODE_LABEL };") 结构先证，
+// 头改装形参注入 fs/path/ROOT（raw=JSON.parse(fs.readFileSync(path.join(ROOT,
+// "journeys.json"))) 三依赖一体，mockFs 返回冻结样张、mockPath.join 透传），eval
+// IIFE 双重调用（r128 同形：IIFE 返回内层函数，再参调——探针期实锤 fn(args) 少
+// 一层参调 stringify undefined 假红），四行冻结样张踩满四子面（ferry 退 flight/
+// 缺 mode 退 flight/train+bus 保留/同日 01-02 train 原序在前 flight 在后），got
+// = JSON.stringify({journeys, modeLabel}) 全串比对，任一漂移报文带 got 直指，
+// 提取失败/eval 异常 try/catch 转 bjBad 直指（r125 bfmBad/r127 btBad/r128
+// pbBad/r129 btpBad 同词根族：b=build.js、j=journeys 面）。锚纪律
+// （[[anchor-count-extraction-only]]）：头锚+收口+体特征三元组，体内行不设字
+// 面锚——行为由冻结样张咬。
+const bjH = "const MODE_LABEL = ";
+let bjBad = "";
+try {
+  if (mpBuildSrc.split(bjH).length - 1 !== 1) throw new Error("buildJourneys 声明区头不唯一");
+  const bjI = mpBuildSrc.indexOf(bjH);
+  const bjJ = mpBuildSrc.indexOf("\n}", bjI);
+  if (bjJ < 0) throw new Error("buildJourneys 收口不匹配");
+  const bjBody = mpBuildSrc.slice(bjI, bjJ + 2);
+  if (!bjBody.includes("  return { journeys, modeLabel: MODE_LABEL };")) throw new Error("buildJourneys 体特征漂移");
+  const bjHead = "function buildJourneys() {";
+  if (mpBuildSrc.split(bjHead).length - 1 !== 1) throw new Error("buildJourneys 头不唯一");
+  const bjFn = eval("(function () { " + bjBody.replace(bjHead, "function buildJourneys(fs, path, ROOT) {") + " return buildJourneys; })");
+  const bjIN = {
+    journeys: [
+      { mode: "train", date: "2026-01-02", from: "A", to: "B", no: "G1", trip: 2 },
+      { mode: "ferry", date: "2026-01-03", from: "C", to: "D" },
+      { mode: "bus", date: "2026-01-01", from: "E", to: "F", no: "夜行", trip: null },
+      { date: "2026-01-02", from: "G", to: "H" }
+    ]
+  };
+  const bjGot = JSON.stringify(bjFn()({ readFileSync: () => JSON.stringify(bjIN) }, { join: (...a) => a.join("/") }, "R"));
+  if (bjGot !== JSON.stringify({
+    journeys: [
+      { mode: "flight", date: "2026-01-03", from: "C", to: "D", no: "", trip: null },
+      { mode: "train", date: "2026-01-02", from: "A", to: "B", no: "G1", trip: 2 },
+      { mode: "flight", date: "2026-01-02", from: "G", to: "H", no: "", trip: null },
+      { mode: "bus", date: "2026-01-01", from: "E", to: "F", no: "夜行", trip: null }
+    ],
+    modeLabel: { flight: "航班", train: "车次", bus: "巴士" }
+  })) throw new Error("行程归一漂移: got " + bjGot);
+} catch (e) { bjBad = e.message; }
+ok("S3 mp build journeys norm", bjBad === "", bjBad);
 // r58: trips-config trips[].date 格式对账——index.js 与 sitemap 都以该字符串为
 // 排序键（localeCompare 逐字符），非 YYYY-MM-DD 形态（2025-1-2/带时间/空）排序
 // 静默乱序；r32 是 lastmod 与 date 的值相等比较，不验 date 本身格式
