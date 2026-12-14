@@ -7477,13 +7477,13 @@ try {
     "S5 gate crash-net print-face", "S5 gate summary print-face",
     "S5 gate summary fail-gate", "S5 gate crash-net counter", "S5 gate crash-net exit-unconditional",
     "S5 gate roster-miss", "S5 gate roster-drift",
-    "S5 gate roster-literal-true"];
+    "S5 gate roster-literal-true", "S5 gate runtime-floor"];
   const wdMiss = wdNames.filter((n) => !wdSrc.includes('ok("' + n + '"'));
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 366,
-     "ok 调用行总数缩水（下界 366，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 368,
+     "ok 调用行总数缩水（下界 368，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7552,6 +7552,28 @@ try {
      ltTrue ? "gate 族判据 true 字面（真值替换）: " + ltTrue : "");
 } catch (e) {
   ok("S5 gate roster-literal-true", false, String(e));
+}
+
+// ---- r202 S5 gate runtime-floor（运行时登记断言执行总数下界：静态行在而执行消失的静默面）----
+// 判空：pass/fail 全引用盘点实底——r194 行为锁只沙盒 eval ok() 体（pass++ 行为），
+// r199 面②锁静态行数（if(0) 包裹后行仍在 ^ *ok\( 提取面计数不变），r180 配对/r199
+// 词面/r200 集合全看行存在不看执行——「静态行在而执行消失」全门禁零覆盖：if(0) 包裹
+// 任一正断言→运行时总数静默缩水（计数行照印 372 pass / 0 fail+exit 0，全链绿）。
+// 判据位设计：pass+fail 而非裸 pass——已有红（fail++）时总数不掉=地板不 co-red（单
+// 入口归属保真：真红行自己红，地板只咬消失面）；崩溃网 catch fail++ 同理计入=网兜住
+// 的崩溃不误咬。落点 r201 块后 summary 前=全块执行末端。阈值 373=净态 eval 时点执行
+// 总数；>= 下界对后续合法新增天然容忍（新增只增不减，无需例行上调——与面②数字惯例
+// 分岔）。防自噬：本块自 ok 调用在判据求值后 pass++（373→374），不参与自身判据。
+// 容忍面记注释：地板自身 if(0) 停执行是自宿主盲区残差（静态面 r199 面②+清单仍兜
+// 删除，停执行残差记档）；整数行删除由 r199 面②+r200 清单咬。探针 A 预测：if(0)
+// 包裹 r195 count-line 正断言恰 1 红本块+exit 1+静态 368 不变/r180 配对不变/词面
+// 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
+// / 0 fail exit 0）=自宿主停执行残差按预测实底。
+try {
+  ok("S5 gate runtime-floor", pass + fail >= 373,
+     "运行时登记断言执行总数缩水（下界 373，实得 " + (pass + fail) + "）");
+} catch (e) {
+  ok("S5 gate runtime-floor", false, String(e));
 }
 
 // ---- summary ----
