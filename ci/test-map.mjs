@@ -5344,6 +5344,25 @@ for (const cf of ["index.css", "trip.css", "vendor/fontawesome/all.min.css"])
   collectCssUrls(cssUrlBad, cf, path.join(ROOT, cf), path.dirname(path.join(ROOT, cf)));
 ok("S3 css url targets exist on disk", cssUrlBad.length === 0, cssUrlBad.join(","));
 
+// r161: 站点 css 完整性面（r158/r159 语法完整性族的 css 侧）——CSS 解析错误
+// 容忍：漏闭合花括号后后续选择器规则整块被吞、/* 未闭合时其后全文被注释吞，
+// 样式大面积静默失效，浏览器无报错、编译期无感（4026 只咬存在性、4118 class
+// 词汇面被注释吞也照绿、r56 只咬 url() 目标实存、r57 只咬 var 定义集）。三件
+// 清单（站点两件 + vendor/fontawesome/all.min.css 图标库，截断/手工清理同型）：
+// 先剥成对注释再配平——index/trip.css 注释内本就含 { }，剥后配平天然容忍
+// （EQ 探针自证）；残留 /* 报注释未闭合态，残留文本 depth 扫描报括号失配态
+// （min<0 或 final≠0），content 字符串实测无括号无假红位
+const r161CssBad = [];
+for (const cf of ["index.css", "trip.css", "vendor/fontawesome/all.min.css"]) {
+  const raw = fs.readFileSync(path.join(ROOT, cf), "utf8");
+  const noCmt = raw.replace(/\/\*[\s\S]*?\*\//g, "");
+  if (/\/\*/.test(noCmt)) { r161CssBad.push(cf + " 注释未闭合"); continue; }
+  let d = 0, min = 0;
+  for (const c of noCmt) { if (c === "{") d++; else if (c === "}") d--; if (d < min) min = d; }
+  if (d !== 0 || min < 0) r161CssBad.push(cf + ` 括号失配(final=${d},min=${min})`);
+}
+ok("S3 site css brace/comment integrity", r161CssBad.length === 0, r161CssBad.join("; "));
+
 // r57: CSS var() 使用⊆定义（站页 index.css/trip.css 各自独立对账）——var 未定义
 // 时该声明整条无效、渲染静默空（回退值缺省形态编译期无感）；var(--X) 引用跨文件
 // （vendor）不在面内，fontawesome 自带 :root 自洽不属本站契约。剥块注释再提取
