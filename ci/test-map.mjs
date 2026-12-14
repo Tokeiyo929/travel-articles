@@ -6468,6 +6468,22 @@ ok("S4 trip template static fallback contract",
    /<a href="index\.html">更多手帖<\/a>/.test(tplSrc) &&
    /<h3>内容加载失败<\/h3>/.test(tplSrc),
    "模板兜底断——页尾返回或错误标题丢失");
+// r232: create_trip.py 模板 head 引用链契约（r231 兜底 UI 同族延伸——七页
+// 渲染主链单点真源，r211-r231 收录清单零涉：2851/2852 行 r30 只咬 index.html
+// 端 index.css/index.js 引用、4582 行 cssList 动态提取只对账生成页 css 目标
+// 非模板词面、模板端 trip.css/trip.js 引用全门禁零命中，判空收敛轮）。
+// 漂移形态两件：(1) 模板删 <link rel="stylesheet" href="trip.css">——七页
+// 全裸样式：fontawesome 图标/正文排版/文章头全无样式，页面废态；(2) 模板
+// 删 <script defer src="trip.js">——七页零 JS：md fetch 不发生，
+// markdown-content 永久停在 hidden（r229 已锁静态属性，壳完好内容死）。
+// node 预检两词面 tplSrc 各唯一、两判据 true 实测。零新增读取：tplSrc 为
+// r454 块顶层既有变量（2819 行）。编译期无感（html 属性不在 class 提取
+// 面）。容忍面记注释：vendor marked/purify/favicon 引用与 defer 属性值
+// 不锁（超最小面）。
+ok("S4 trip template head contract",
+   /<link rel="stylesheet" href="trip\.css">/.test(tplSrc) &&
+   /<script defer src="trip\.js"><\/script>/.test(tplSrc),
+   "模板引用链断——七页全裸样式或零 JS 正文不渲染");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7849,8 +7865,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 399,
-     "ok 调用行总数缩水（下界 399，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 400,
+     "ok 调用行总数缩水（下界 400，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -8027,8 +8043,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 401,
-     "运行时登记断言执行总数缩水（下界 401，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 402,
+     "运行时登记断言执行总数缩水（下界 402，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
