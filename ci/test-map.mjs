@@ -6421,6 +6421,22 @@ ok("S4 index.html shell-state contract",
    /<p class="empty-tip" id="empty-tip" hidden>/.test(indexHtml) &&
    /<a href="index\.html#about">关于<\/a>/.test(indexHtml),
    "壳态断——假空提示常显或关于入口丢失");
+// r229: create_trip.py 模板三态容器静态壳契约（r228 index.html 同族延伸——
+// 七页同构生成器单点真源，r211-r228 收录清单零涉：5773 只咬 JS 运行时
+// hidden 态、6380 r225 只咬 css 复合选择器、tplSrc 15 处使用零涉两词面）。
+// 漂移形态两件：(1) 模板删 error-container hidden——七页全裸错误框，JS 活
+// 时 62 行补写 true 无感，但 vendor 挂/禁 JS 时错误框常显空文案+死 UI 重新
+// 加载按钮（r228 empty-tip「成功路径才写 true」同构面）；(2) 模板删
+// markdown-content hidden——JS 接管前初始态交给浏览器默认，禁 JS 时空
+// 正文区裸露。三态初始可见性由模板静态属性唯一决定，JS 活才接管改写。
+// node 预检两词面 tplSrc 各唯一、两判据 true 实测。零新增读取：tplSrc 为
+// r454 块顶层既有变量（2819 行）。编译期无感（html 属性不在 class 提取
+// 面）。容忍面记注释：loading-indicator 静态可见为设计态不锁、spinner
+// 图标词面不锁（超最小面）。
+ok("S4 trip template shell-state contract",
+   /<div class="error-container" id="error-container" hidden>/.test(tplSrc) &&
+   /<div id="markdown-content" hidden><\/div>/.test(tplSrc),
+   "模板壳态断——错误框或正文区初始藏匿丢失");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7802,8 +7818,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 396,
-     "ok 调用行总数缩水（下界 396，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 397,
+     "ok 调用行总数缩水（下界 397，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7980,8 +7996,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 398,
-     "运行时登记断言执行总数缩水（下界 398，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 399,
+     "运行时登记断言执行总数缩水（下界 399，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
