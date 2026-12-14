@@ -6239,6 +6239,20 @@ ok("S4 404 page egress contract",
    h404.includes('class="copy-button" href="index.html"') &&
    h404.includes('href="index.html">更多手帖'),
    "404 出路断——迷路页返回链接断死胡同");
+// r216: index.css 卡片 grid 布局契约（2868 词面只锁 .trip-card 存在性、r139/r90
+// 行为级只锁 js 装配——块内 grid 属性面零涉实底）。漂移形态：(1) 删 display:
+// grid——卡片退块流纵排崩（封面全宽在上正文在下），且 760px 媒体查询 1fr 对非
+// grid 无效=窄屏覆盖面静默死；(2) 删 grid-template-columns: 380px 1fr——grid
+// 无列定义塌单列 auto，同纵排崩。编译期无感（css 属性不在 class 提取面）。
+// 3 处 .trip-card 起手（主块+760px+reduced-motion 两媒体查询）regex 带属性断
+// 言不误中，node 预检实测。容忍面记注释：760px 媒体查询 1fr 行不锁（跨 @media
+// 头正则超最小面，主块列定义在=窄屏挤压退化非断）；.trip-card overflow: hidden
+// 不锁（无 border-radius 纯装饰裁切弱影响）；背景/边框/hover/transition 视觉
+// 调优不锁（超最小面）。
+ok("S4 index.css trip-card grid contract",
+   /\.trip-card \{[^}]*display: grid/.test(idxCss) &&
+   /\.trip-card \{[^}]*grid-template-columns: 380px 1fr/.test(idxCss),
+   "卡片 grid 布局断——退块流纵排崩或列定义塌陷");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7620,8 +7634,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 383,
-     "ok 调用行总数缩水（下界 383，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 384,
+     "ok 调用行总数缩水（下界 384，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7798,8 +7812,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 385,
-     "运行时登记断言执行总数缩水（下界 385，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 386,
+     "运行时登记断言执行总数缩水（下界 386，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
