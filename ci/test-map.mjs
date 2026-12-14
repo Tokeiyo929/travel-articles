@@ -2820,6 +2820,40 @@ try {
 }
 ok("S3 index fetch-fail throw", fetchFailBad === "", fetchFailBad);
 
+// r116: 站页 index.js loadTrips() 自启动调用行为级对账（首页数据管线唯一触发
+// 口，r111 站端 trip.js IIFE 触发链的 index.js 姊妹面）。loadTrips(); 是整条
+// 首页管线（fetch→守卫→排序→计数→卡片→空态/错误态）的唯一调用：删则管线永不
+// 启动（零数据零报错——r91/r113 错误面也不显，因为 fetch 根本没发）、行内重复
+// 则管线跑两遍（双 fetch 竞态）——编译期无感（r111 只咬站端 trip.js 触发链、
+// gate 内 loadTrips 仅静态契约 includes——函数定义在场即过，调用行删除也绿灯）
+// 。机制：头锚 loadTrips(); split 计数先证（行 8 函数定义 loadTrips() { 无分
+// 号不撞、唯调用行 1x）、行尾 String.fromCharCode(10) 收口（r105 教训零反斜
+// 杠）、体特征 startsWith(头锚) 结构先证，eval 改装 (loadTrips) => { 行体 }
+// （参数遮蔽），mock 计数器 gate 内实跑单态断言 called === 1，漂移报文带 got
+// 直指，提取失败/eval 异常 try/catch 转 bootBad 直指。锚纪律
+// （[[anchor-count-extraction-only]]）：头锚+行尾+体特征三元组，体内行不设
+// 字面锚——行为由 mock 计数咬。A/B 锚面红系 r113-B 先例（被咬字面量本身在头
+// 锚内——调用即锚，删/重复必然断头锚），C 走行为面。
+let bootBad = "";
+try {
+  const btH = "loadTrips();";
+  const btN = idxSrc.split(btH).length - 1;
+  if (btN !== 1) throw new Error("自启动调用头计数漂移: " + btN);
+  const btI = idxSrc.indexOf(btH);
+  const btNL = String.fromCharCode(10);
+  const btJ = idxSrc.indexOf(btNL, btI);
+  if (btJ < 0) throw new Error("自启动行行尾未找到");
+  const btLine = idxSrc.slice(btI, btJ).trim();
+  if (!btLine.startsWith(btH)) throw new Error("自启动行体特征缺失");
+  const btF = eval("((loadTrips) => { " + btLine + " })");
+  let btCalls = 0;
+  btF(() => { btCalls++; });
+  if (btCalls !== 1) throw new Error("自启动触发次数漂移: " + btCalls);
+} catch (e) {
+  bootBad = "loadTrips 自启动漂移: " + e.message;
+}
+ok("S3 index boot loadTrips call", bootBad === "", bootBad);
+
 // r92: 站页 trip.js showError 错误反馈三件套行为级对账（trip 详情页错误路径唯
 // 一用户可见出口，r91 首页 emptyTip 的姊妹面、对象独立）。trip 页 md 加载失败
 // 时 showError 是唯一用户可见反馈：loading.hidden = true 删后遮罩不撤（转圈不
