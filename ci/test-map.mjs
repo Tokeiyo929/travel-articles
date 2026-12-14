@@ -3018,6 +3018,55 @@ ok("S3 index response.json parse", parseBad === "", parseBad);
   ok("S3 trip marked.setOptions render params", msoBad === "", msoBad);
 }
 
+// r121: 站端 trip.js !response.ok 守卫行行为级对账（产物页取数失败报文唯一出
+// 口——r115 index.js 守卫的姊妹面，r50 data-markdown 自引用/r110 五态/r92
+// showError/r111 触发链/r119 取数参数/r120 渲染参数全链之上的取数失败面兑现）。
+// if (!response.ok) throw new Error(...) 是非 2xx 响应的唯一守卫：throw 删则
+// 404 穿透到 response.text()（r92 showError 报文写「Markdown 加载失败」但报文
+// 与 HTTP 状态脱钩）、报文漂移则错误文案不再是可辨识的产物页失败面、换源
+// statusText 则报文随服务端波动——编译期无感（r115 只咬 index.js 侧守卫、r92
+// 只咬 showError 三件套、r119 只咬 fetch 参数行——trip 守卫行唯本断言咬，姊妹
+// 面巡检定式 r119 纪律注落点）。取证——r121-repro 五形态单行实测产出确定性
+// （base got=no-throw|THROW:Markdown 加载失败（HTTP 500）、A HEAD 0 锚面、B
+// got=THROW:Markdown 加载失败 报文漂移、C got=THROW:Markdown 加载失败
+// （HTTP ERR）换源漂移、D 与 base 全同——三出口互异可区分），红绿走人为失效
+// 态。机制——ci/test-map.mjs 新增 S3 trip fetch-fail throw（紧贴 r120 段同
+// 族，复用 r92 段已读的 tripSrc，机制同 r115 双态蓝本）：头锚 if (!response.ok)
+// split 计数=1 唯一性先证（grep 实证 trip.js 全文件 1x），行尾
+// String.fromCharCode(10) 收口（r105 教训零反斜杠）、体特征 startsWith(头锚)
+// 结构先证（r113~r120 内化），eval 改装 (response) => { 行体 }（参数遮蔽，同
+// 步），gate 内实跑双态全串比对 ok:true→no-throw|ok:false+status:500→THROW:
+// Markdown 加载失败（HTTP 500）（模板串 ${response.status} 真插值——mock 提供
+// status），任一漂移报文带 got 直指，提取失败/eval 异常 try/catch 转
+// tgBad 直指。锚纪律（[[anchor-count-extraction-only]]）：头锚+行尾+体特征三
+// 元组，体内行不设字面锚——行为由双态冻结咬。等价改写 D 选型教训：首版
+// !(response.ok) 恰破头锚（split 0 假红）——D 必须不动头锚，改模板串内括号包
+// 裹 ${response.status}→${(response.status)}（锚 1x、纯等价）。
+{
+  let tgBad = "";
+  try {
+    const tgH = "if (!response.ok)";
+    if (tripSrc.split(tgH).length - 1 !== 1) throw new Error("守卫行头计数漂移: " + (tripSrc.split(tgH).length - 1));
+    const tgI = tripSrc.indexOf(tgH);
+    const tgNL = String.fromCharCode(10);
+    const tgJ = tripSrc.indexOf(tgNL, tgI);
+    if (tgJ < 0) throw new Error("守卫行行尾未找到");
+    const tgLine = tripSrc.slice(tgI, tgJ).trim();
+    if (!tgLine.startsWith(tgH)) throw new Error("守卫行体特征缺失");
+    const tgF = eval("((response) => { " + tgLine + " })");
+    let tg1 = "no-throw";
+    try { tgF({ ok: true, status: 500, statusText: "ERR" }); } catch (e) { tg1 = "THROW:" + e.message; }
+    let tg2 = "no-throw";
+    try { tgF({ ok: false, status: 500, statusText: "ERR" }); } catch (e) { tg2 = "THROW:" + e.message; }
+    if (tg1 + "|" + tg2 !== "no-throw|THROW:Markdown 加载失败（HTTP 500）") {
+      throw new Error("got " + tg1 + "|" + tg2);
+    }
+  } catch (e) {
+    tgBad = "取数守卫漂移: " + e.message;
+  }
+  ok("S3 trip fetch-fail throw", tgBad === "", tgBad);
+}
+
 // r92: 站页 trip.js showError 错误反馈三件套行为级对账（trip 详情页错误路径唯
 // 一用户可见出口，r91 首页 emptyTip 的姊妹面、对象独立）。trip 页 md 加载失败
 // 时 showError 是唯一用户可见反馈：loading.hidden = true 删后遮罩不撤（转圈不
