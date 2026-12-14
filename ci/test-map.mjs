@@ -7477,13 +7477,13 @@ try {
     "S5 gate crash-net print-face", "S5 gate summary print-face",
     "S5 gate summary fail-gate", "S5 gate crash-net counter", "S5 gate crash-net exit-unconditional",
     "S5 gate roster-miss", "S5 gate roster-drift",
-    "S5 gate roster-literal-true", "S5 gate runtime-floor", "S5 gate push-landing parity", "S5 gate exit-signal reroute"];
+    "S5 gate roster-literal-true", "S5 gate runtime-floor", "S5 gate push-landing parity", "S5 gate exit-signal reroute", "S5 gate ci-exit-conduit"];
   const wdMiss = wdNames.filter((n) => !wdSrc.includes('ok("' + n + '"'));
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 372,
-     "ok 调用行总数缩水（下界 372，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 374,
+     "ok 调用行总数缩水（下界 374，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7612,6 +7612,38 @@ try {
   throw e;
 }
 
+// ---- r206 S5 gate ci-exit-conduit（CI 闸门信号传导最后一跳：yml step 吞 exit 面）----
+// 判空（探针 A 后修正）：S3 fail-propagation 块已锁 run 行中性化后缀+continue-on-error
+// 行——首版判空 grep 只查 yml 引用面未搜词面，判空失误实锤；本块正/负断言与其共根双
+// 覆盖非首次覆盖。真增量=①传导通道冗余：fail-propagation 红走 summary exitCode 常规
+// 通道，本块 throw 改道崩溃网硬退出（yml 面漂移时两通道并存）；②fail-propagation 单
+// 块被删时双保险。漂移形态=CI 闸门信号断：|| true、&& echo、>/dev/null 行尾吞=门禁
+// exit 1 被 shell 吞，rebuild-site 照常继续发布；continue-on-error 独立行置信=step 失败
+// 不 fail job——本地门禁红照印但远端闸门失效。落锁：
+// 正断言行级 m 锚 ^ *run: node ci/test-map\.mjs$（$ 咬行尾吞变体）+负断言全文无
+// continue-on-error（独立行形态，行尾锚咬不到）；行缺/漂移即 throw 改道崩溃网
+// （r204/r205 复用模式），catch 内 |=1 第三源副本+throw。防自噬：regex 行 const 开头
+// 不撞 r189③ ^ *process 锚/r199 ok( 锚；wf 为模块顶层 const（r124 域定义），空串态
+// r124 先红共根双红可接受。地板顺位：本块插地板前，阈值 375→376（+本块 1），if(0)
+// 停执行由地板咬；整块删除由 r199 面②+r200 清单咬。清单收编 wdNames 18→19；面②
+// 下界 372→374（+2=try ok+catch ok）。容忍面记注释：set +e（每步独立 shell 默认不
+// 开）与 if: always() 结构面不锁（超最小面记档）；yml 注释行混入 continue-on-error
+// 字面=误红 loud 可接受。探针 A 实测：78 行加 || true → 恰 4 红同根（S3 fail-propagation
+// 共根 co-red + 本块 try ok+catch ok+CRASH）+exit 1——预测 3 红漏算 r190 共根，判空修正
+// 依此落（见判空段）。探针 B 预测：if(0) 贴行首包裹本块正断言→2 红（面②静态行-1+地板
+// 执行数-1，r204 探针 B 同款）+exit 1。
+try {
+  const ceRunOk = /^ *run: node ci\/test-map\.mjs$/m.test(wf);
+  const ceNoCoe = !wf.includes("continue-on-error");
+  ok("S5 gate ci-exit-conduit", ceRunOk && ceNoCoe,
+     "yml 门禁 step 行漂移或 continue-on-error 置信——CI 闸门信号断");
+  if (!(ceRunOk && ceNoCoe)) throw new Error("yml 门禁 step 行漂移，红信号改道崩溃网硬退出");
+} catch (e) {
+  ok("S5 gate ci-exit-conduit", false, String(e));
+  process.exitCode |= 1;
+  throw e;
+}
+
 // ---- r202 S5 gate runtime-floor（运行时登记断言执行总数下界：静态行在而执行消失的静默面）----
 // 判空：pass/fail 全引用盘点实底——r194 行为锁只沙盒 eval ok() 体（pass++ 行为），
 // r199 面②锁静态行数（if(0) 包裹后行仍在 ^ *ok\( 提取面计数不变），r180 配对/r199
@@ -7619,17 +7651,17 @@ try {
 // 任一正断言→运行时总数静默缩水（计数行照印 372 pass / 0 fail+exit 0，全链绿）。
 // 判据位设计：pass+fail 而非裸 pass——已有红（fail++）时总数不掉=地板不 co-red（单
 // 入口归属保真：真红行自己红，地板只咬消失面）；崩溃网 catch fail++ 同理计入=网兜住
-// 的崩溃不误咬。落点 r204 块后 summary 前=全块执行末端（r204 插本块前，r203 轮时点为 r203 块后）。阈值 375=净态 eval 时点执行
+// 的崩溃不误咬。落点 r206 块后 summary 前=全块执行末端（r206 插本块前，r205 轮时点为 r204 块后）。阈值 376=净态 eval 时点执行
 // 总数；>= 下界对后续合法新增天然容忍（新增只增不减，无需例行上调——与面②数字惯例
-// 分岔）。防自噬：本块自 ok 调用在判据求值后 pass++（375→376），不参与自身判据。
+// 分岔）。防自噬：本块自 ok 调用在判据求值后 pass++（376→377），不参与自身判据。
 // 容忍面记注释：地板自身 if(0) 停执行是自宿主盲区残差（静态面 r199 面②+清单仍兜
 // 删除，停执行残差记档）；整数行删除由 r199 面②+r200 清单咬。探针 A 预测：if(0)
 // 包裹 r195 count-line 正断言恰 1 红本块+exit 1+静态 368 不变/r180 配对不变/词面
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 375,
-     "运行时登记断言执行总数缩水（下界 375，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 376,
+     "运行时登记断言执行总数缩水（下界 376，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
