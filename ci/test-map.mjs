@@ -2668,6 +2668,47 @@ try {
   if (capW.f !== "OUT/articles.js") wDataBad += "[落盘路径漂移 got " + capW.f + "]";
   if (capW.c !== wWant) wDataBad += "[序列化落盘漂移 got " + JSON.stringify(capW.c) + "]";
   ok("S3 mp build writeData serialization", wDataBad === "", wDataBad);
+// r138: 站页 index.js escapeHtml HTML 转义簇行为级对账（卡片 title/location/
+// cover/link/spots 全部 innerHTML 注入前的 XSS 防护唯一执行点——r30 抽取后此
+// 前只有内容契约 includes 字面检查，行为级此前零断言 grep 实证；映射值/字符
+// 类/空值合并任一漂移即注入逃逸）。五子面：String(s ?? '') 空值合并包装面
+// （?? 只吃 null/undefined——escapeHtml(0)='0'，|| 语义则空串，数字 id/计数
+// 穿透面）+字符类 /[&<>"']/ 五字符全覆盖+映射五实体值精确（&amp;/&lt;/&gt;/
+// &quot;/&#39;——大小写漂移即实体错）+g 全局标志（<<>> 双字符全换，单遍映射
+// 天然无 & 二次解码次序问题）+未列字符直通（中文/emoji 原样）。注入形：头锚
+// const escapeHtml = s => + 收口 ;\n + 体特征锚映射表串三元组，纯函数零自由
+// 变量直接 eval（r137 形参遮蔽在此无依赖可遮）；头锚刻意收窄到 s =>——C/D/EQ
+// 探针落点 String(s ?? '') 与 ]/g, 同在定义行内，整行锚会被变异打碎成假红
+// （r133/r137 锚行教训已内化）；A 落点 '&lt;' 在体特征锚内，变异以锚计数漂
+// 移红同指一突变。八冻结样张实算锁死（script 标签/混合实体/单引号/null/
+// undefined/数字 0 穿透/中文 emoji 直通/<<>> 全局双换）。escBad 与 r109
+// site trip.js 同词根族（站页面侧）。
+try {
+  const siteIdxSrc = fs.readFileSync("index.js", "utf8");
+  const escH = siteIdxSrc.indexOf("const escapeHtml = s =>");
+  const escJ = siteIdxSrc.indexOf(";\n", escH);
+  if (escH < 0 || escJ < 0 || escJ < escH) throw new Error("site index escapeHtml 提取锚缺失");
+  if (siteIdxSrc.split("{'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]").length - 1 !== 1) throw new Error("escapeHtml 体特征锚计数漂移");
+  const escapeHtml = eval("(function () { " + siteIdxSrc.slice(escH, escJ + 1) + " return escapeHtml; })")();
+  const escSamples = [
+    ["<script>", "&lt;script&gt;"],
+    ["A&B\"C", "A&amp;B&quot;C"],
+    ["'", "&#39;"],
+    [null, ""],
+    [undefined, ""],
+    [0, "0"],
+    ["中文🀄<", "中文🀄&lt;"],
+    ["<<>>", "&lt;&lt;&gt;&gt;"]
+  ];
+  let escBad = "";
+  for (const [inp, want] of escSamples) {
+    const got = escapeHtml(inp);
+    if (got !== want) escBad += "[escapeHtml(" + JSON.stringify(String(inp)).slice(0, 24) + ") 漂移 got " + JSON.stringify(got) + " want " + JSON.stringify(want) + "]";
+  }
+  ok("S2 site index escapeHtml xss guard", escBad === "", escBad);
+} catch (e) {
+  ok("S2 site index escapeHtml xss guard", false, String(e));
+}
 } catch (e) {
   ok("S3 mp build writeData serialization", false, String(e));
 }
