@@ -6175,6 +6175,22 @@ ok("S4 index.wxss overlay pass-through",
    /\.map \{[^}]*width: 100%/.test(wxss) &&
    /\.map \{[^}]*height: 100%/.test(wxss),
    "浮层拦截地图手势或地图尺寸塌——穿透/铺底断");
+// r212: trip.wxss 回顶浮钮悬浮契约（r44/r45 只对账 class token↔选择器存在
+// 性，块内属性面零涉；r112 锁 goTop 点按行为级+r100 锁 showTop 显隐链，但
+// 「浮钮悬浮」本身靠 css position: fixed——删/值漂 static 时浮钮退回文档流
+// 末尾（wxml 119 页面最底），滚到底才见=回顶钮交互死，r112 mock 无法锁 css。
+// z-index: 10 同族——删则浮钮被内容压住。编译期无感。判据两条 [^}]* 否定类
+// 同块语义一次锁（r211 形制）。读取：trip.wxss 无顶层命名变量（r44/r45/r166
+// 均 readdirSync 循环内读），新增 existsSync 三元读取零抛错面（文件缺失红
+// 本块判据不炸执行）。容忍面记注释：back-top-arrow 三角 border 值面/圆钮尺
+// 寸 44px/阴影不锁（视觉调优合法漂移，超最小面）；fixed 改 absolute=失配红
+// loud（悬浮语义变更该红）。
+const tWx = fs.existsSync(path.join(MP, "pages", "trip", "trip.wxss")) ?
+  fs.readFileSync(path.join(MP, "pages", "trip", "trip.wxss"), "utf8") : "";
+ok("S4 trip.wxss back-top floating contract",
+   /\.back-top \{[^}]*position: fixed/.test(tWx) &&
+   /\.back-top \{[^}]*z-index: 10/.test(tWx),
+   "回顶浮钮悬浮语义断——随流滚走或被内容压住");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7556,8 +7572,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 379,
-     "ok 调用行总数缩水（下界 379，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 380,
+     "ok 调用行总数缩水（下界 380，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7734,8 +7750,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 381,
-     "运行时登记断言执行总数缩水（下界 381，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 382,
+     "运行时登记断言执行总数缩水（下界 382，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
