@@ -7452,6 +7452,41 @@ try {
   ok("S5 gate crash-net exit-unconditional", false, String(e));
 }
 
+// ---- r199 S5 gate coverage watchdog（自锁块名清单存在性+源码静态 ok 行总数下界：块级删除面的看门狗）----
+// r189-r198 各块锁被测对象（网行/门条件/打印/计数器），单行删除被各块自家锚咬，但整块
+// 删除（如删整个 r196 块）时该块断言消失、基线掉一、门禁照绿——防护面静默缩水无人咬
+// （r180 注释「缺席=门禁静默缩水的洞」只锁单块内双行互斥配对；r193 对序只锁 yml 侧；
+// 各块自读锚只测被测对象自身）。判空：grep 全门禁无块名清单/总数看门狗断言（watchdog/
+// 看门狗/缩水零命中自锁面）。机制两面：①清单按名不按数——删块+加块净持平也咬（r180
+// 计数面会被持平形态绕过）；②源码静态 ^ *ok\( 行总数下界兜底非 gate 族整块删除（r152
+// sitemap 块等删时清单锁护不到；静态 356 vs 运行时基线 368 的差额=循环内 per-page 重复
+// 调用，锚源码静态面不锚运行时基线——落块后 356+4=360，以后每轮落块按实新增 ok 行数
+// +N 例行）。防自噬：清单存裸名（无 ok(" 前缀），includes 匹配源码调用行不匹配数组字面；
+// 本块 ok 名 watchdog-names/total 不在清单；总数锚只匹配行首裸调用——字符串数组内嵌行
+// 以引号开头不命中（grep 实锤零命中）、注释行 // 开头不命中、探针红行详情无 ok( 字面。
+// 双 ok 双名各两现恰一守卫（r180 家法同款单 try 包双断言，catch 双守卫同名转红）。
+// 容忍面记注释：ok 名改字（重命名断言）必咬——块名即防护面登记簿，改名必先同步本清单
+// （loud 面可接受）。探针 A 预测：删 r196 整块→①红（清单缺 summary fail-gate）+②红
+// （360-2=358<360）双红同根=块级删除面双面实底；探针 B 预测：删块+加两行无用 ok 持平
+// →①红单入口+②绿——清单按名与总数轴正交实底（②对持平形态盲区是已知余面，①兜住）。
+try {
+  const wdSrc = fs.readFileSync(path.join(HERE, "test-map.mjs"), "utf8");
+  const wdNames = ["S1 gate workspace unchanged",
+    "S5 gate ok-name pairing", "S5 gate fail-signal self-lock", "S5 gate ok-counter self-test",
+    "S5 gate summary count-line", "S5 gate summary fail-header", "S5 gate summary red-line print",
+    "S5 gate crash-net print-face", "S5 gate summary print-face",
+    "S5 gate summary fail-gate", "S5 gate crash-net counter", "S5 gate crash-net exit-unconditional"];
+  const wdMiss = wdNames.filter((n) => !wdSrc.includes('ok("' + n + '"'));
+  ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
+     wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
+  const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
+  ok("S5 gate coverage watchdog-total", wdTotal >= 360,
+     "ok 调用行总数缩水（下界 360，实得 " + wdTotal + "）");
+} catch (e) {
+  ok("S5 gate coverage watchdog-names", false, String(e));
+  ok("S5 gate coverage watchdog-total", false, String(e));
+}
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
