@@ -4065,6 +4065,44 @@ const missingTriggers = requiredTriggers.filter((t) => !ciTriggers.includes(t));
 ok("S3 CI trigger surface covers gate surface", missingTriggers.length === 0,
   missingTriggers.length ? "rebuild-site.yml paths missing: " + missingTriggers.join(",") : "");
 
+// r167: rebuild-site.yml YAML 结构面（r158/r159/r161/r164/r165/r166 整文件语法族
+// 第 6 族，CI 载体侧）。此前 grep 实证零断言：r124 branches/run/paths 行级提取、
+// r152 git status/add 提取、r36 pathsBlock 全是值轴——且三段正则显式宽容空白
+// （\s*/[ \t]+/^\s*-），tab 缩进坏照样命中照绿；on:/jobs: 顶层键不在任何提取面
+// 内，键漂移时值提取正则全免疫。消费面=CI 兜底唯一载体：yml 结构坏（tab 缩进
+// YAML 禁、on: 拼错/漂位、jobs: 漂位）→ Actions 解析失败 workflow 整体不触发，
+// push 无报错、门禁零执行、rebuild 不回推、Pages 不更新——静默断更，恰是 r124
+// 注释自述「门禁静默失守」的结构级反面（值面全绿、载体死亡）。漂移形态=手工
+// 编辑加触发路径/改 run 命令时 tab 混入缩进、顶层键大小写漂移（YAML 键大小写
+// 敏感，On: 不是 on:）、编辑器重排顶层键缩进。机制：三查零 yaml 依赖——①块
+// scalar（run: | 值）区间判定后豁免块内行（YAML 块内容 tab 合法；前导空格不足
+// 的 tab 行缩进归零会终止块，属破坏形态照咬）；②行首 ^on: 锚存在（大小写敏感，
+// ^On: 即漂移态）；③行首 ^jobs: 锚存在。不锁缩进数字/不设顶层键白名单（合法
+// 新增顶层键如 env: 不得假红，容忍型）；注释/空行豁免；wf 空串（文件缺失）由
+// r124 paths 前缀盘面断言咬，本断言豁免防双红。
+{
+  const wfStructBad = [];
+  if (wf) {
+    const wfLines = wf.split("\n");
+    let blockIndent = -1;
+    for (let wi = 0; wi < wfLines.length; wi++) {
+      const wl = wfLines[wi];
+      if (!wl.trim() || /^\s*#/.test(wl)) continue;
+      if (blockIndent >= 0) {
+        if ((wl.match(/^[ ]*/) || [""])[0].length > blockIndent) continue;
+        blockIndent = -1;
+      }
+      const bs = wl.match(/^([ ]+)[\w-]+:\s*(\||>)[-+]?\s*$/);
+      if (bs) { blockIndent = bs[1].length; continue; }
+      if (/^[ \t]*\t/.test(wl)) { wfStructBad.push(`第${wi + 1}行 tab 缩进(YAML 禁)`); continue; }
+      if (/^On:/.test(wl)) wfStructBad.push("on: 键漂移(On: 非触发键)");
+    }
+    if (!/^on:/m.test(wf)) wfStructBad.push("on: 触发键缺失");
+    if (!/^jobs:/m.test(wf)) wfStructBad.push("jobs: 顶层键缺失");
+  }
+  ok("S3 workflow yml structure", wfStructBad.length === 0, wfStructBad.join(" | "));
+}
+
 // ---- S3 site page asset wiring (r33) ----
 // 页面壳引用实存守卫：index.html/trip*.html 引用的本地 css/js/favicon/数据 md、
 // 以及 md 正文引用的本地图片，任何一个改名或漏入库，此前的门禁全绿但线上批量
