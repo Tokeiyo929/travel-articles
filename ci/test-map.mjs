@@ -6224,6 +6224,21 @@ ok("S4 index.css cover stamp contract",
    /\.trip-cover img \{[^}]*object-fit: cover/.test(idxCss) &&
    /\.trip-cover \.stamp \{[^}]*position: absolute/.test(idxCss),
    "封面块锚定/定高/裁切或邮戳锚定断——脱管乱飞、塌陷或变形");
+// r215: 404 页出路契约（4400 明档纯手工面：r33 块只咬「引用→文件存在」，
+// href="#" 或删行时引用集缩小照绿；4441 head 契约只对账 head。body 四条出
+// 路（site-title 品牌链接/back-link 返回/copy-button 回按钮/footer 更多手
+// 帖）零涉实底（grep copy-button 全门禁零命中）。漂移形态：href 改 # /
+// 删行——404 死胡同（迷路页无出路）。编译期无感（纯静态页无 js 对账池）。
+// class/文案上下文词面锁：改名/重排红 loud 可接受（404 结构变更该红，无
+// 对账兜底）。
+const h404 = fs.existsSync(path.join(ROOT, "404.html"))
+  ? fs.readFileSync(path.join(ROOT, "404.html"), "utf8") : "";
+ok("S4 404 page egress contract",
+   h404.includes('class="site-title"><a href="index.html"') &&
+   h404.includes('class="back-link" href="index.html"') &&
+   h404.includes('class="copy-button" href="index.html"') &&
+   h404.includes('href="index.html">更多手帖'),
+   "404 出路断——迷路页返回链接断死胡同");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7605,8 +7620,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 382,
-     "ok 调用行总数缩水（下界 382，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 383,
+     "ok 调用行总数缩水（下界 383，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7783,8 +7798,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 384,
-     "运行时登记断言执行总数缩水（下界 384，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 385,
+     "运行时登记断言执行总数缩水（下界 385，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
