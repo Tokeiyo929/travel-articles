@@ -2837,6 +2837,34 @@ for (const p of wfPathEntries) {
   if (!fs.existsSync(path.join(ROOT, dir))) wfBad.push(`paths 前缀盘面缺失: ${p}`);
 }
 ok("S3 ci workflow liveness", wfBad.length === 0, wfBad.join(","));
+// r152: rebuild-site.yml 回推链双清单三方对账（r124 咬了触发面与 run 脚本活性，
+// 「有差异则提交回推」步骤的监视/收集清单此前零咬）。漂移形态=静默吞产物：status
+// 少监视 X → 永不触发→「无差异」假绿、产物滞留 runner 不回推（恰是 r76 静默绿的
+// CI 版）；add 少收集 X → X 永不进 commit（同吞）。核心四成员=已知重建产物根
+// （trip*.html/trips-config.json/sitemap.xml/miniprogram/data，门禁他处已逐一对
+// 账其内容），丢任一根=该产物从此不回推。git push 行漂移=commit 留 runner 从未
+// 落库（绿但无回推）。机制——行级 token 提取后集合比对（零字面锚：清单是集合不
+// 是序列，行内重排语义等价不得假红，EQ 探针自证）。
+let bpBad = "";
+const wfStL = (wf.match(/git status --porcelain -- ([^)\n]+)/) || [])[1];
+const wfAdL = (wf.match(/git add ([^\n]+)/) || [])[1];
+if (!wfStL || !wfAdL) {
+  bpBad = "回推步骤监视/收集行缺失";
+} else {
+  const tok = (s) => s.split(/\s+/).map((x) => x.replace(/'/g, "")).filter(Boolean);
+  const stS = new Set(tok(wfStL)), adS = new Set(tok(wfAdL));
+  const missSt = [...adS].filter((x) => !stS.has(x));
+  const missAd = [...stS].filter((x) => !adS.has(x));
+  if (missSt.length) bpBad = "add 有而 status 不监视: " + missSt.join(",");
+  else if (missAd.length) bpBad = "status 监视而 add 不收集: " + missAd.join(",");
+  else {
+    const CORE = ["trip*.html", "trips-config.json", "sitemap.xml", "miniprogram/data"];
+    const missCore = CORE.filter((c) => !stS.has(c));
+    if (missCore.length) bpBad = "回推清单丢核心产物根: " + missCore.join(",");
+  }
+}
+if (!/git push/.test(wf)) bpBad += " | git push 行缺失";
+ok("S3 ci workflow backpush lists", bpBad === "", bpBad);
 // r125: mp build.js parseFrontMatter 键归一行行为级对账（front-matter 反序列化
 // 唯一出口——create_trip.py parse_front_matter 的姊妹面，r117/r119 姊妹面定式：
 // 单边收口不自动覆盖姊妹，py 面留后轮）。动机——行任一漂移编译期无感且 r76
@@ -5498,6 +5526,19 @@ try {
   cfgBad = "配置对账异常: " + e.message;
 }
 ok("S4 mp config three-file contract", cfgBad === "", cfgBad);
+// r152 续: mp sitemap.json 值面（grep 实证门禁零引用，app.json 只指
+// sitemapLocation 指针不咬文件本体）——allow-all 是微信搜索收录契约，
+// 翻 disallow/收窄 page=收录静默断。值面逐键（零字面锚，同 r151 机制）。
+let smsBad = "";
+try {
+  const sms = JSON.parse(fs.readFileSync(path.join(MP, "sitemap.json"), "utf8"));
+  const rules = sms.rules || [];
+  if (!rules.some((r) => r && r.action === "allow" && r.page === "*"))
+    smsBad = "sitemap.json 缺 allow-all 规则: " + JSON.stringify(rules);
+} catch (e) {
+  smsBad = "sitemap.json 对账异常: " + e.message;
+}
+ok("S4 mp sitemap allow-all", smsBad === "", smsBad);
 
 // sections 块契约对账（r47）：article.blocks（build.js 产物）与 trip.wxml 渲染分支
 // 双向对账——wxml 结构层第六个洞：新增数据类型没写渲染分支时内容静默不可见；
