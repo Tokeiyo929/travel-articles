@@ -1631,6 +1631,60 @@ try {
 }
 ok("S3 mp trip onShareAppMessage forward", fwBad === "", fwBad);
 
+// r112: mp trip.js goTop 回顶浮钮动作行为级对账（浮钮按下后的唯一出口，r100
+// onPageScroll showTop 显隐链之上的动作面）。动机——浮钮显形但点击零响应是交互
+// 死角：pageScrollTo 调用丢则点按死钮、scrollTop 参数漂移则"回顶"滚到错误位置
+// （600 恰是 showTop 显钮阈值，滚到该值浮钮反显）、duration 漂移则丢失平滑滚动
+// （瞬时跳，与 goNext 换篇回顶体验断裂）——编译期无感（r100 只咬 onPageScroll
+// 显隐面、goNext 段 mock 只在 goNext 提取体内、wxml bindtap="goTop" 只咬接线
+// 字面——按钮按下后做什么唯本断言咬）。取证——grep 既有断言面（
+// [[gate-new-assertion-must-grep-existing]] 纪律）：r100 onPageScroll backtop
+// （撤——显隐面）、goNext wiring 段 pageScrollTo mock（撤——goNext 提取体内、
+// 方法独立）；pageScrollTo 在 gate 内仅 goNext 段注释与 mock 实现两处（撤）。
+// 主体取证——失效态三形态单行实测产出确定性（r112-repro 五形态冻结：base
+// {"scrollTop":0,"duration":300}、A 空、B scrollTop:600、C duration:0、D 括号
+// 包裹与 base 全同），红绿走人为失效态。 机制——新增 S3 mp trip goTop
+// scrolltop（紧贴 goNext wiring 段同族，复用 mpTripSrc）：头 goTop() { split
+// 计数=1 唯一性先证、indexOf("\n  },") 收口（r99 加强版无正则零反斜杠），eval
+// 改装 function (wx)（唯一自由变量走参数遮蔽，goNext 段同款），mock wx
+// pageScrollTo 记录 JSON.stringify(o)——键序按 return 书写序 scrollTop/duration
+// 确定，gate 内单态全串比对 {"scrollTop":0,"duration":300}，任一漂移报文带 got
+// 直指，提取失败/eval 异常 try/catch 转 gtBad 直指。 红绿验证——绿基线 223/0
+// （r111 222 +1 恰本断言）。 死出口（goNext/goTop 两处 pageScrollTo 行逐字共
+// 用——文件级裸锚 2x 必双红撞 goNext 断言，死出口一律 goTop() { 上下文前缀锚
+// 消歧，r111 既有段锚串交集教训同族）：A 删调用行（上下文锚 1 次唯一）恰 1 红
+// 直指（222 pass / 1 fail 计数取证；独占面实锤：r100 显隐/goNext wiring 全绿
+// 不咬 goTop；got 空串直指——点按死钮）；B scrollTop 漂移：0→600 恰 1 红直指
+// （got {"scrollTop":600,...} 直指——滚到 showTop 显钮阈值，回顶按钮按了停在
+// "该显钮"位置）；C duration 漂移：300→0 恰 1 红直指（got
+// {"scrollTop":0,"duration":0} 直指——平滑滚动丢失瞬时跳）；负控 D 等价改写：
+// scrollTop: 0→scrollTop: (0)（括号包裹纯语法等价）恒 223/0——等价重构不假红
+// （行为级对账纪律防字面锚脆断，r82~r111 同款）。三出口红条数各恰 1（gate 222
+// pass / 1 fail 计数取证），四出口还原均 223/0，探针零残留（git status 只剩门
+// 禁、trip.js checkout 零 diff、restore clean）。 等价性——纯门禁层：ci/
+// test-map.mjs 加行，README/trip*.md/trip*.html/articles.js/trips-config/
+// visited-cities/index.js/index.css/trip.css/miniprogram 其余零涉，不上传微信
+// （无产品变化）。
+const gtH = "goTop() {";
+let gtBad = "";
+try {
+  if (mpTripSrc.split(gtH).length - 1 !== 1) throw new Error("goTop 头不唯一");
+  const gtI = mpTripSrc.indexOf(gtH);
+  const gtJ = mpTripSrc.indexOf("\n  },", gtI);
+  if (gtJ < 0) throw new Error("goTop 收口未匹配");
+  const gtBody = mpTripSrc.slice(gtI + gtH.length, gtJ);
+  const gtF = eval("(function (wx) {" + gtBody + "})");
+  const gtScrolls = [];
+  const gtWx = { pageScrollTo: (o) => gtScrolls.push(JSON.stringify(o)) };
+  gtF(gtWx);
+  if (gtScrolls.join("|") !== '{"scrollTop":0,"duration":300}') {
+    gtBad = "回顶动作漂移: got [" + gtScrolls.join("|") + "]";
+  }
+} catch (e) {
+  gtBad = "goTop eval/运行异常: " + e.message;
+}
+ok("S3 mp trip goTop scrolltop", gtBad === "", gtBad);
+
 // 停留总天数接线（footprint-map stats panel 同款标配项）：js 对 visited days 求和
 // 进 data，wxml 统计行显式带「停留 N 天」段——断字面量（统计行改版没走 stayDays
 // 时门禁红），days 缺位求和退 0 也由 S1 逐城精确数组兜住
