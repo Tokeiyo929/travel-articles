@@ -7400,6 +7400,32 @@ try {
   ok("S5 gate summary fail-gate", false, String(e));
 }
 
+// ---- r197 S5 gate crash-net counter（网内 fail++ 计数器行锁：r194 行为锁的网侧缺口）----
+// r194 行为级锁只覆盖 ok() 体内 fail++（eval 段=pass 声明…ok 体收口，4 空格缩进），崩溃网
+// 回调内的 fail++ 行（2 空格缩进，网回调体内单层）零覆盖：删行→漏网 throw 时 CRASH 红行
+// 照常登记（r189④ 锁 push 前缀）但计数器不增→网计数行印「N pass / 0 fail」+FAIL: 段印
+// 红行+exit 1——观测三读数失配：exit 1 与红行可见真，计数 0 fail 假——r144 族 harness
+// 交叉核对读数（计数 fail 数 vs 红行数）载体被毁，r195 注释「计数行是 harness 交叉核对读
+// 数+人读载体」的网侧供给端镜像。判空：netSrc 分区（r195 同款锚）内 ^  fail\+\+; 恰 1，
+// ok 体内 fail++ 4 空格缩进天然不撞；r189 四入口锁注册行/exit(1)/exitCode/CRASH 标签、
+// r195 锁网打印三行——计数器行是网侧唯一漏面。机制=$+m 分区计数恰 1（r196 同款）。防自
+// 噬：断言行缩进 try 内，^  fail 列 2 锚不命中自引（自引行以 if (/^  开头非 fail++ 开头）。
+// 容忍面记注释：fail = fail + 1 输出语义等价会误咬——计数器行字面即网侧计数契约，改写
+// 会连带毁计数行模板 ${fail} 的供给端（r195 锁模板面），漂移必先核 r195 计数行读数链。
+// 探针 A 预测：删行→本锁 1 红+exit 1，净态其余断言全绿单入口（fail++ 只在崩溃态执行，
+// 删行对绿路径零影响）；探针 B fail++ → --fail 反向破坏形态同锁同入口。
+try {
+  const cnSrc = fs.readFileSync(path.join(HERE, "test-map.mjs"), "utf8");
+  const cnNet = cnSrc.slice(cnSrc.indexOf('process.on("uncaughtException"'),
+                             cnSrc.indexOf("// ---- S0 module load ----"));
+  if (cnNet.length === 0 || cnNet.indexOf("uncaughtException") < 0) throw new Error("net 锚缺失");
+  const cnHits = cnNet.match(/^  fail\+\+;$/gm) || [];
+  ok("S5 gate crash-net counter", cnHits.length === 1,
+     "网内 fail++ 计数器行漂移（恰1处，实得 " + cnHits.length + "）");
+} catch (e) {
+  ok("S5 gate crash-net counter", false, String(e));
+}
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
