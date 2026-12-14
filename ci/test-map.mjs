@@ -6354,6 +6354,18 @@ ok("S4 trip.css lightbox centering contract",
    /\.lightbox \{[^}]*align-items: center/.test(tripCssTxt) &&
    /\.lightbox \{[^}]*justify-content: center/.test(tripCssTxt),
    "灯箱居中断——图贴顶拉伸或贴左上角");
+// r224: index.css 移动端断点单列契约（r216 .trip-card 桌面双列 grid 的响应
+// 式延伸线，r216 判空记录「760px 媒体查询 1fr 行不锁」收编）。
+// 漂移形态：(1) @media (max-width: 760px) 断点词被改/删——移动端断点失效，
+// 窄屏沿用桌面 380px 定宽双列溢出破版；(2) media 块内删
+// grid-template-columns: 1fr——断点在但卡片继承桌面双列同溢出。760px 词面
+// 全文件唯一（r216 判据只咬桌面 .trip-card \{ 起手不涉 media），node 预检
+// 两判据 true 实测。编译期无感（css 属性不在 class 提取面）。容忍面记注释：
+// media 块内 .trip-cover min-height: 210px 移动端封面高度调优不锁（超最小面）。
+ok("S4 index.css mobile-breakpoint singlecol contract",
+   /@media \(max-width: 760px\)/.test(idxCss) &&
+   /@media \(max-width: 760px\) \{[^}]*grid-template-columns: 1fr/.test(idxCss),
+   "移动端单列断——380px 定宽列窄屏溢出破版");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7735,8 +7747,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 391,
-     "ok 调用行总数缩水（下界 391，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 392,
+     "ok 调用行总数缩水（下界 392，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -7913,8 +7925,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 393,
-     "运行时登记断言执行总数缩水（下界 393，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 394,
+     "运行时登记断言执行总数缩水（下界 394，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
