@@ -2931,6 +2931,50 @@ try {
 }
 ok("S3 index response.json parse", parseBad === "", parseBad);
 
+// r119: 站端 trip.js fetch 参数行行为级对账（产物页取数 URL + no-store 缓存策略唯
+// 一出口，r117 index.js 面的姊妹面）。fetch(mdFile, { cache: 'no-store' }) 是产物页
+// Markdown 拉取的唯一取数口：URL 动态目标由 r50 data-markdown 自引用契约咬（mdFile
+// 变量取自 body.dataset.markdown、html 属性面早有断言），但 cache:'no-store' 策略
+// 面无人咬——r110 状态机 fetch mock 是 const f = () => resp（init 参数直接吞掉）、
+// gate 内 trip.js 侧 no-store 零引用 grep 实证（no-store 仅 r117 index 面段内出现），
+// 编译期无感。删/换 cache 后浏览器按默认启发式缓存旧 Markdown——改完 tripN.md 发布
+// 后老访客产物页仍旧文章（无报错，r110 五态/r92 showError/r111 触发链全绿兜不住，
+// 纯静默退化——与 r117 同款的发布可见性第一道保证失效）。
+// 机制——ci/test-map.mjs 新增 S3 trip fetch params url+no-store（紧贴 r118 段同族，
+// 复用 r92 段已读的 tripSrc）：头锚 await fetch( split 计数=1 唯一性先证（trip.js
+// 全文件 1x；B 态 URL 变异在开括号之后——锚不动、行可提出，行为面直指而非锚面；
+// 从锚位截到行尾恰好掐掉 const response = 前缀，半行即纯调用语句），行尾
+// String.fromCharCode(10) 收口（r105 教训零反斜杠）、体特征 startsWith(头锚) 结构
+// 先证（r113~r118 内化），eval 改装 (fetch, mdFile) => (async () => { 行体 })()
+// （参数遮蔽双参+async 包 await），mock 记录 {url, init} gate 内实跑冻结
+// u|cache 全串 "trip1.md|no-store"（外加触发次数=1），任一漂移报文带 got 直指，
+// 提取失败/eval 异常 try/catch 转 tfpBad 直指。锚纪律
+// （[[anchor-count-extraction-only]]）：头锚+行尾+体特征三元组，体内行不设字面
+// 锚——行为由 mock 冻结咬。
+{
+  let tfpBad = "";
+  try {
+    const tfpH = "await fetch(";
+    const tfpN = tripSrc.split(tfpH).length - 1;
+    if (tfpN !== 1) throw new Error("取数调用头计数漂移: " + tfpN);
+    const tfpI = tripSrc.indexOf(tfpH);
+    const tfpNL = String.fromCharCode(10);
+    const tfpJ = tripSrc.indexOf(tfpNL, tfpI);
+    if (tfpJ < 0) throw new Error("取数行行尾未找到");
+    const tfpLine = tripSrc.slice(tfpI, tfpJ).trim();
+    if (!tfpLine.startsWith(tfpH)) throw new Error("取数行体特征缺失");
+    const tfpF = eval("((fetch, mdFile) => (async () => { " + tfpLine + " })())");
+    const tfpCalls = [];
+    await tfpF((u, o) => { tfpCalls.push([u, o]); return {}; }, "trip1.md");
+    if (tfpCalls.length !== 1) throw new Error("取数触发次数漂移: " + tfpCalls.length);
+    const tfpGot = tfpCalls[0][0] + "|" + (tfpCalls[0][1] && tfpCalls[0][1].cache);
+    if (tfpGot !== "trip1.md|no-store") throw new Error("取数参数漂移: got " + tfpGot);
+  } catch (e) {
+    tfpBad = "fetch 参数漂移: " + e.message;
+  }
+  ok("S3 trip fetch params url+no-store", tfpBad === "", tfpBad);
+}
+
 // r92: 站页 trip.js showError 错误反馈三件套行为级对账（trip 详情页错误路径唯
 // 一用户可见出口，r91 首页 emptyTip 的姊妹面、对象独立）。trip 页 md 加载失败
 // 时 showError 是唯一用户可见反馈：loading.hidden = true 删后遮罩不撤（转圈不
