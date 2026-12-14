@@ -2357,6 +2357,83 @@ try {
   if (!bvT2.includes("缺失：先跑 pull_trackpoints_all.py")) throw new Error("缺文件 throw 漂移: " + bvT2);
 } catch (e) { bvBad = e.message; }
 ok("S3 mp build visited days norm", bvBad === "", bvBad);
+// r132: mp build.js buildTracks 轨迹组装簇行为级对账（轨迹序列化组装头面——
+// tracks_all.json → data/articles.js 唯一出口，地图首页 polyline 的数据源，
+// r131 visited 组装头面姊妹面本轮补齐）。六子面：days filter 双条件（非数组
+// points 日丢/单点日丢/缺 days 键退空）+ GCJ 转换+toFixed(4)（wgs2gcj 偏移进
+// 数字四舍五入）+ merge 邻日 ≤MERGE_M 拼接进 prev（concat 保留 prev.date）/> 分
+// 新段 + splitByJump 切段 per-track 循环 + dpSimplify(seg, SMOOTH_EPS) eps 透
+// 传 + 缺文件 throw 姊妹面（r131 E 咬的是 buildVisited 那份，buildTracks 自身
+// 这份唯本断言咬）。动机——任一漂移编译期无感且 r76 rebuild 零 diff 静默绿
+// （r125 同形盲区）：当前 tracks_all.json 全天数组且相邻日跨城（grep 实证
+// merge 拼接面真实数据不踩），漂移后产物逐字节不变——r76 咬不到，唯未来篇目
+// 新增相邻日同城/单点日/常量改值踩中即炸（filter 弱化→单点段炸 polyline；
+// toFixed 降精→GCJ 偏移尾巴污染路径）。gate 内 buildTracks 行为零断言引用
+// grep 实证——唯本断言咬。机制：S3 mp build tracks assembly（build.js 第六个
+// 行为级断言）：复用 r125 的 mpBuildSrc，头锚 function buildTracks() { 唯一
+// 性先证到收口 indexOf("\n}")+slice 整区域切片（r130/r131 定式），体特征
+// includes("  return { tracks };") 结构先证，头改装形参注入 fs/path/ROOT/
+// wgs2gcj/distM/splitByJump/dpSimplify 七依赖（wgs2gcj 是外部模块引用、
+// distM/splitByJump/dpSimplify 是 buildTracks 区模块级函数、均不在切片内）；
+// MERGE_M/SMOOTH_EPS 模块级常量不在切片——用唯一性先证的 const 行字面提取进
+// eval 前置 var（常量改值透传进样张，冻结期望即咬），dpSimplify mock 内
+// eps!==600 硬 throw 双保险。eval IIFE 双重调用（r130 同形），四调用装互斥分
+// 支：主调用 mockFs 按 path 串分流双 JSON 踞正常四子面（甲 d1+d3 跨城 900 分
+// 新段+双切段 4 entry/乙 d2 单点日 filter 丢/偏移 0.0006 咬 GCJ 调用+toFixed
+// (4)），拼接调用 d3.first 纬度贴 prev.last 踞 distM mock 500 分档 ≤MERGE_M
+// concat 进 prev（date 保留 d1），缺 days 键调用 {} 踞空 tracks，throw 调用
+// existsSync false 踞「缺失：先跑 pull_trackpoints_all.py」，got 全串比对+
+// message includes 比对，任一漂移报文带 got/message 直指，提取失败/eval 异常
+// try/catch 转 trBad 直指（r125 bfmBad/r127 trBad/r128 pbBad/r129 btpBad/
+// r130 bjBad/r131 bvBad 同词根族：b=build.js、t=tracks 面）。锚纪律
+// （[[anchor-count-extraction-only]]）：头锚+收口+体特征三元组+常量提取行，
+// 体内行不设字面锚——行为由冻结样张咬。
+const trH = "function buildTracks() {";
+let trBad = "";
+try {
+  if (mpBuildSrc.split(trH).length - 1 !== 1) throw new Error("buildTracks 头不唯一");
+  const trI = mpBuildSrc.indexOf(trH);
+  const trJ = mpBuildSrc.indexOf("\n}", trI);
+  if (trJ < 0) throw new Error("buildTracks 收口不匹配");
+  const trBody = mpBuildSrc.slice(trI, trJ + 2);
+  if (!trBody.includes("  return { tracks };")) throw new Error("buildTracks 体特征漂移");
+  const trMM = (mpBuildSrc.match(/const MERGE_M = (\d+);/) || [])[1];
+  const trSE = (mpBuildSrc.match(/const SMOOTH_EPS = (\d+);/) || [])[1];
+  if (!trMM || !trSE) throw new Error("MERGE_M/SMOOTH_EPS 提取失败");
+  const trFn = eval("(function () { var MERGE_M = " + trMM + ", SMOOTH_EPS = " + trSE + "; " + trBody.replace(trH, "function buildTracks(fs, path, ROOT, wgs2gcj, distM, splitByJump, dpSimplify) {") + " return buildTracks; })");
+  const trG = (a, b) => [a + 0.0006, b + 0.0006];
+  const trD = (a, b) => (Math.abs(a[0] - b[0]) < 0.1 ? 500 : 900);
+  const trS = (pts) => [[pts[0]], [pts[pts.length - 1]]];
+  const trP = (pts, eps) => { if (eps !== 600) throw new Error("eps-drift:" + eps); return [pts[0]]; };
+  const trMk = (doc, exists) => {
+    const mfs = { readFileSync: () => JSON.stringify(doc), existsSync: () => exists };
+    return JSON.stringify(trFn()(mfs, { join: (...a) => a.join("/") }, "R", trG, trD, trS, trP));
+  };
+  const trGot1 = trMk({ days: [
+    { date: "d1", points: [[10.1, 100.1], [10.2, 100.2]] },
+    { date: "d2", points: [[10.9, 100.9]] },
+    { date: "d3", points: [[20.1, 120.1], [20.2, 120.2]] },
+  ] }, true);
+  if (trGot1 !== JSON.stringify({ tracks: [
+    { date: "d1", points: [[10.1006, 100.1006]] },
+    { date: "d1", points: [[10.2006, 100.2006]] },
+    { date: "d3", points: [[20.1006, 120.1006]] },
+    { date: "d3", points: [[20.2006, 120.2006]] },
+  ] })) throw new Error("tracks 组装漂移: got " + trGot1);
+  const trGot2 = trMk({ days: [
+    { date: "d1", points: [[10.1, 100.1], [10.2, 100.2]] },
+    { date: "d3", points: [[10.2006, 120.1], [20.2, 120.2]] },
+  ] }, true);
+  if (trGot2 !== JSON.stringify({ tracks: [
+    { date: "d1", points: [[10.1006, 100.1006]] },
+    { date: "d1", points: [[20.2006, 120.2006]] },
+  ] })) throw new Error("merge 拼接漂移: got " + trGot2);
+  if (trMk({}, true) !== JSON.stringify({ tracks: [] })) throw new Error("缺 days 键退空漂移");
+  let trT = "";
+  try { trMk({ days: [] }, false); trT = "NO-THROW"; } catch (e) { trT = e.message; }
+  if (!trT.includes("缺失：先跑 pull_trackpoints_all.py")) throw new Error("缺文件 throw 漂移: " + trT);
+} catch (e) { trBad = e.message; }
+ok("S3 mp build tracks assembly", trBad === "", trBad);
 // r58: trips-config trips[].date 格式对账——index.js 与 sitemap 都以该字符串为
 // 排序键（localeCompare 逐字符），非 YYYY-MM-DD 形态（2025-1-2/带时间/空）排序
 // 静默乱序；r32 是 lastmod 与 date 的值相等比较，不验 date 本身格式
