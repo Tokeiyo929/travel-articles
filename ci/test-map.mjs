@@ -955,6 +955,177 @@ ok("S3 py lint_trip rules", ltBad === "", ltBad);
   ok("S3 py pull_trackpoints_all fd7", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.fd7) === ptFd7w, ptBad || "fd7=" + (ptJ ? JSON.stringify(ptJ.fd7) : "null"));
 }
 
+// r147: 站页 pull_trackpoints.py 全文件四函数+main 管线行为级对账（按天手动拉 Neon 留
+// raw/stops 供写稿的姊妹脚本，与 r146 的 _all.py 相对；此前 grep 实证零断言：fetch_day
+// 全值时间窗 SQL/精度过滤 0<acc<100 双侧拒/同秒同位 round6 dedup 键、find_stops 双分支
+// 停留判定（dist≤50 聚簇 vs 会话断开 dist≤150 同位）、停留 minutes 银行家舍入 round(dur/60)、
+// segment_stats haversine 累加/max_speed None 三态、main 缩进 JSON 落盘契约/--json-only
+// 静默双模——漂移全部产物级门照绿静默假数据）。十三场景：fd1 5 行 3 存活（acc 0/100 双拒
+// +round6 同秒同位 dedup 4→2）+fd2 空表零行。fs1 10min 停留+尾单点移动段、fs2 会话断开
+// 同位分支独咬（700s≥600、dist 58.7≤150、minutes round(11.67)=12）、fs3 边界 dur=300 恰达
+// 停、fs4 299s 移动、fs5 非零 5.6m≤50 聚簇（A 探针翻转面，fs1/fs3/fs4 dist=0 同值零染
+// 正交）。ss1 14629m/23min/max 3、ss2 29m/2min/None 速度面、ss3 单点零段三分量。m1 落盘
+// 全串（双单点移动段缩进 JSON+4 print 全串+conn connect args）、m2 空日 zero 段、m3
+// --json-only 零 print 无 conn。注入形：四段提取经 stdin exec——buffer.read().decode
+// utf-8（-I 下 locale cp1252，r143 教训）；g 白名单 psycopg mock（SCRIPTQ 逐次执行消费
+// +OPREC 先记后查）+URL 伪串防真凭据入测+CST/三阈值真源+open 走 _F 双记录+print 捕获。
+// 锚纪律：9 锚全唯一（四 def 头+__main__ 收口+STOP_RADIUS_M/STOP_MIN_S/SESSION_GAP_S
+// 三阈值常数全值+CST 全值——SQL 全值窗/日期换算/seconds 语义全走 fd/m 行为面冻结串，
+// 体内行零字面锚）。探针落点（聚簇分支行/会话断开阈值行/minutes 舍入行/max_speed 行/
+// end 天数行）grep -F 实证全唯一且全非锚行。
+{
+  let ptBad = "", ptJ = null;
+  try {
+    const ptSrc = fs.readFileSync(path.join(ROOT, "pull_trackpoints.py"), "utf8");
+    const ptAnchors = {
+      "头锚 haversine": "def haversine(",
+      "段界 fetch_day": "def fetch_day(",
+      "段界 parse_ts": "def parse_ts(",
+      "段界 main": "def main():",
+      "收口 __main__": "if __name__",
+      "常数 STOP_RADIUS_M": "STOP_RADIUS_M = 50.0",
+      "常数 STOP_MIN_S": "STOP_MIN_S = 300",
+      "常数 SESSION_GAP_S": "SESSION_GAP_S = 600",
+      "常数 CST": "CST = timezone(timedelta(hours=8))",
+    };
+    const ptMiss = [];
+    for (const [k, s] of Object.entries(ptAnchors)) {
+      if (ptSrc.split(s).length - 1 !== 1) ptMiss.push(k + "(x" + (ptSrc.split(s).length - 1) + ")");
+    }
+    if (ptMiss.length) throw new Error("锚漂移: " + ptMiss.join(", "));
+    const ptSeg = (a, b) => {
+      const i = ptSrc.indexOf(a);
+      const j2 = ptSrc.indexOf(b, i + a.length);
+      if (i < 0 || j2 < 0) throw new Error("段缺失 " + a);
+      return ptSrc.slice(i, j2);
+    };
+    let ptStdin =
+      ptSeg("def haversine(", "\ndef fetch_day(") +
+      ptSeg("def fetch_day(", "\ndef parse_ts(") +
+      ptSeg("def parse_ts(", "\ndef main():") +
+      ptSeg("def main():", "\nif __name__");
+    if (!ptStdin.endsWith("\n")) ptStdin += "\n";
+    const ptHarness = [
+      "import sys, json, math, argparse",
+      "sys.stdout.reconfigure(encoding=\"utf-8\")",
+      "from datetime import datetime, timedelta, timezone",
+      "UTC = timezone.utc",
+      "CST = timezone(timedelta(hours=8))",
+      "STOP_RADIUS_M = 50.0",
+      "STOP_MIN_S = 300",
+      "SESSION_GAP_S = 600",
+      "SCRIPTQ = []; OPREC = []; CREC = []; PRINTS = []; OPENS = []; FILEBUF = []",
+      "class _Cur:",
+      "    def execute(self, sql, params, *a):",
+      "        step = SCRIPTQ[0]; del SCRIPTQ[0]",
+      "        OPREC.append([sql, params])",
+      "        self._rows = step",
+      "    def fetchall(self): return self._rows",
+      "class _Conn:",
+      "    def __enter__(self): return self",
+      "    def __exit__(self, *a): return False",
+      "    def cursor(self): return _Cur()",
+      "def _connect(*a, **k):",
+      "    CREC.append([list(a), k]); return _Conn()",
+      "class _Psycopg:",
+      "    connect = staticmethod(_connect)",
+      "def _print(*a, **k): PRINTS.append(' '.join(str(x) for x in a))",
+      "class _F:",
+      "    def __init__(self): self.buf = []",
+      "    def __enter__(self): return self",
+      "    def __exit__(self, *a): return False",
+      "    def write(self, s): FILEBUF.append(s)",
+      "def _open(p, *a, **k): OPENS.append(p); return _F()",
+      "g = {'math': math, 'argparse': argparse, 'datetime': datetime, 'timedelta': timedelta, 'CST': CST, 'STOP_RADIUS_M': STOP_RADIUS_M, 'STOP_MIN_S': STOP_MIN_S, 'SESSION_GAP_S': SESSION_GAP_S, 'psycopg': _Psycopg, 'URL': 'postgres://test', 'json': json, 'open': _open, 'print': _print}",
+      "exec(sys.stdin.buffer.read().decode(\"utf-8\"), g)",
+      "fd = g['fetch_day']; fsx = g['find_stops']; ss = g['segment_stats']; mn = g['main']",
+      "out = {}",
+      "def TUTC(h, m=0, s=0): return datetime(2025, 5, 1, h, m, s, tzinfo=UTC)",
+      "def TC(h, m=0, s=0): return datetime(2025, 5, 1, h, m, s, tzinfo=CST)",
+      "def P(lat, lng, h, m=0, s=0, spd=None):",
+      "    return {'lat': lat, 'lng': lng, 'ts': TC(h, m, s).isoformat(), 'spd': spd}",
+      "def fmtExec():",
+      "    return [[sql, [p.isoformat() for p in params]] for sql, params in OPREC[:]]",
+      "def reset(rows):",
+      "    SCRIPTQ[:] = [list(r) for r in rows]",
+      "    OPREC.clear(); CREC.clear(); PRINTS.clear(); OPENS.clear(); FILEBUF.clear()",
+      "rows1 = [",
+      "    (31.2, 121.5, 5, 10, 1.5, 90, TUTC(12)),",
+      "    (31.2, 121.5, 0, 10, 1.5, 90, TUTC(12, 0, 30)),",
+      "    (31.2, 121.5, 100, 10, 1.5, 90, TUTC(12, 0, 40)),",
+      "    (31.2000004, 121.5000004, 5, 10, 1.5, 90, TUTC(12)),",
+      "    (31.2, 121.6, 99.5, 12, 2.0, 91, TUTC(12, 1)),",
+      "]",
+      "reset([rows1])",
+      "out['fd1'] = {'pts': fd(_Conn().cursor(), '2025-05-01'), 'exec': fmtExec()}",
+      "reset([[]])",
+      "out['fd2'] = {'pts': fd(_Conn().cursor(), '2025-05-01'), 'exec': fmtExec()}",
+      "ptsA = [P(31.2, 121.5, 12, 0, 0, 1.0), P(31.2, 121.5, 12, 3, 0, 1.2), P(31.2, 121.5, 12, 10, 0, 0.5), P(31.3, 121.6, 12, 20, 0, 2.0), P(31.3001, 121.6001, 12, 23, 0, 2.5)]",
+      "st1, mv1 = fsx(ptsA)",
+      "out['fs1'] = {'stops': st1, 'moves': [list(m) for m in mv1]}",
+      "ptsB = [P(31.2, 121.5, 12, 0, 0), P(31.2004, 121.5004, 12, 11, 40)]",
+      "st2, mv2 = fsx(ptsB)",
+      "out['fs2'] = {'stops': st2, 'moves': [list(m) for m in mv2]}",
+      "ptsC = [P(31.2, 121.5, 12), P(31.2, 121.5, 12, 5)]",
+      "out['fs3'] = {'stops': fsx(ptsC)[0]}",
+      "ptsD = [P(31.2, 121.5, 12), P(31.2, 121.5, 12, 4, 59)]",
+      "out['fs4'] = {'moves': [list(m) for m in fsx(ptsD)[1]]}",
+      "ptsG = [P(31.2, 121.5, 12), P(31.20005, 121.5, 12, 6)]",
+      "st5, mv5 = fsx(ptsG)",
+      "out['fs5'] = {'stops': st5, 'moves': [list(m) for m in mv5]}",
+      "ptsE = [P(31.2, 121.5, 12, 0, 0, 3.0), P(31.3, 121.6, 12, 23, 0, None)]",
+      "out['ss1'] = ss(ptsE, 0, 1)",
+      "ptsF = [P(31.2, 121.5, 12, 0, 0), P(31.2001, 121.5001, 12, 1, 0), P(31.2002, 121.5002, 12, 2, 0)]",
+      "out['ss2'] = ss(ptsF, 0, 2)",
+      "out['ss3'] = ss(ptsF, 2, 2)",
+      "reset([rows1])",
+      "sys.argv = ['pt', '2025-05-01', 'r147demo']",
+      "mn()",
+      "out['m1'] = {'opens': OPENS[:], 'file': ''.join(FILEBUF), 'prints': PRINTS[:], 'conn': CREC[:]}",
+      "reset([[]])",
+      "sys.argv = ['pt', '2025-05-02', 'r147demo']",
+      "mn()",
+      "out['m2'] = {'opens': OPENS[:], 'file': ''.join(FILEBUF), 'prints': PRINTS[:], 'conn': CREC[:]}",
+      "reset([rows1])",
+      "sys.argv = ['pt', '2025-05-01', 'r147demo', '--json-only']",
+      "mn()",
+      "out['m3'] = {'opens': OPENS[:], 'file': ''.join(FILEBUF), 'prints': PRINTS[:]}",
+      "print(json.dumps(out, ensure_ascii=False, separators=(',', ':')))",
+    ].join("\n");
+    const pr = require("child_process").spawnSync("python", ["-I", "-c", ptHarness], { input: ptStdin, encoding: "utf8" });
+    if (pr.status !== 0) throw new Error("py 退出 " + pr.status + ": " + (pr.stderr || "").trim().split("\n").slice(-6).join(" | "));
+    ptJ = JSON.parse((pr.stdout || "").trim());
+  } catch (e) {
+    ptBad = e.message;
+  }
+  const ptfd1w = "{\"pts\":[{\"lat\":31.2,\"lng\":121.5,\"acc\":5,\"alt\":10,\"spd\":1.5,\"hdg\":90,\"ts\":\"2025-05-01T20:00:00+08:00\"},{\"lat\":31.2,\"lng\":121.6,\"acc\":99.5,\"alt\":12,\"spd\":2,\"hdg\":91,\"ts\":\"2025-05-01T20:01:00+08:00\"}],\"exec\":[[\"SELECT lat, lng, accuracy, altitude, speed, heading, recorded_at FROM track_points WHERE recorded_at >= %s AND recorded_at < %s ORDER BY recorded_at ASC, id ASC\",[\"2025-05-01T00:00:00+08:00\",\"2025-05-02T00:00:00+08:00\"]]]}";
+  const ptfd2w = "{\"pts\":[],\"exec\":[[\"SELECT lat, lng, accuracy, altitude, speed, heading, recorded_at FROM track_points WHERE recorded_at >= %s AND recorded_at < %s ORDER BY recorded_at ASC, id ASC\",[\"2025-05-01T00:00:00+08:00\",\"2025-05-02T00:00:00+08:00\"]]]}";
+  const ptfs1w = "{\"stops\":[{\"start\":\"2025-05-01T12:00:00+08:00\",\"end\":\"2025-05-01T12:10:00+08:00\",\"minutes\":10,\"points\":3,\"lat\":31.2,\"lng\":121.5}],\"moves\":[[3,4]]}";
+  const ptfs2w = "{\"stops\":[{\"start\":\"2025-05-01T12:00:00+08:00\",\"end\":\"2025-05-01T12:11:40+08:00\",\"minutes\":12,\"points\":2,\"lat\":31.2,\"lng\":121.5}],\"moves\":[]}";
+  const ptfs3w = "{\"stops\":[{\"start\":\"2025-05-01T12:00:00+08:00\",\"end\":\"2025-05-01T12:05:00+08:00\",\"minutes\":5,\"points\":2,\"lat\":31.2,\"lng\":121.5}]}";
+  const ptfs4w = "{\"moves\":[[0,1]]}";
+  const ptfs5w = "{\"stops\":[{\"start\":\"2025-05-01T12:00:00+08:00\",\"end\":\"2025-05-01T12:06:00+08:00\",\"minutes\":6,\"points\":2,\"lat\":31.2,\"lng\":121.5}],\"moves\":[]}";
+  const ptss1w = "{\"start\":\"2025-05-01T12:00:00+08:00\",\"end\":\"2025-05-01T12:23:00+08:00\",\"minutes\":23,\"distance_m\":14629,\"max_speed_ms\":3}";
+  const ptss2w = "{\"start\":\"2025-05-01T12:00:00+08:00\",\"end\":\"2025-05-01T12:02:00+08:00\",\"minutes\":2,\"distance_m\":29,\"max_speed_ms\":null}";
+  const ptss3w = "{\"start\":\"2025-05-01T12:02:00+08:00\",\"end\":\"2025-05-01T12:02:00+08:00\",\"minutes\":0,\"distance_m\":0,\"max_speed_ms\":null}";
+  const ptm1w = "{\"opens\":[\"materials/r147demo/trackpoints_2025-05-01.json\"],\"file\":\"{\\n \\\"date\\\": \\\"2025-05-01\\\",\\n \\\"tz\\\": \\\"UTC+8\\\",\\n \\\"source\\\": \\\"neon track_points (TrackRecorder)\\\",\\n \\\"points\\\": 2,\\n \\\"first_point\\\": \\\"2025-05-01T20:00:00+08:00\\\",\\n \\\"last_point\\\": \\\"2025-05-01T20:01:00+08:00\\\",\\n \\\"total_distance_m\\\": 9511,\\n \\\"stops\\\": [],\\n \\\"move_segments\\\": [\\n  {\\n   \\\"start\\\": \\\"2025-05-01T20:00:00+08:00\\\",\\n   \\\"end\\\": \\\"2025-05-01T20:00:00+08:00\\\",\\n   \\\"minutes\\\": 0,\\n   \\\"distance_m\\\": 0,\\n   \\\"max_speed_ms\\\": 1.5\\n  },\\n  {\\n   \\\"start\\\": \\\"2025-05-01T20:01:00+08:00\\\",\\n   \\\"end\\\": \\\"2025-05-01T20:01:00+08:00\\\",\\n   \\\"minutes\\\": 0,\\n   \\\"distance_m\\\": 0,\\n   \\\"max_speed_ms\\\": 2.0\\n  }\\n ],\\n \\\"raw\\\": [\\n  {\\n   \\\"lat\\\": 31.2,\\n   \\\"lng\\\": 121.5,\\n   \\\"acc\\\": 5,\\n   \\\"alt\\\": 10,\\n   \\\"spd\\\": 1.5,\\n   \\\"hdg\\\": 90,\\n   \\\"ts\\\": \\\"2025-05-01T20:00:00+08:00\\\"\\n  },\\n  {\\n   \\\"lat\\\": 31.2,\\n   \\\"lng\\\": 121.6,\\n   \\\"acc\\\": 99.5,\\n   \\\"alt\\\": 12,\\n   \\\"spd\\\": 2.0,\\n   \\\"hdg\\\": 91,\\n   \\\"ts\\\": \\\"2025-05-01T20:01:00+08:00\\\"\\n  }\\n ]\\n}\",\"prints\":[\"materials/r147demo/trackpoints_2025-05-01.json: 2 points, 9511 m, 0 stops, 2 move segments\",\"\\n== 停留 ==\",\"== 移动段 ==\",\"  20:00-20:00     0min      0m max=1.5m/s\",\"  20:01-20:01     0min      0m max=2.0m/s\"],\"conn\":[[[\"postgres://test\"],{}]]}";
+  const ptm2w = "{\"opens\":[\"materials/r147demo/trackpoints_2025-05-02.json\"],\"file\":\"{\\n \\\"date\\\": \\\"2025-05-02\\\",\\n \\\"tz\\\": \\\"UTC+8\\\",\\n \\\"source\\\": \\\"neon track_points (TrackRecorder)\\\",\\n \\\"points\\\": 0,\\n \\\"first_point\\\": null,\\n \\\"last_point\\\": null,\\n \\\"total_distance_m\\\": 0,\\n \\\"stops\\\": [],\\n \\\"move_segments\\\": [],\\n \\\"raw\\\": []\\n}\",\"prints\":[\"materials/r147demo/trackpoints_2025-05-02.json: 0 points, 0 m, 0 stops, 0 move segments\",\"\\n== 停留 ==\",\"== 移动段 ==\"],\"conn\":[[[\"postgres://test\"],{}]]}";
+  const ptm3w = "{\"opens\":[\"materials/r147demo/trackpoints_2025-05-01.json\"],\"file\":\"{\\n \\\"date\\\": \\\"2025-05-01\\\",\\n \\\"tz\\\": \\\"UTC+8\\\",\\n \\\"source\\\": \\\"neon track_points (TrackRecorder)\\\",\\n \\\"points\\\": 2,\\n \\\"first_point\\\": \\\"2025-05-01T20:00:00+08:00\\\",\\n \\\"last_point\\\": \\\"2025-05-01T20:01:00+08:00\\\",\\n \\\"total_distance_m\\\": 9511,\\n \\\"stops\\\": [],\\n \\\"move_segments\\\": [\\n  {\\n   \\\"start\\\": \\\"2025-05-01T20:00:00+08:00\\\",\\n   \\\"end\\\": \\\"2025-05-01T20:00:00+08:00\\\",\\n   \\\"minutes\\\": 0,\\n   \\\"distance_m\\\": 0,\\n   \\\"max_speed_ms\\\": 1.5\\n  },\\n  {\\n   \\\"start\\\": \\\"2025-05-01T20:01:00+08:00\\\",\\n   \\\"end\\\": \\\"2025-05-01T20:01:00+08:00\\\",\\n   \\\"minutes\\\": 0,\\n   \\\"distance_m\\\": 0,\\n   \\\"max_speed_ms\\\": 2.0\\n  }\\n ],\\n \\\"raw\\\": [\\n  {\\n   \\\"lat\\\": 31.2,\\n   \\\"lng\\\": 121.5,\\n   \\\"acc\\\": 5,\\n   \\\"alt\\\": 10,\\n   \\\"spd\\\": 1.5,\\n   \\\"hdg\\\": 90,\\n   \\\"ts\\\": \\\"2025-05-01T20:00:00+08:00\\\"\\n  },\\n  {\\n   \\\"lat\\\": 31.2,\\n   \\\"lng\\\": 121.6,\\n   \\\"acc\\\": 99.5,\\n   \\\"alt\\\": 12,\\n   \\\"spd\\\": 2.0,\\n   \\\"hdg\\\": 91,\\n   \\\"ts\\\": \\\"2025-05-01T20:01:00+08:00\\\"\\n  }\\n ]\\n}\",\"prints\":[\"materials/r147demo/trackpoints_2025-05-01.json: 2 points, 9511 m, 0 stops, 2 move segments\"]}";
+  ok("S3 py pull_trackpoints fd1", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.fd1) === ptfd1w, ptBad || "fd1=" + (ptJ ? JSON.stringify(ptJ.fd1) : "null"));
+  ok("S3 py pull_trackpoints fd2", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.fd2) === ptfd2w, ptBad || "fd2=" + (ptJ ? JSON.stringify(ptJ.fd2) : "null"));
+  ok("S3 py pull_trackpoints fs1", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.fs1) === ptfs1w, ptBad || "fs1=" + (ptJ ? JSON.stringify(ptJ.fs1) : "null"));
+  ok("S3 py pull_trackpoints fs2", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.fs2) === ptfs2w, ptBad || "fs2=" + (ptJ ? JSON.stringify(ptJ.fs2) : "null"));
+  ok("S3 py pull_trackpoints fs3", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.fs3) === ptfs3w, ptBad || "fs3=" + (ptJ ? JSON.stringify(ptJ.fs3) : "null"));
+  ok("S3 py pull_trackpoints fs4", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.fs4) === ptfs4w, ptBad || "fs4=" + (ptJ ? JSON.stringify(ptJ.fs4) : "null"));
+  ok("S3 py pull_trackpoints fs5", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.fs5) === ptfs5w, ptBad || "fs5=" + (ptJ ? JSON.stringify(ptJ.fs5) : "null"));
+  ok("S3 py pull_trackpoints ss1", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.ss1) === ptss1w, ptBad || "ss1=" + (ptJ ? JSON.stringify(ptJ.ss1) : "null"));
+  ok("S3 py pull_trackpoints ss2", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.ss2) === ptss2w, ptBad || "ss2=" + (ptJ ? JSON.stringify(ptJ.ss2) : "null"));
+  ok("S3 py pull_trackpoints ss3", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.ss3) === ptss3w, ptBad || "ss3=" + (ptJ ? JSON.stringify(ptJ.ss3) : "null"));
+  ok("S3 py pull_trackpoints m1", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.m1) === ptm1w, ptBad || "m1=" + (ptJ ? JSON.stringify(ptJ.m1) : "null"));
+  ok("S3 py pull_trackpoints m2", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.m2) === ptm2w, ptBad || "m2=" + (ptJ ? JSON.stringify(ptJ.m2) : "null"));
+  ok("S3 py pull_trackpoints m3", ptBad === "" && ptJ !== null && JSON.stringify(ptJ.m3) === ptm3w, ptBad || "m3=" + (ptJ ? JSON.stringify(ptJ.m3) : "null"));
+}
+
 // ---- S1 data contract ----
 const DB = require(path.join(MP, "data", "articles.js"));
 // 性能预算门禁（r16）：小程序主包 2MB 硬上限，articles.js 是最大件且随 trip 补录
