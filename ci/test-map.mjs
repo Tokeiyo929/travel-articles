@@ -2746,6 +2746,43 @@ try {
 }
 ok("S3 index empty-trips tip", emptyTipBad === "", emptyTipBad);
 
+// r114: 站页 index.js stat-trips 计数行行为级对账（首页页头「N 篇手帖」唯一写
+// 出口）。document.getElementById('stat-trips').textContent = trips.length 是
+// 页头计数唯一赋值：赋值表达式删则计数恒初值（页头显「0 篇手帖」而卡片列表照
+// 渲染——计数与列表矛盾面）、换源 ±1 则 off-by-one（3 篇显 4/2 篇）、——编译期
+// 无感（r88 只咬 stat-places 去重面（Set 去重表达式）、r113 只咬空列表分支、
+// r90 只咬卡片装配——stat-trips 直通行唯本断言咬）。机制：头锚
+// document.getElementById('stat-trips') split 计数=1 唯一性先证、行尾
+// String.fromCharCode(10) 收口（r105 教训零反斜杠）、体特征 startsWith(头锚)
+// 结构先证（r113 实锤：体特征不与行为字面量同串），eval 改装
+// (document, trips) => { 行体 }（两自由变量参数遮蔽），mock doc getElementById
+// 按 id 建记录 {textContent:"0"}，gate 内实跑单态 3 元素数组全串比对
+// {"stat-trips":{"textContent":3}}（键序按 mock 创建序确定），任一漂移报文带
+// got 直指，提取失败/eval 异常 try/catch 转 statTripsBad 直指。锚纪律
+// （[[anchor-count-extraction-only]]）：头锚+行尾+体特征三元组，体内行不设
+// 字面锚——行为由 mock 记录咬。
+let statTripsBad = "";
+try {
+  const stH = "document.getElementById('stat-trips')";
+  if (idxSrc.split(stH).length - 1 !== 1) throw new Error("stat-trips 头不唯一");
+  const stI = idxSrc.indexOf(stH);
+  const stNL = String.fromCharCode(10);
+  const stJ = idxSrc.indexOf(stNL, stI);
+  if (stJ < 0) throw new Error("stat-trips 行尾未找到");
+  const stLine = idxSrc.slice(stI, stJ).trim();
+  if (!stLine.startsWith(stH)) throw new Error("stat-trips 体特征缺失");
+  const stF = eval("((document, trips) => { " + stLine + " })");
+  const stEls = {};
+  const stDoc = { getElementById: (id) => (stEls[id] = stEls[id] || { textContent: "0" }) };
+  stF(stDoc, [{ title: "a" }, { title: "b" }, { title: "c" }]);
+  if (JSON.stringify(stEls) !== '{"stat-trips":{"textContent":3}}') {
+    statTripsBad = "页头计数漂移: " + JSON.stringify(stEls);
+  }
+} catch (e) {
+  statTripsBad = "stat-trips eval 异常: " + e.message;
+}
+ok("S3 index stat-trips count", statTripsBad === "", statTripsBad);
+
 // r92: 站页 trip.js showError 错误反馈三件套行为级对账（trip 详情页错误路径唯
 // 一用户可见出口，r91 首页 emptyTip 的姊妹面、对象独立）。trip 页 md 加载失败
 // 时 showError 是唯一用户可见反馈：loading.hidden = true 删后遮罩不撤（转圈不
