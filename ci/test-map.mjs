@@ -2975,6 +2975,49 @@ ok("S3 index response.json parse", parseBad === "", parseBad);
   ok("S3 trip fetch params url+no-store", tfpBad === "", tfpBad);
 }
 
+// r120: 站端 trip.js marked.setOptions 参数行行为级对账（Markdown 渲染参数唯
+// 一出口，r110 五态之上的渲染面兑现）。行任一漂移直接挂产物页 Markdown 渲染
+// 语义：删行则 marked 用默认渲染——breaks 默认 false 单换行不折段（全站文章段
+// 内换行被并段）、smartypants 默认 false 引号破折号不做排版转义；换键/换值同
+// 理静默改渲染——编译期无感（r110 状态机 mock 是 setOptions: () => {} 吞参零
+// 记录、gate 内 setOptions/breaks/gfm/smartypants 全零引用 grep 实证——渲染参
+// 数行唯本断言咬，实跑≠咬合同 r119 教训）。取证——r120-repro 五形态单行实测
+// 产出确定性（base got=冻结样张、A HEAD 0 锚面、B got=breaks:false、C got=
+// typographer 键集漂移、D 与 base 全同——三出口互异可区分），红绿走人为失效态。
+// 机制——ci/test-map.mjs 新增 S3 trip marked.setOptions render params（紧贴
+// r119 段同族，复用 r92 段已读的 tripSrc）：头锚 marked.setOptions( split 计数
+// =1 唯一性先证（grep 实证 trip.js 全文件 1x；B/C 变异在开括号之后——锚不动、
+// 行可提出，行为面直指而非锚面），行尾 String.fromCharCode(10) 收口（r105 教
+// 训零反斜杠）、体特征 startsWith(头锚) 结构先证（r113~r119 内化），eval 改装
+// (marked) => { 行体 }（参数遮蔽，同步无 await 不需 async 包），mock 为带
+// setOptions 属性的对象记录 JSON.stringify(init)（首版误用函数当 marked 实锤
+// .setOptions 取属性——mock 形态先单行 repro 纠偏），gate 内实跑冻结全串
+// {"breaks":true,"gfm":true,"smartypants":true}（外加触发次数=1），任一漂移报
+// 文带 got 直指，提取失败/eval 异常 try/catch 转 msoBad 直指。锚纪律（[[anchor
+// -count-extraction-only]]）：头锚+行尾+体特征三元组，体内行不设字面锚——行为
+// 由 mock 冻结咬。
+{
+  let msoBad = "";
+  try {
+    const msoH = "marked.setOptions(";
+    if (tripSrc.split(msoH).length - 1 !== 1) throw new Error("渲染参数行头计数漂移: " + (tripSrc.split(msoH).length - 1));
+    const msoI = tripSrc.indexOf(msoH);
+    const msoNL = String.fromCharCode(10);
+    const msoJ = tripSrc.indexOf(msoNL, msoI);
+    if (msoJ < 0) throw new Error("渲染参数行行尾未找到");
+    const msoLine = tripSrc.slice(msoI, msoJ).trim();
+    if (!msoLine.startsWith(msoH)) throw new Error("渲染参数行体特征缺失");
+    const msoF = eval("((marked) => { " + msoLine + " })");
+    const msoCalls = [];
+    msoF({ setOptions: (o) => { msoCalls.push(JSON.stringify(o)); return o; } });
+    if (msoCalls.length !== 1) throw new Error("渲染参数触发次数漂移: " + msoCalls.length);
+    if (msoCalls[0] !== '{"breaks":true,"gfm":true,"smartypants":true}') throw new Error("渲染参数漂移: got " + msoCalls[0]);
+  } catch (e) {
+    msoBad = "渲染参数漂移: " + e.message;
+  }
+  ok("S3 trip marked.setOptions render params", msoBad === "", msoBad);
+}
+
 // r92: 站页 trip.js showError 错误反馈三件套行为级对账（trip 详情页错误路径唯
 // 一用户可见出口，r91 首页 emptyTip 的姊妹面、对象独立）。trip 页 md 加载失败
 // 时 showError 是唯一用户可见反馈：loading.hidden = true 删后遮罩不撤（转圈不
