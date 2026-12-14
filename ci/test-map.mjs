@@ -2523,6 +2523,54 @@ try {
   bdmNear(bdmFn([40, 0], [60, 1]), bdmFn([60, 1], [40, 0]), "对称性");
 } catch (e) { bdmBad = e.message; }
 ok("S3 mp build distM planar distance", bdmBad === "", bdmBad);
+// r135: mp build.js splitByJump 跳变分段簇行为级对账（真实函数体——r132
+// buildTracks 注入仅以 trS mock 透传咬组装面，gate 内真实体此前零行为断言
+// grep 实证；城际断档 50km 处切段是「轨迹纹理层只画城内走廊、城际由航线弧/
+// 车次线事件层表达」产品语义的唯一执行点，一步漂移画出横跨地图的假直线）。
+// 五子面：阈值方向 > JUMP_M 严格大于（方向反转全切即漂）+切点 segs.push([])
+// 另起段（删 push 不切段）+首点豁免 i>0（首点无前点，放宽到 i>1 连 idx1
+// 跳变也不切）+JUMP_M=50000 常量（常数化即漂）+filter 丢单点段（断档前孤立
+// 端点无 polyline 意义，丢段语义 >=2 就在体特征锚内，r133 同构不设独立探针）。
+// JUMP_M 常量 match 提取注入（r132 MERGE_M 同法），真 distM 同法切片注入保
+// 计距保真，七冻结样张逐分支锁死（S1 无跳变直段全保/S2 跳变切段两段/S3 尾
+// 孤立点丢/S4 单点输入 []/S5 空输入 []/S6 首点即跳变首段丢——同咬 i>0 边界
+// 与 filter 丢段/S7 5km~50km 带内不切——0.02 度 2210.8m 与 0.08 度 8843.2m
+// 均远小于 50000，D 探针常数化 5000 后 8843 翻红）。机制同 r133/r134 定式：
+// 头锚 function splitByJump(points) { 唯一性先证到收口 indexOf("\n}")+slice
+// 整区域切片（r130/r131/r132/r133/r134 定式），体特征
+//   return segs.filter((s) => s.length >= 2);
+// 三元组咬丢弃语义，体内行不设字面锚——行为由冻结样张咬。样张比对走
+// JSON.stringify 全等（输出恒为输入点引用原样 push，无浮点合成新坐标，无须
+// 容差）。sbjBad/r125 bfmBad/r127 trBad/r128 pbBad/r129 btpBad/r130 bjBad/
+// r131 bvBad/r132 trBad/r133 dpBad/r134 bdmBad 同词根族：b=build.js、
+// sbj=splitByJump 面。
+const sbjH = "function splitByJump(points) {";
+let sbjBad = "";
+try {
+  if (mpBuildSrc.split(sbjH).length - 1 !== 1) throw new Error("splitByJump 头不唯一");
+  const sbjI = mpBuildSrc.indexOf(sbjH);
+  const sbjJ = mpBuildSrc.indexOf("\n}", sbjI);
+  if (sbjJ < 0) throw new Error("splitByJump 收口不匹配");
+  const sbjBody = mpBuildSrc.slice(sbjI, sbjJ + 2);
+  if (!sbjBody.includes("  return segs.filter((s) => s.length >= 2);")) throw new Error("splitByJump 体特征漂移");
+  const sbjJM = mpBuildSrc.match(/const JUMP_M = (\d+);/);
+  if (!sbjJM) throw new Error("JUMP_M 常量提取不匹配");
+  const sbjmH = "function distM(a, b) {";
+  const sbjmI = mpBuildSrc.indexOf(sbjmH);
+  const sbjmJ = mpBuildSrc.indexOf("\n}", sbjmI);
+  const sbjFn = eval("(function () { " + mpBuildSrc.slice(sbjmI, sbjmJ + 2) + " const JUMP_M = " + sbjJM[1] + "; " + sbjBody + " return splitByJump; })")();
+  const sbjEq = (got, want, tag) => {
+    if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(tag + ": got " + JSON.stringify(got));
+  };
+  sbjEq(sbjFn([[0, 0], [0.001, 0.001], [0.002, 0.002]]), [[[0, 0], [0.001, 0.001], [0.002, 0.002]]], "无跳变直段全保");
+  sbjEq(sbjFn([[0, 0], [0.001, 0.001], [1, 1], [1.001, 1.001]]), [[[0, 0], [0.001, 0.001]], [[1, 1], [1.001, 1.001]]], "跳变切段");
+  sbjEq(sbjFn([[0, 0], [0.001, 0.001], [1, 1]]), [[[0, 0], [0.001, 0.001]]], "尾孤立点丢弃");
+  sbjEq(sbjFn([[0, 0]]), [], "单点输入");
+  sbjEq(sbjFn([]), [], "空输入");
+  sbjEq(sbjFn([[0, 0], [1, 1], [1.001, 1.001]]), [[[1, 1], [1.001, 1.001]]], "首点即跳变首段丢");
+  sbjEq(sbjFn([[0, 0], [0.02, 0], [0.1, 0]]), [[[0, 0], [0.02, 0], [0.1, 0]]], "带内不切");
+} catch (e) { sbjBad = e.message; }
+ok("S3 mp build splitByJump jump segmentation", sbjBad === "", sbjBad);
 // r58: trips-config trips[].date 格式对账——index.js 与 sitemap 都以该字符串为
 // 排序键（localeCompare 逐字符），非 YYYY-MM-DD 形态（2025-1-2/带时间/空）排序
 // 静默乱序；r32 是 lastmod 与 date 的值相等比较，不验 date 本身格式
