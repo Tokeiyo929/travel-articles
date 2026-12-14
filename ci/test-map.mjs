@@ -7426,6 +7426,32 @@ try {
   ok("S5 gate crash-net counter", false, String(e));
 }
 
+// ---- r198 S5 gate crash-net exit-unconditional（网内 exit(1) 无条件位锁：r189② 缩进容忍 regex 的位面缺口）----
+// r189② 用 ^ * 缩进容忍 regex（注册行后 10 行窗 some），exit(1) 包进条件分支（if (x) {
+// process.exit(1); }——行缩进 4 空格，^ * 照命中）或挪进 try/catch 分支=行在而崩态条件
+// 不满足不执行——网照印红但 exit 0=全链假绿（r196 探针 A 恒假门形态的网侧镜像，CI job
+// 绿照常回推坏产物）。r189② 只锁行存在性+网内近似窗，无条件位本身零覆盖。判空：netSrc
+// 分区内 ^  process\.exit\(1\);（列 2）恰 1——61 行唯一；7189 TAIL fixture 字面量内嵌
+// process.exit(1) 行首是 const 非列 2 天然不撞（r189② 注释点名的陷阱同款规避）。机制=
+// 列 2 精确锚把「回调顶层无条件位」编码进缩进：包分支后缩进 4 空格不命中→咬（r196 同款
+// $+m 计数恰 1）。防自噬：断言行缩进 try 内以 if 开头，列 2 锚不命中自引。容忍面记注释：
+// exit(0)/process.exitCode = 1 替换形态 r189② regex 已咬（\(1\) 字面），本锁不重复；换
+// 行/缩进重排（同层等位）纯格式改写会误咬——位面字面即网退出契约，重排必先核 r189② 窗
+// 读数链（loud 面可接受）。探针 A 预测：包 if (false) 分支→本锁 1 红+净态 exit 0（行缩
+// 进 4 空格脱锚，r189② 照绿实锤免疫面）；探针 B process.exit(1) → process.exitCode = 1
+// 不退出形态→两锁齐咬（本锁+r189②）双红面=信号线路被拆+退出语义换的复合破坏。
+try {
+  const exSrc = fs.readFileSync(path.join(HERE, "test-map.mjs"), "utf8");
+  const exNet = exSrc.slice(exSrc.indexOf('process.on("uncaughtException"'),
+                             exSrc.indexOf("// ---- S0 module load ----"));
+  if (exNet.length === 0 || exNet.indexOf("uncaughtException") < 0) throw new Error("net 锚缺失");
+  const exHits = exNet.match(/^  process\.exit\(1\);$/gm) || [];
+  ok("S5 gate crash-net exit-unconditional", exHits.length === 1,
+     "网内 exit(1) 无条件位漂移（恰1处列2，实得 " + exHits.length + "）");
+} catch (e) {
+  ok("S5 gate crash-net exit-unconditional", false, String(e));
+}
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
