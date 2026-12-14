@@ -7013,6 +7013,41 @@ for (const k of Object.keys(R144WANT)) {
   ok("S3 js upload tail 收口文案", umBad === "" && umS !== null && JSON.stringify(umS.tailText) === umWtailText, umBad || "tailText=" + (umS ? JSON.stringify(umS.tailText) : "null"));
 }
 
+// ---- r180 gate self ok-name pairing（门禁自完整性：ok 行名两现必为「正断言+catch 守卫」配对）----
+// 家法实证（源级 uniq -d 恰五对，行号 317/319、3683/3832、3716/3829、3754/3826、3821/3823
+// 逐对回读）：每对都是 try 内正断言 ok(NAME, cond, msg) 与 catch 分支 ok(NAME, false,
+// String(e)) 的互斥配对——setup 抛异常时断言转红而非静默缺席（缺席=门禁静默缩水的洞），
+// 同名因为两支运行时至多执行一支、红行按名过滤仍唯一归属。机械锁死：单现放行；两现必须
+// 恰一现守卫形态；三现及以上判红（复制粘贴漏改名的探针红行双归属二义性在落盘前暴露，
+// 而不是等下一次探针按名过滤抓到两行）。登记面=行首语句 ok( 调用、双/单引号字面名
+// （246+2 处全量登记；模板字面量名零实存，注释行含 ok(" 零实存，行内实参形态差值 0——
+// 三边界 grep 实证）。残余豁口：两现且恰一现守卫字面时无法区分真 catch 守卫与误贴的
+// 守卫形态行（无块结构感知）——误贴形态红行仍按名唯一归属，实害为零，判可接受。
+// 本块自身即配对家法（readFileSync 失败走 catch 守卫同款，两现自登记过自身规则）。
+try {
+  const selfSrc = fs.readFileSync(path.join(HERE, "test-map.mjs"), "utf8");
+  const nameCount = {};
+  const guardCount = {};
+  for (const line of selfSrc.split("\n")) {
+    const m = line.match(/^ *ok\((["'])([^"']*)\1/);
+    if (!m) continue;
+    nameCount[m[2]] = (nameCount[m[2]] || 0) + 1;
+    const t = line.trim();
+    if (t === `ok("${m[2]}", false, String(e));` || t === `ok('${m[2]}', false, String(e));`) {
+      guardCount[m[2]] = (guardCount[m[2]] || 0) + 1;
+    }
+  }
+  const pairBad = [];
+  for (const [n, c] of Object.entries(nameCount)) {
+    const g = guardCount[n] || 0;
+    if (c > 2) pairBad.push("[" + n + "] 三现及以上 got " + c);
+    else if (c === 2 && g !== 1) pairBad.push("[" + n + "] 两现无守卫配对 got 正" + (c - g) + "/守卫" + g);
+  }
+  ok("S5 gate ok-name pairing", pairBad.length === 0, pairBad.join("; "));
+} catch (e) {
+  ok("S5 gate ok-name pairing", false, String(e));
+}
+
 // ---- summary ----
 console.log(`gate: ${pass} pass / ${fail} fail`);
 if (fails.length) {
