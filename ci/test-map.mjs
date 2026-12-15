@@ -6721,6 +6721,23 @@ ok("S4 trip.css site-head-border contract",
    /\.site-head \{[^}]*border-bottom: 3px double var\(--line\)/.test(tripCssTxt) &&
    /\.site-head \{[^}]*padding: 24px 0 18px/.test(tripCssTxt),
    "页首断——双线分隔失或页首留白塌缩");
+// r247: trip.css video-surface contract（视频边框与黑底占位，r246
+// site-head-border 同族延伸——r211-r246 收录清单零涉：\n#markdown-content
+// video { 起手全文件 1x、background: #000 1x 唯一、border: 1px solid
+// var(--line) 2x 由块语义限定（L64 figure img 同款边框 r241 已锁，video
+// 独立块）——r247 只读预检双判据 true/词面计数/门禁全 0x 实跑，判空零收
+// 敛轮（gate video 词面全为 1243-1252 md 端媒体对账非 css 判据）。
+// 漂移形态两件：(1) video 删 border: 1px solid var(--line)——视频与图片
+// 边框族失配（img r241 已锁同款边框，视频裸边视觉不一致，r243 --line 值
+// 锁对删引用行无感——值+引用双咬死互补）；(2) video 删 background: #000——
+// 视频加载前透出页面底色闪白，黑底占位失效（全文件唯一 #000 值面）。
+// 编译期无感（css 属性不在 class 提取面）。零新增读取：tripCssTxt 为 r79
+// 块顶层既有变量。容忍面记注释：box-shadow 0 6px 22px rgba 与 cursor:
+// zoom-in 视觉调优不锁（box-shadow 2x img/video 同值族）。
+ok("S4 trip.css video-surface contract",
+   /#markdown-content video \{[^}]*border: 1px solid var\(--line\)/.test(tripCssTxt) &&
+   /#markdown-content video \{[^}]*background: #000/.test(tripCssTxt),
+   "视频面断——边框失配或黑底占位失效");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -8102,8 +8119,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 414,
-     "ok 调用行总数缩水（下界 414，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 415,
+     "ok 调用行总数缩水（下界 415，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -8280,8 +8297,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 416,
-     "运行时登记断言执行总数缩水（下界 416，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 417,
+     "运行时登记断言执行总数缩水（下界 417，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
