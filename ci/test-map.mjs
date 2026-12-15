@@ -6554,6 +6554,21 @@ ok("S4 trip.css content-baseline contract",
    /#markdown-content \{[^}]*font-size: 1\.02rem/.test(tripCssTxt) &&
    /\.article-title \{[^}]*clamp\(1\.6rem, 4vw, 2\.2rem\)/.test(tripCssTxt),
    "内容基准断——正文字号崩或标题响应式失");
+// r237: trip.css markdown-render misc contract（r233 blockquote/figcaption 同
+// 族延伸——正文分隔线与强调词样式，r211-r236 收录清单零涉：dashed 与 strong
+// 词面全门禁零命中且 trip.css 内各 1x 唯一、r236 注释自引 1.12rem 2x 为注释
+// 非判据面，判空收敛轮）。
+// 漂移形态两件：(1) #markdown-content hr 删 border-top: 1px dashed var(--line)
+// ——正文分隔线退实线残留或消失，小节节奏锚失（h2 左线 r226 同构面）；
+// (2) #markdown-content strong 删 color: var(--ink)——强调词不加色，金句重
+// 点流失。编译期无感（css 属性不在 class 提取面）。node 预检两判据 true 实
+// 测（hr 起手与 strong 起手全文件各唯一）。零新增读取：tripCssTxt 为 r79 块
+// 顶层既有变量。容忍面记注释：#markdown-content a 链接色与 figure margin
+// 与 hr margin 2.4em 视觉调优不锁（超最小面）。
+ok("S4 trip.css markdown-render misc contract",
+   /#markdown-content hr \{[^}]*border-top: 1px dashed var\(--line\)/.test(tripCssTxt) &&
+   /#markdown-content strong \{[^}]*color: var\(--ink\)/.test(tripCssTxt),
+   "正文渲染杂断——分隔线失或强调词无色");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7935,8 +7950,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 404,
-     "ok 调用行总数缩水（下界 404，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 405,
+     "ok 调用行总数缩水（下界 405，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -8113,8 +8128,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 406,
-     "运行时登记断言执行总数缩水（下界 406，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 407,
+     "运行时登记断言执行总数缩水（下界 407，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
