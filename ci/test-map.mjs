@@ -6569,6 +6569,22 @@ ok("S4 trip.css markdown-render misc contract",
    /#markdown-content hr \{[^}]*border-top: 1px dashed var\(--line\)/.test(tripCssTxt) &&
    /#markdown-content strong \{[^}]*color: var\(--ink\)/.test(tripCssTxt),
    "正文渲染杂断——分隔线失或强调词无色");
+// r238: trip.css markdown-render link-figure contract（r237 misc 同族延伸——
+// 正文链接色与图片区块间距，r211-r237 收录清单零涉：markdown-content a 与
+// figure 起手词面全门禁零命中且 trip.css 内各 1x 唯一、margin: 2em 0 全文件
+// 1x，判空收敛轮；r237 容忍面注释记「a 链接色与 figure margin 不锁」为本轮
+// 改判收录——容忍面是当轮不锁非永不锁，链接色是可点击性信号非纯视觉调优）。
+// 漂移形态两件：(1) #markdown-content a 删 color: var(--accent)——正文链接
+// 退正文同色无边框，游记内引用跳转链接不可辨识，可点击性信号失；(2)
+// #markdown-content figure 删 margin: 2em 0——图片区块贴正文挤死破版面节奏。
+// 编译期无感（css 属性不在 class 提取面）。node 预检两判据 true 实测（a 起
+// 手与 figure 起手全文件各唯一）。零新增读取：tripCssTxt 为 r79 块顶层既有
+// 变量。容忍面记注释：hr margin 2.4em 与 figure img 圆角视觉调优不锁（超最
+// 小面）。
+ok("S4 trip.css markdown-render link-figure contract",
+   /#markdown-content a \{[^}]*color: var\(--accent\)/.test(tripCssTxt) &&
+   /#markdown-content figure \{[^}]*margin: 2em 0/.test(tripCssTxt),
+   "正文渲染链接图片断——链接色失或图片间距崩");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7950,8 +7966,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 405,
-     "ok 调用行总数缩水（下界 405，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 406,
+     "ok 调用行总数缩水（下界 406，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -8128,8 +8144,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 407,
-     "运行时登记断言执行总数缩水（下界 407，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 408,
+     "运行时登记断言执行总数缩水（下界 408，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
