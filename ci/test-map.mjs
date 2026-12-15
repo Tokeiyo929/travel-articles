@@ -6600,6 +6600,22 @@ ok("S4 trip.css site-title brand contract",
    /\.site-title \{[^}]*font-weight: 700/.test(tripCssTxt) &&
    /\.site-title \{[^}]*font-size: 1\.2rem/.test(tripCssTxt),
    "品牌字断——字重失或字号缩水");
+// r240: trip.css footer layout contract（页尾版式，r239 site-title 同族延伸——
+// 七页共用收尾锚，r211-r239 收录清单零涉：footer { 选择器判据面全门禁零命中
+// 且 trip.css 内 1x 唯一、border-top: 3px double 全文件 1x 唯一、text-align:
+// center 3x 由 footer 块语义限定（r233 figcaption 同款先例；门禁 6x 全为
+// figcaption 判据与注释非 footer 同面，判空收敛轮；r231 模板端 footer 词面
+// 锁为 html 端结构，css 端样式零锁）。
+// 漂移形态两件：(1) footer 删 border-top: 3px double——页尾双线分隔线失，页
+// 尾与正文无分界（h2 左线 r226/hr r237 分隔线族同构面）；(2) footer 删
+// text-align: center——页尾左对齐破居中版式。编译期无感（css 属性不在
+// class 提取面）。node 预检两判据 true 实测（footer 起手全文件 1x）。零新
+// 增读取：tripCssTxt 为 r79 块顶层既有变量。容忍面记注释：footer color 与
+// font-size 与 footer a 链接色视觉调优不锁（超最小面）。
+ok("S4 trip.css footer layout contract",
+   /footer \{[^}]*border-top: 3px double var\(--line\)/.test(tripCssTxt) &&
+   /footer \{[^}]*text-align: center/.test(tripCssTxt),
+   "页尾断——分隔线失或版式左倾");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -7981,8 +7997,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 407,
-     "ok 调用行总数缩水（下界 407，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 408,
+     "ok 调用行总数缩水（下界 408，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -8159,8 +8175,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 409,
-     "运行时登记断言执行总数缩水（下界 409，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 410,
+     "运行时登记断言执行总数缩水（下界 410，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
