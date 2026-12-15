@@ -6895,6 +6895,24 @@ ok("S4 trip.css article-header-spacing contract",
    /\.article-header \{[^}]*padding: 46px 0 30px/.test(tripCssTxt) &&
    /\.article-header \{[^}]*margin-bottom: 34px/.test(tripCssTxt),
    "头区间距断——上下留白塌缩或正文间距挤压");
+// r256: trip.css nav-link-underline contract（导航链接域——站名链接与返回
+// 链接去 UA 下划线，r255 article-header 同形制延伸但换域——文章头间距面
+// 后的导航链接面，r211-r255 收录清单零涉：text-decoration: none 词面 css
+// 3x（.site-title a/.back-link/footer a）由块语义限定互不误中，双判据
+// 起手全文件各 1x 唯一，gate 四词面全 0x 真零锁零判空收敛（预检三轮换
+// 型：lightbox 蒙层色撞 r222 容忍面归档、p/ul 段距撞 r227 既有判据、
+// figcaption margin-top 撞 r233 容忍面归档，判空不收敛 ×3 后收敛本轮）。
+// 漂移形态两件：(1) .site-title a 删 text-decoration: none——站名链接出现
+// UA 默认下划线破头区版式；(2) .back-link 删 text-decoration: none——返回
+// 链接下划线出现。编译期无感（css 属性不在 class 提取面）。零新增读取：
+// tripCssTxt 为 r79 块顶层既有变量。防自噬：ok( 行首正常撞面②锚（+1），
+// regex 行在参数位，注释行无 ok( 词面。容忍面记注释：.site-title a
+// color: var(--ink) 与 .back-link color: var(--ink-soft) 值面由 r244/r245
+// 同值锁族余面延伸不锁（同构先例色值面已锁域外）。
+ok("S4 trip.css nav-link-underline contract",
+   /\.site-title a \{[^}]*text-decoration: none/.test(tripCssTxt) &&
+   /\.back-link \{[^}]*text-decoration: none/.test(tripCssTxt),
+   "导航链接断——站名或返回链接下划线复现");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -8276,8 +8294,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 423,
-     "ok 调用行总数缩水（下界 423，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 424,
+     "ok 调用行总数缩水（下界 424，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -8454,8 +8472,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 425,
-     "运行时登记断言执行总数缩水（下界 425，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 426,
+     "运行时登记断言执行总数缩水（下界 426，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
