@@ -6934,6 +6934,27 @@ ok("S4 trip.css copy-button-outline contract",
    /\.copy-button \{[^}]*border: 1px solid var\(--accent\)/.test(tripCssTxt) &&
    /\.copy-button \{[^}]*padding: 6px 16px/.test(tripCssTxt),
    "复制按钮断——描边轮廓失效或内边距塌缩");
+// r258: trip.css lightbox-cover contract（灯箱覆盖域——视口铺满与置顶层
+// 级，r257 copy-button-outline 同形制换域延伸——交互按钮面后的遮罩覆盖
+// 面，r211-r257 收录清单零涉：inset: 0 词面全门禁零命中、z-index: 999
+// 词面 gate 1x 为 r219 容忍面注释（「z-index: 999 不锁」）非判据面，两
+// 词面 trip.css 内各 1x 唯一（r249 rgba 归档面实落同先例——容忍面升级
+// 为判据的归档转正），r258 只读预检四组换型实跑：loading/error 双件撞
+// 既有判据（L6380/L6381）、figure margin 撞既有判据（L6586）、lightbox
+// position: fixed 撞 r219 既有判据（L6205），判空不收敛 ×3 后收敛本轮。
+// 漂移形态两件：(1) .lightbox 删 inset: 0——position: fixed 无 inset 退
+// 内容盒遮罩不再铺满视口四边漏底，r219 fixed 判据对删 inset 行无感（同
+// 块余面双咬死）；(2) 删 z-index: 999——遮罩无显式置顶被浮层压住盖不住
+// 内容，r219 fixed/r249 bg 判据对删 z-index 行无感（同块余面双咬死）。
+// 编译期无感（css 属性不在 class 提取面）。零新增读取：tripCssTxt 为
+// r79 块顶层既有变量。防自噬：ok( 行首正常撞面②锚（+1），regex 行在参
+// 数位，注释行无 ok( 词面。容忍面记注释：.lightbox 余面 display:
+// none（r222 已锁不重录）/display: flex(.open)/align-items/justify-
+// content/cursor: zoom-out 视觉调优不锁（r219 容忍面同口径）。
+ok("S4 trip.css lightbox-cover contract",
+   /\.lightbox \{[^}]*inset: 0/.test(tripCssTxt) &&
+   /\.lightbox \{[^}]*z-index: 999/.test(tripCssTxt),
+   "灯箱覆盖断——视口铺满失效或置顶层被压");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -8315,8 +8336,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 425,
-     "ok 调用行总数缩水（下界 425，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 426,
+     "ok 调用行总数缩水（下界 426，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -8493,8 +8514,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 427,
-     "运行时登记断言执行总数缩水（下界 427，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 428,
+     "运行时登记断言执行总数缩水（下界 428，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
