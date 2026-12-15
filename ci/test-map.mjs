@@ -6854,6 +6854,27 @@ ok("S4 trip.css reduced-motion contract",
    /@media \(prefers-reduced-motion: reduce\) \{[^}]*transition: none !important/.test(tripCssTxt) &&
    /@media \(prefers-reduced-motion: reduce\) \{[^}]*animation: none !important/.test(tripCssTxt),
    "无障碍断——动态偏好降级失效或动画不熄");
+// r254: trip.css wrap-centering contract（版心容器域——居中与两侧留白，
+// r253 reduced-motion 同形制延伸但换域——行为降级面后的布局基面，r211-
+// r253 收录清单零涉：margin: 0 auto 与 padding: 0 24px 词面块语义判据
+// 全门禁零命中（gate margin: 0 auto 1x 为 r222 版心 max-width 块注释非
+// 判据面，r244/r245 注释实底同构先例；padding: 0 24px 词面全门禁 0x）
+// 且 trip.css 内各 1x 唯一，r254 只读预检双判据 true/词面计数/门禁计数
+// 实跑，判空零收敛轮。初选无——r253 后续扫描序列直接收敛 .wrap 余面：
+// max-width: 780px 已锁（r222）构成同块余面双咬死（r250 h2 同构先例）。
+// 漂移形态两件：(1) .wrap 删 margin: 0 auto——版心左贴边失去水平居中，
+// 删 auto 或整行则 780px 容器贴左，全页内容左偏版式崩坏（布局真缺口），
+// r222 max-width 值锁对删 margin 行无感（双咬死互补）；(2) 删 
+// padding: 0 24px——两侧内边距塌缩，窄屏正文贴屏缘（移动端可读性缺口），
+// 同块 max-width 判据对删 padding 行无感（双咬死互补）。编译期无感
+// （css 属性不在 class 提取面）。零新增读取：tripCssTxt 为 r79 块顶层既
+// 有变量。防自噬：ok( 行首正常撞面②锚（+1），regex 行在参数位，注释行
+// 无 ok( 词面。容忍面记注释：.wrap 块内无其他属性；letter-spacing 族
+// 余面 .site-title 0.3em 视觉调优不锁（r246/r247/r248 字距容忍面同口径）。
+ok("S4 trip.css wrap-centering contract",
+   /\.wrap \{[^}]*margin: 0 auto/.test(tripCssTxt) &&
+   /\.wrap \{[^}]*padding: 0 24px/.test(tripCssTxt),
+   "版心断——容器失去居中或两侧留白塌缩");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -8235,8 +8256,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 421,
-     "ok 调用行总数缩水（下界 421，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 422,
+     "ok 调用行总数缩水（下界 422，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -8413,8 +8434,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 423,
-     "运行时登记断言执行总数缩水（下界 423，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 424,
+     "运行时登记断言执行总数缩水（下界 424，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
