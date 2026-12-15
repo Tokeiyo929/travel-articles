@@ -6913,6 +6913,27 @@ ok("S4 trip.css nav-link-underline contract",
    /\.site-title a \{[^}]*text-decoration: none/.test(tripCssTxt) &&
    /\.back-link \{[^}]*text-decoration: none/.test(tripCssTxt),
    "导航链接断——站名或返回链接下划线复现");
+// r257: trip.css copy-button-outline contract（复制按钮域——accent 描边与
+// 按钮内边距，r256 nav-link-underline 同形制换域延伸——导航链接面后的
+// 交互按钮面，r211-r256 收录清单零涉：border: 1px solid var(--accent) 与
+// padding: 6px 16px 词面全门禁零命中且 trip.css 内各 1x 唯一（gate 2x
+// border 前缀为 video 块 var(--line) 同构字面非 accent 面，精确词面实跑
+// 0x），r257 只读预检四组换型实跑：blockquote 双件撞 r241/r249 既有判
+// 据、footer a 双件撞 r262 容忍面归档、site-title font-weight 撞既有判
+// 据、video bg #000 撞 r248 既有判据，判空不收敛 ×4 后收敛本轮）。
+// 漂移形态两件：(1) .copy-button 删 border: 1px solid var(--accent)——
+// 复制按钮失去 accent 描边轮廓退纯文字贴底色（r249 blockquote-lightbox
+// 值面同族先例——非 var() 裸描边为 var 引用面）；(2) 删 padding: 6px
+// 16px——按钮内边距塌缩文字贴边框可点击区域缩小。编译期无感（css 属性
+// 不在 class 提取面）。零新增读取：tripCssTxt 为 r79 块顶层既有变量。
+// 防自噬：ok( 行首正常撞面②锚（+1），regex 行在参数位，注释行无 ok(
+// 词面。容忍面记注释：.copy-button 余面 margin-top/cursor/font:
+// inherit/font-size/background/color 视觉调优不锁（r246/r250 容忍面同
+// 口径）。
+ok("S4 trip.css copy-button-outline contract",
+   /\.copy-button \{[^}]*border: 1px solid var\(--accent\)/.test(tripCssTxt) &&
+   /\.copy-button \{[^}]*padding: 6px 16px/.test(tripCssTxt),
+   "复制按钮断——描边轮廓失效或内边距塌缩");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -8294,8 +8315,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 424,
-     "ok 调用行总数缩水（下界 424，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 425,
+     "ok 调用行总数缩水（下界 425，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -8472,8 +8493,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 426,
-     "运行时登记断言执行总数缩水（下界 426，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 427,
+     "运行时登记断言执行总数缩水（下界 427，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
