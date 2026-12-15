@@ -6831,6 +6831,29 @@ ok("S4 trip.css article-meta-emphasis contract",
    /\.article-meta \{[^}]*color: var\(--ink-soft\)/.test(tripCssTxt) &&
    /\.article-meta \{[^}]*margin-top: 16px/.test(tripCssTxt),
    "元信息断——弱化色失效或标题间距挤压");
+// r253: trip.css reduced-motion contract（无障碍降级域首例——动态偏好下过
+// 渡与动画熄灭，r252 article-meta-emphasis 同形制延伸但换域——视觉版式族
+// 全覆盖后的行为降级面，r211-r252 收录清单零涉：transition: none 与
+// animation: none 词面全门禁零命中且 trip.css 内各 1x 唯一（r222 注释
+// reduced-motion 词面为 idx 端 .trip-card 媒体查询计数非 trip.css 判据面
+// 不涉），r253 只读预检双判据 true/词面计数/门禁全 0x 实跑，判空零收敛
+// 轮。初选 .site-head border-bottom+padding 撞 r246 site-head-border 既
+// 有判据（gate 1x+3x 实底 grep 定位）判空不收敛换型；.lightbox.open
+// display: flex 与 .lightbox img 均容忍面/已锁面（r221 max-width 判据）
+// 判空不收敛。
+// 漂移形态两件：(1) @media 块删 transition: none !important——减少动态
+// 偏好下过渡动画不熄，prefers-reduced-motion 用户悬停/滚动仍受过渡刺激
+// （无障碍缺口），全部视觉版式判据对删降级行无感（双咬死互补）；(2) 删
+// animation: none !important——同域动画不熄（无障碍缺口），同块
+// transition 判据对删 animation 行无感（双咬死互补）。编译期无感（css
+// 属性不在 class 提取面）。零新增读取：tripCssTxt 为 r79 块顶层既有变
+// 量。防自噬：ok( 行首正常撞面②锚（+1），regex 行在参数位，注释行无
+// ok( 词面。容忍面记注释：@media 内 * 选择器 reset 形态不锁（选择器面
+// 非属性缺口，* 起手 2x 由 media 块语义限定）。
+ok("S4 trip.css reduced-motion contract",
+   /@media \(prefers-reduced-motion: reduce\) \{[^}]*transition: none !important/.test(tripCssTxt) &&
+   /@media \(prefers-reduced-motion: reduce\) \{[^}]*animation: none !important/.test(tripCssTxt),
+   "无障碍断——动态偏好降级失效或动画不熄");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -8212,8 +8235,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 420,
-     "ok 调用行总数缩水（下界 420，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 421,
+     "ok 调用行总数缩水（下界 421，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -8390,8 +8413,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 422,
-     "运行时登记断言执行总数缩水（下界 422，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 423,
+     "运行时登记断言执行总数缩水（下界 423，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
