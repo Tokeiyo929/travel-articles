@@ -6635,6 +6635,21 @@ ok("S4 trip.css article-head contract",
    /\.article-header \{[^}]*border-bottom: 1px solid var\(--line\)/.test(tripCssTxt) &&
    /\.article-title \{[^}]*line-height: 1\.5/.test(tripCssTxt),
    "文章头断——分隔线失或标题行高缩水");
+// r242: trip.css root-palette contract（主题色板值面，r241 article-head 同族
+// 延伸——r211-r241 收录清单零涉：:root 起手与 --accent: #a4452c 与 --ink:
+// #2c2620 词面全门禁零命中且 trip.css 内各 1x 唯一，判空零收敛轮（r242 只
+// 读预检四判据 true/三词面计数/门禁全 0x 实跑）。
+// 漂移形态两件：(1) --accent 值改——全站强调色（正文链接 r238/元信息图标/
+// h2 左线 r226/hr r237）换色，var() 引用面判据全绿假掩护，值面编译期+门禁
+// 双无感真缺口；(2) --ink 值改——正文色漂移，r234 strong 判据同族引用面同
+// 假掩护。编译期无感（css 变量值不在 class 提取面）。node 预检两判据 true
+// 实测（:root 起手全文件 1x）。零新增读取：tripCssTxt 为 r79 块顶层既有变
+// 量。容忍面记注释：--paper 与 --ink-soft 与 --line 与 --card 值不锁（本
+// 轮双件形制，后续轮升锁候选）。
+ok("S4 trip.css root-palette contract",
+   /:root \{[^}]*--accent: #a4452c/.test(tripCssTxt) &&
+   /:root \{[^}]*--ink: #2c2620/.test(tripCssTxt),
+   "色板断——强调色或正文色根漂移");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -8016,8 +8031,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 409,
-     "ok 调用行总数缩水（下界 409，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 410,
+     "ok 调用行总数缩水（下界 410，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -8194,8 +8209,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 411,
-     "运行时登记断言执行总数缩水（下界 411，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 412,
+     "运行时登记断言执行总数缩水（下界 412，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
