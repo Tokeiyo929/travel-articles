@@ -6686,6 +6686,24 @@ ok("S4 trip.css root-palette-3 contract",
    /:root \{[^}]*--ink-soft: #6b6257/.test(tripCssTxt) &&
    /:root \{[^}]*--card: #fffdf8/.test(tripCssTxt),
    "色板三断——次级文本色或卡片底色根漂移");
+// r245: trip.css body-surface contract（全站底色与正文色引用面，r244
+// root-palette-3 同族延伸——body typography-base 容忍面注释预留升锁候选实
+// 落（r243 同款先例），r211-r244 收录清单零涉：background: var(--paper) 词
+// 面门禁 0x、color: var(--ink) 词面门禁 1x 实底为 r234 strong 注释非判据
+// 面（判空零收敛轮，r239 footer 注释词面先例）——r245 只读预检四判据
+// true/词面计数/门禁计数全跑。
+// 漂移形态两件：(1) body 删 background: var(--paper)——页面底色失效退透明
+// 白底，r243 --paper 值锁对删引用行无感（值锁防换色、引用锁防删行失效，
+// 双咬死才全锁的真缺口互补）；(2) body 删 color: var(--ink)——正文色失效
+// 退浏览器默认黑，r242 --ink 值锁同构无感（color: var(--ink) 4x 由 body
+// 起手 1x 块语义限定，color: var(--ink-soft) 6x 带后缀不同串不咬）。值面
+// +引用面双锁全锁实锤。编译期无感（css 属性不在 class 提取面）。零新增
+// 读取：tripCssTxt 为 r79 块顶层既有变量。容忍面记注释：body font-family
+// 已锁（body typography-base）不重录、-webkit-font-smoothing 视觉调优不锁。
+ok("S4 trip.css body-surface contract",
+   /body \{[^}]*background: var\(--paper\)/.test(tripCssTxt) &&
+   /body \{[^}]*color: var\(--ink\)/.test(tripCssTxt),
+   "正文面断——底色或正文色引用失效");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -8067,8 +8085,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 412,
-     "ok 调用行总数缩水（下界 412，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 413,
+     "ok 调用行总数缩水（下界 413，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -8245,8 +8263,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 414,
-     "运行时登记断言执行总数缩水（下界 414，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 415,
+     "运行时登记断言执行总数缩水（下界 415，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
