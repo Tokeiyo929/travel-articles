@@ -6976,6 +6976,25 @@ ok("S4 trip.css list-gap contract",
    /#markdown-content ul, #markdown-content ol \{[^}]*margin-bottom: 1\.4em/.test(tripCssTxt) &&
    /#markdown-content li \{[^}]*margin-bottom: 0\.4em/.test(tripCssTxt),
    "列表间距断——列表块贴死或项间距消失");
+// r260: trip.css nav-hover-accent contract（导航悬停反馈域——站名链接与返
+// 回链接悬停 accent 变色，r259 list-gap 同形制换域延伸——正文列表面后的导
+// 航交互面，r211-r259 收录清单零涉：双词面全门禁零命中且 trip.css 内各 1x
+// 唯一（trip.css hover 块全量 2x 即本域双件，无第三方 hover），r260 只读
+// 预检双判据 true/词面计数/门禁 0x 实跑，判空不收敛 ×1 后收敛本轮：
+// footer-border 双件撞既有判据（border-top: 3px double 撞 r240 footer
+// layout、padding: 24px 0 40px 撞 r248 footer-spacing）。
+// 漂移形态两件：(1) .site-title a:hover 删 color: var(--accent)——站名链
+// 接悬停不变色反馈失（r256 nav-link-underline 静态面已锁同域悬停面互补）；
+// (2) .back-link:hover 删 color: var(--accent)——返回链接悬停不变色。编译
+// 期无感（css 属性不在 class 提取面）。零新增读取：tripCssTxt 为 r79 块顶
+// 层既有变量。防自噬：ok( 行首正常撞面②锚（+1），regex 行在参数位，注释
+// 行无 ok( 词面。容忍面记注释：trip-card/spot-tags 等 hover 阴影位移装饰
+// 调优不锁（L6219/L6320 归档口径）——装饰态非交互 affordance，导航 hover
+// accent 为 affordance 反馈面同 r256 text-decoration 口径。
+ok("S4 trip.css nav-hover-accent contract",
+   /\.site-title a:hover \{[^}]*color: var\(--accent\)/.test(tripCssTxt) &&
+   /\.back-link:hover \{[^}]*color: var\(--accent\)/.test(tripCssTxt),
+   "导航悬停断——悬停反馈消失");
 
 // 路由字符串对账（r46）：navigateTo/reLaunch/switchTab 与 onShareAppMessage path
 // 全是字符串路由，打错字编译器不报错、点按静默无反应（r42 事件绑定同族静默面）。
@@ -8357,8 +8376,8 @@ try {
   ok("S5 gate coverage watchdog-names", wdMiss.length === 0,
      wdMiss.length ? "自锁块名缺失: " + wdMiss.join(",") : "");
   const wdTotal = (wdSrc.match(/^ *ok\(/gm) || []).length;
-  ok("S5 gate coverage watchdog-total", wdTotal >= 427,
-     "ok 调用行总数缩水（下界 427，实得 " + wdTotal + "）");
+  ok("S5 gate coverage watchdog-total", wdTotal >= 428,
+     "ok 调用行总数缩水（下界 428，实得 " + wdTotal + "）");
 } catch (e) {
   ok("S5 gate coverage watchdog-names", false, String(e));
   ok("S5 gate coverage watchdog-total", false, String(e));
@@ -8535,8 +8554,8 @@ try {
 // 集合不变=消失面独咬单入口实底；探针 B 预测：if(0) 包裹本块正断言静默绿（373 pass
 // / 0 fail exit 0）=自宿主停执行残差按预测实底。
 try {
-  ok("S5 gate runtime-floor", pass + fail >= 429,
-     "运行时登记断言执行总数缩水（下界 429，实得 " + (pass + fail) + "）");
+  ok("S5 gate runtime-floor", pass + fail >= 430,
+     "运行时登记断言执行总数缩水（下界 430，实得 " + (pass + fail) + "）");
 } catch (e) {
   ok("S5 gate runtime-floor", false, String(e));
 }
