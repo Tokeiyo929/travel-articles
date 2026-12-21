@@ -1,4 +1,4 @@
-/* 山河手帖 · 全局（横屏杂志版式） */
+/* 山河手帖 · 全局样式 */
 page {
   background: #f8f4ec;
   color: #2c2620;
@@ -10,13 +10,6 @@ page {
 
 /* 品牌色 */
 .accent { color: #a4452c; }
-
-/* 小型间隔字（TRAVEL NOTES 式 kicker） */
-.kicker {
-  font-size: 11px;
-  letter-spacing: 6px;
-  color: #a4452c;
-}
 
 /* 通用淡入 */
 .fade-in { animation: fadein .4s ease both; }

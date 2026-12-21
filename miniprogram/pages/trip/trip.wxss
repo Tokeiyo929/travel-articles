@@ -96,7 +96,8 @@
 .fig-count {
   position: absolute;
   right: 8px;
-  bottom: 32px;
+  top: calc(56vw - 32px);
+  pointer-events: none;
   padding: 2px 8px;
   border-radius: 9px;
   font-size: 11px;

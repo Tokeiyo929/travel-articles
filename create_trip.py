@@ -21,7 +21,7 @@ excerpt: 摘要（留空则自动截取正文首段）
 import json
 import os
 import re
-import subprocess
+from pathlib import Path
 import sys
 from html import escape
 
@@ -32,67 +32,9 @@ TRIPS_CONFIG = "trips-config.json"
 # og:image / og:url / canonical 是社交卡片爬虫消费的字段，相对路径等于没有
 SITE_BASE = "https://tokeiyo929.github.io/travel-articles"
 
-HTML_TEMPLATE = """<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="referrer" content="strict-origin-when-cross-origin">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' https: data:; upgrade-insecure-requests">
-    <title>{title} · 山河手帖</title>
-    <meta name="description" content="{description}">
-    <link rel="canonical" href="{page_url}">
-    <meta property="og:type" content="article">
-    <meta property="og:site_name" content="山河手帖">
-    <meta property="og:title" content="{title}">
-    <meta property="og:description" content="{description}">
-    <meta property="og:url" content="{page_url}">
-{og_image_line}    <meta property="og:locale" content="zh_CN">
-    <link rel="icon" href="favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="vendor/fontawesome/all.min.css">
-    <link rel="stylesheet" href="trip.css">
-    <script defer src="vendor/marked.umd.js"></script>
-    <script defer src="vendor/purify.min.js"></script>
-    <script defer src="trip.js"></script>
-</head>
-<body data-markdown="{md}">
-    <div class="wrap">
-        <header class="site-head">
-            <div class="site-title"><a href="index.html">山河手帖</a></div>
-            <a class="back-link" href="index.html"><i class="fas fa-arrow-left" aria-hidden="true"></i> 回到手帖一览</a>
-        </header>
-
-        <article>
-            <header class="article-header">
-                <h1 class="article-title">{title}</h1>
-                <div class="article-meta">
-                    <span><i class="fas fa-location-dot" aria-hidden="true"></i>{location}</span>
-                    <span><i class="fas fa-calendar-days" aria-hidden="true"></i>{date}</span>
-                </div>
-            </header>
-
-            <div class="loading-indicator" id="loading">
-                <i class="fas fa-spinner fa-spin" aria-hidden="true"></i>
-                <p>正在展开手帖……</p>
-            </div>
-            <div class="error-container" id="error-container" hidden>
-                <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
-                <h3>内容加载失败</h3>
-                <p id="error-message">未知错误</p>
-                <button type="button" id="retry-load" class="copy-button">
-                    <i class="fas fa-redo" aria-hidden="true"></i> 重新加载
-                </button>
-            </div>
-            <div id="markdown-content" hidden></div>
-        </article>
-
-        <footer>
-            <p>© 2026 山河手帖 · <a href="index.html">更多手帖</a></p>
-        </footer>
-    </div>
-</body>
-</html>
-"""
+TEMPLATES = Path(__file__).resolve().parent / "templates"
+HTML_TEMPLATE = (TEMPLATES / "trip.html").read_text(encoding="utf-8")
+INDEX_TEMPLATE = (TEMPLATES / "index.html").read_text(encoding="utf-8")
 
 
 def configure_stdio():
@@ -140,10 +82,12 @@ def write_sitemap(config):
     后重生成（config 已同步），CI --rebuild 回推路径包含它。"""
     trips = sorted(config.get("trips", []), key=lambda t: t.get("id", 0))
     dates = [t.get("date", "") for t in trips if t.get("date")]
-    rows = [f"  <url>\n    <loc>{SITE_BASE}/</loc>\n    <lastmod>{max(dates)}</lastmod>\n  </url>"]
+    lastmod = f"\n    <lastmod>{escape(max(dates))}</lastmod>" if dates else ""
+    rows = [f"  <url>\n    <loc>{SITE_BASE}/</loc>{lastmod}\n  </url>"]
     rows += [
         f"  <url>\n    <loc>{SITE_BASE}/{escape(t['link'])}</loc>\n"
-        f"    <lastmod>{escape(t.get('date', ''))}</lastmod>\n  </url>"
+        + (f"    <lastmod>{escape(t['date'])}</lastmod>\n" if t.get("date") else "")
+        + "  </url>"
         for t in trips
     ]
     body = (
@@ -183,46 +127,68 @@ def build_trip(md_path):
     # 社交卡片注入（r31）：description/canonical/og 五件套从 front-matter 数据源生成，
     # og:image 绝对化挂 cover（cover 为空则整行省略，其余 meta 照常）
     page_url = f"{SITE_BASE}/{html_path}"
-    og_image_line = (
-        f'    <meta property="og:image" content="{SITE_BASE}/{escape(cover)}">\n'
-        if cover else ""
-    )
     with open(html_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(HTML_TEMPLATE.format(
             title=escape(title), md=os.path.basename(md_path),
             location=escape(location), date=escape(date),
             description=escape(excerpt), page_url=page_url,
-            og_image_line=og_image_line))
+            og_image_line=og_image(cover)))
 
-    config = load_json(TRIPS_CONFIG, {"trips": []})
-    entry = {"id": num, "title": title, "excerpt": excerpt, "date": date,
-             "location": location, "cover": cover, "spots": spots, "link": html_path}
-    config["trips"] = [t for t in config.get("trips", []) if t.get("id") != num]
-    config["trips"].append(entry)
-    config["trips"].sort(key=lambda t: t.get("id", 0))
+    return {"id": num, "title": title, "excerpt": excerpt, "date": date,
+            "location": location, "cover": cover, "spots": spots, "link": html_path}
+
+
+def og_image(cover):
+    if not cover:
+        return ""
+    url = cover if cover.startswith("https://") else f"{SITE_BASE}/{cover.lstrip('/')}"
+    return f'    <meta property="og:image" content="{escape(url)}">\n'
+
+
+def render_card(trip, first):
+    cover = ""
+    location = escape(trip["location"])
+    title = escape(trip["title"])
+    if trip["cover"]:
+        loading = 'fetchpriority="high"' if first else 'loading="lazy"'
+        cover = (f'<div class="trip-cover"><img src="{escape(trip["cover"])}" alt="" {loading}>'
+                 f'<span class="stamp">{location}</span></div>')
+    spots = "".join(f"<span>{escape(spot)}</span>" for spot in trip["spots"])
+    return f"""            <article class="trip-card">
+                {cover}
+                <div class="trip-body">
+                    <h2><a href="trip{int(trip['id'])}.html">{title}</a></h2>
+                    <div class="trip-meta">{location} · {escape(trip['date'])}</div>
+                    <p class="trip-excerpt">{escape(trip['excerpt'])}</p>
+                    <div class="spot-tags">{spots}</div>
+                    <span class="read-more" aria-hidden="true">展开手帖 →</span>
+                </div>
+            </article>"""
+
+
+def write_index(trips):
+    ordered = sorted(trips, key=lambda t: t["date"], reverse=True)
+    places = {t["location"].split("·")[0].strip() for t in ordered}
+    cards = "\n".join(render_card(t, i == 0) for i, t in enumerate(ordered))
+    html = INDEX_TEMPLATE.format(
+        og_image_line=og_image(ordered[0]["cover"] if ordered else ""),
+        count=len(ordered), places=len(places - {"", "未知"}),
+        cards=cards or '            <p class="empty-tip">手帖还在路上……</p>')
+    Path("index.html").write_text(html, encoding="utf-8", newline="\n")
+
+
+def build_site(paths, rebuild=False):
+    existing = [] if rebuild else load_json(TRIPS_CONFIG, {}).get("trips", [])
+    entries = {t["id"]: t for t in existing}
+    for md in paths:
+        entry = build_trip(md)
+        entries[entry["id"]] = entry
+        print(f"[OK] {entry['link']} {entry['title']}")
+    trips = [entries[k] for k in sorted(entries)]
+    config = {"trips": trips}
     save_json(TRIPS_CONFIG, config)
     write_sitemap(config)
-    print(f"[OK] {html_path} 已生成, {TRIPS_CONFIG} 已更新: {title}")
-    notify_aigf()
-
-
-def notify_aigf():
-    """手帖生成/更新后，把行程与游记事实推给 AI 女友 bridge（幂等，失败不影响主流程）。"""
-    script = r"D:\GitHub\ai-girlfriend\bridge\watchers\push-travel.mjs"
-    if not os.path.exists(script):
-        # bridge 是本机开发生态（硬编码 Windows 路径）：CI --rebuild 等非本机环境
-        # node 存在但脚本不存在，白试 7 次×非零退出只产噪音——直接静默跳过
-        return
-    try:
-        r = subprocess.run(
-            ["node", script],
-            timeout=60, capture_output=True)
-        if r.returncode != 0:
-            print(f"[aigf] 推送失败(可忽略,下次幂等补上): {r.stderr.decode('utf-8', 'ignore')[:200]}")
-        else:
-            print("[aigf] " + r.stdout.decode("utf-8", "ignore").strip())
-    except Exception:
-        pass
+    write_index(trips)
 
 
 def list_trips():
@@ -244,14 +210,12 @@ def main():
         return
     if "--rebuild" in sys.argv:
         mds = sorted(f for f in os.listdir(".") if trip_number(f))
-        for md in mds:
-            build_trip(md)
+        build_site(mds, rebuild=True)
         return
     if not args:
         print(__doc__)
         return
-    for md in args:
-        build_trip(md)
+    build_site(args)
 
 
 if __name__ == "__main__":

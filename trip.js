@@ -1,85 +1,87 @@
 (() => {
     const loading = document.getElementById('loading');
-    const errorContainer = document.getElementById('error-container');
-    const errorMessage = document.getElementById('error-message');
-    const contentContainer = document.getElementById('markdown-content');
-    const retryButton = document.getElementById('retry-load');
+    const error = document.getElementById('error-container');
+    const content = document.getElementById('markdown-content');
+    const retry = document.getElementById('retry-load');
 
-    function showError(error) {
-        loading.hidden = true;
-        errorContainer.hidden = false;
-        errorMessage.textContent = error.message;
-    }
-
-    // 图片包一层 figure，把 alt 变成图注（仅处理独立成段的图片，避免重复包图注）
-    function wrapFigures(html) {
-        return html.replace(/<p>\s*<img([^>]*?)alt="([^"]*)"([^>]*)>\s*<\/p>/g,
-            (_, pre, alt, post) =>
-                `<figure><img${pre}alt="${alt}"${post}>${alt ? `<figcaption>${alt}</figcaption>` : ''}</figure>`);
-    }
-
-    // 灯箱
-    function setupLightbox() {
-        const box = document.createElement('div');
-        box.className = 'lightbox';
-        box.innerHTML = '<img alt="">';
-        document.body.append(box);
-        box.addEventListener('click', () => box.classList.remove('open'));
-        contentContainer.addEventListener('click', event => {
-            const img = event.target.closest('img');
-            if (!img || !contentContainer.contains(img)) return;
-            box.querySelector('img').src = img.src;
-            box.querySelector('img').alt = img.alt || '';
-            box.classList.add('open');
+    function renderArticle(markdown) {
+        const body = markdown.replace(/^\uFEFF?---\s*\n[\s\S]*?\n---\s*(?:\n|$)/, '');
+        if (!body.trim()) throw new Error('手帖正文为空');
+        const fragment = DOMPurify.sanitize(marked.parse(body, { breaks: true, gfm: true }), {
+            RETURN_DOM_FRAGMENT: true,
+            USE_PROFILES: { html: true },
+            ADD_ATTR: ['playsinline']
         });
-        document.addEventListener('keydown', e => {
-            if (e.key === 'Escape') box.classList.remove('open');
-        });
-    }
 
-    async function loadMarkdown() {
-        try {
-            if (typeof marked === 'undefined' || typeof DOMPurify === 'undefined') {
-                throw new Error('Markdown 库加载失败');
+        // 页面标题占用 h1，正文标题向下移一级。
+        for (const heading of fragment.querySelectorAll('h1,h2,h3,h4,h5')) {
+            const next = document.createElement('h' + (Number(heading.tagName[1]) + 1));
+            if (heading.id) next.id = heading.id;
+            next.append(...heading.childNodes);
+            heading.replaceWith(next);
+        }
+        for (const video of fragment.querySelectorAll('video')) {
+            video.preload = 'none';
+            video.addEventListener('play', () => {
+                for (const other of content.querySelectorAll('video')) {
+                    if (other !== video) other.pause();
+                }
+            });
+        }
+        for (const img of fragment.querySelectorAll('img')) {
+            img.loading = 'lazy';
+            img.decoding = 'async';
+            if (img.closest('a,button')) continue;
+            const parent = img.parentElement;
+            if (parent?.matches('p') && parent.childElementCount === 1 && !parent.textContent.trim()) {
+                const figure = document.createElement('figure');
+                parent.replaceWith(figure);
+                figure.append(img);
+                if (img.alt) {
+                    const caption = document.createElement('figcaption');
+                    caption.textContent = img.alt;
+                    figure.append(caption);
+                }
             }
-            const mdFile = document.body.dataset.markdown;
-            if (!mdFile) throw new Error('未配置 Markdown 文件');
-
-            loading.hidden = false;
-            errorContainer.hidden = true;
-            contentContainer.hidden = true;
-
-            const response = await fetch(mdFile, { cache: 'no-store' });
-            if (!response.ok) throw new Error(`Markdown 加载失败（HTTP ${response.status}）`);
-            const markdownText = await response.text();
-            if (!markdownText.trim()) throw new Error('Markdown 文件为空');
-
-            // 去掉 front-matter（元数据由 create_trip.py 生成到页面头部）
-            const content = markdownText.replace(/^\uFEFF?---\s*\n([\s\S]*?)\n---\s*\n/, '');
-            marked.setOptions({ breaks: true, gfm: true, smartypants: true });
-
-            let html = marked.parse(content);
-            html = html.replace(/<(\/?)h([1-5])(\s[^>]*)?>/g,
-                (_, closing, level, attrs = '') => `<${closing}h${Number(level) + 1}${attrs}>`);
-
-            contentContainer.innerHTML = DOMPurify.sanitize(wrapFigures(html), {
-                ADD_TAGS: ['video', 'source'],
-                ADD_ATTR: ['controls', 'poster', 'preload', 'playsinline']
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.alt = img.alt;
+            button.className = 'photo';
+            button.setAttribute('aria-haspopup', 'dialog');
+            button.setAttribute('aria-label', '放大查看' + (img.alt || '照片'));
+            img.replaceWith(button);
+            button.append(img);
+            img.addEventListener('error', () => {
+                button.classList.add('failed');
+                button.setAttribute('aria-label', '图片加载失败，点击重试');
+                img.alt = '图片加载失败，点击重试';
             });
-            contentContainer.hidden = false;
+        }
+        return fragment;
+    }
+
+    async function load() {
+        error.hidden = content.hidden = true;
+        loading.hidden = false;
+        try {
+            if (!window.marked || !window.DOMPurify) throw new Error('阅读组件加载失败');
+            const file = document.body.dataset.markdown;
+            if (!file) throw new Error('未配置手帖文件');
+            const response = await fetch(file, { cache: 'no-cache' });
+            if (!response.ok) throw new Error('手帖加载失败（HTTP ' + response.status + '）');
+            content.replaceChildren(renderArticle(await response.text()));
+            content.hidden = false;
+        } catch (err) {
+            document.getElementById('error-message').textContent = err.message;
+            error.hidden = false;
+        } finally {
             loading.hidden = true;
-
-            contentContainer.querySelectorAll('img').forEach(img => {
-                img.loading = 'lazy';
-                img.addEventListener('error', () => { img.alt = '图片加载失败'; }, { once: true });
-            });
-        } catch (error) {
-            console.error(error);
-            showError(error);
         }
     }
 
-    retryButton.addEventListener('click', loadMarkdown);
-    setupLightbox();
-    loadMarkdown();
+    retry.addEventListener('click', () => {
+        if (!window.marked || !window.DOMPurify) location.reload();
+        else load();
+    });
+    load();
 })();

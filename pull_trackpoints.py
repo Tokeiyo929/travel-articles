@@ -3,28 +3,21 @@
 # 用法: pull_trackpoints.py <YYYY-MM-DD> <materials子目录>
 # 数据端规则同 MyFood track_clean：精度过滤 (0,100)、同秒同位去重在导入时已完成，这里只做读侧聚合。
 import argparse
-import io
 import json
-import math
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 import psycopg
 
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+from track_utils import CST, database_url, haversine
 
-URL = "postgresql://neondb_owner:npg_Z34wlvqCoeUP@ep-dawn-wave-b3liseei-pooler.c-4.ap-southeast-1.aws.neon.tech/neondb?sslmode=require"
-CST = timezone(timedelta(hours=8))
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 
 STOP_RADIUS_M = 50.0     # 停留簇半径
 STOP_MIN_S = 300         # 至少停 5 分钟才算停留
 SESSION_GAP_S = 600      # >=10min 无点视为记录会话断开（清洗规则的会话重置）
-
-
-def haversine(a, b):
-    lat1, lng1, lat2, lng2 = map(math.radians, (a[0], a[1], b[0], b[1]))
-    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lng2 - lng1) / 2) ** 2
-    return 6371000 * 2 * math.asin(math.sqrt(h))
 
 
 def fetch_day(cur, date):
@@ -107,7 +100,7 @@ def main():
     ap.add_argument("--json-only", action="store_true", help="只写 JSON，不打印摘要")
     args = ap.parse_args()
 
-    with psycopg.connect(URL) as conn:
+    with psycopg.connect(database_url()) as conn:
         cur = conn.cursor()
         pts = fetch_day(cur, args.date)
 

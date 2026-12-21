@@ -1,47 +1,25 @@
 name: rebuild-site
 
-# tripN.md 或生成脚本变更时，自动重建站页壳与小程序数据产物并回推，然后跑全量
-# 纯沙盒门禁（ci/test-map.mjs：三源对账/正文纯文本契约/媒体对账/页面接线断言）。
-# 兜底层：正常流程是改完 md 后本地跑 `python create_trip.py tripN.md` 和
-# `node miniprogram/build.js` 一起提交；忘了跑（或摘要/frontmatter 漏同步）时由
-# 这里补上——站页与 miniprogram/data/articles.js 两侧产物同步重建，门禁红灯
-# 则 job 失败不回推（坏产物不落库，漂移在远端被拦截而不是等下次本地跑门禁）。
-# materials/tracks/tracks_all.json 已入库（抽稀产物 496K），build 在 CI 可跑。
 on:
   push:
     branches: [main]
     paths:
-      - "trip*.md"
-      - "create_trip.py"
-      - "miniprogram/build.js"
-      - "miniprogram/wgs2gcj.js"
-      - "visited-cities.json"
-      - "journeys.json"
-      - "materials/tracks/tracks_all.json"
-      - "ci/test-map.mjs"
-      - ".github/workflows/rebuild-site.yml"
-      # 站壳与门面（r36 对齐门禁覆盖面）：这些文件的门禁断言只在 CI 兜底跑，
-      # 纯壳/纯 README 的 push 不触发时断言在远端零执行
-      - "index.html"
-      - "index.css"
-      - "index.js"
-      - "404.html"
-      - "trip.css"
-      - "trip.js"
-      - "favicon.svg"
+      - "*.md"
+      - "*.py"
+      - "*.html"
+      - "*.css"
+      - "*.js"
+      - "*.json"
+      - "templates/**"
       - "vendor/**"
-      - "robots.txt"
-      - "README.md"
-      # mp 源文件族（r174 对齐门禁覆盖面，r36 同哲学延伸）：r151 mp json 值面/
-      # S0-S2 map-data 纯函数/r150 资产魔数/r152 sitemap 的断言此前只在本机
-      # 门禁跑——mp 页面/资产 push 不在触发清单时这些断言在远端零执行。glob
-      # 自动跟随后续新增页（r169 动态收编同哲学），build.js/wgs2gcj.js 老条目
-      # 被 glob 收编保留无害；data/ 是生成产物由回推步骤管，负向排除避免
-      # 回推→触发→空转环（回推只碰 data/，排除后零命中不触发）。
+      - "images/**"
       - "miniprogram/**"
-      - "!miniprogram/data/**"
-      # 门禁咬过的仓库默认值件（r168 .gitignore 双面 / r163 nojekyll），同属
-      # 「断言只在 CI 兜底跑」清单——缺触发=远端零执行。
+      - "materials/tracks/tracks_all.json"
+      - "ci/**"
+      - ".github/workflows/rebuild-site.yml"
+      - "favicon.svg"
+      - "robots.txt"
+      - "sitemap.xml"
       - ".gitignore"
       - ".nojekyll"
   workflow_dispatch:
@@ -59,32 +37,28 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.x"
-
+          python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
-      - name: 重建全部站页与首页配置
-        run: python create_trip.py --rebuild
+      - name: 重建网站和小程序
+        run: npm run build
+      - name: 检查文章、地图和交互
+        run: npm test
+      - name: Chrome 阅读与媒体回归
+        run: |
+          python -m pip install playwright
+          npm run test:web
 
-      - name: 重建小程序数据产物
-        run: node miniprogram/build.js
-
-      - name: 纯沙盒门禁（红灯即失败，不回推坏产物）
-        run: node ci/test-map.mjs
-
-      - name: 有差异则提交回推
+      - name: 回推通过验证的生成文件
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -n "$(git status --porcelain -- 'trip*.html' trips-config.json sitemap.xml miniprogram/data)" ]; then
-            git add trip*.html trips-config.json sitemap.xml miniprogram/data
-            git commit -m "站页与数据产物自动同步：md/脚本变更后 rebuild + 门禁"
+          git add index.html 'trip*.html' trips-config.json sitemap.xml miniprogram/data
+          if ! git diff --cached --quiet; then
+            git commit -m "同步网站和小程序数据"
             git push
-          else
-            echo "无差异，无需回推"
           fi

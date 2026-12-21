@@ -1,6 +1,6 @@
 "use strict";
 
-// 拍照教练小程序上传/预览（miniprogram-ci）。
+// 山河手帖小程序上传/预览（miniprogram-ci）。
 // 用法：
 //   node ci/upload-miniprogram.js                          # 上传为后台开发版本
 //   node ci/upload-miniprogram.js --version 1.0.1 --desc "修复xx" --robot 1
@@ -14,13 +14,21 @@ const { execSync } = require("child_process");
 
 function parseArgs(argv) {
   const result = {};
-  for (let i = 0; i < argv.length; i += 1) {
+  const flags = new Set(["--preview", "--skip-tests"]);
+  const options = new Set(["--version", "--desc", "--robot", "--private-key-path"]);
+  for (let i = 0; i < argv.length; i++) {
     const key = argv[i];
-    if (!key.startsWith("--")) throw new Error(`Unknown argument: ${key}`);
-    const value = argv[i + 1];
-    if (value === undefined) { result[key.slice(2)] = true; } // 无值 flag（如 --preview）
-    else if (value.startsWith("--")) { result[key.slice(2)] = ""; }
-    else { result[key.slice(2)] = value; i += 1; }
+    const name = key.slice(2);
+    if (flags.has(key)) {
+      if (argv[i + 1] === "true") i++;
+      result[name] = true;
+    } else if (options.has(key)) {
+      const value = argv[++i];
+      if (!value || value.startsWith("--")) throw new Error("Missing value: " + key);
+      result[name] = value;
+    } else {
+      throw new Error("Unknown argument: " + key);
+    }
   }
   return result;
 }
@@ -62,7 +70,7 @@ async function main() {
   if (!fs.existsSync(privateKeyPath) || !fs.statSync(privateKeyPath).isFile()) {
     throw new Error(`上传私钥不存在: ${privateKeyPath}\n从 mp.weixin.qq.com（开发管理-开发设置-小程序代码上传）下载后放到该位置`);
   }
-  runTestGate(args["skip-tests"] === true || args["skip-tests"] === "true");
+  runTestGate(args["skip-tests"]);
 
   const ci = loadCi();
   const project = new ci.Project({
@@ -111,7 +119,9 @@ async function main() {
   console.log("UPLOAD_SUCCESS");
 }
 
-main().catch((error) => {
+module.exports = { parseArgs, runTestGate };
+
+if (require.main === module) main().catch((error) => {
   console.error(error && error.stack ? error.stack : String(error));
   process.exit(1);
 });

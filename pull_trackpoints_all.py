@@ -5,27 +5,20 @@
 # 用法: pull_trackpoints_all.py [--radius-m 40] [--dp-deg 0.0005]
 # Neon 侧新增数据后重跑即可，产物幂等覆盖。
 import argparse
-import io
 import json
-import math
 import os
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
 import psycopg
 
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+from track_utils import CST, database_url, haversine
 
-URL = "postgresql://neondb_owner:npg_Z34wlvqCoeUP@ep-dawn-wave-b3liseei-pooler.c-4.ap-southeast-1.aws.neon.tech/neondb?sslmode=require"
-CST = timezone(timedelta(hours=8))
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 OUT = "materials/tracks/tracks_all.json"
 RAW_CACHE = "materials/tracks/_raw_days_cache.json"  # 调抽稀参数免重拉 SQL
-
-
-def haversine(a, b):
-    lat1, lng1, lat2, lng2 = map(math.radians, (a[0], a[1], b[0], b[1]))
-    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lng2 - lng1) / 2) ** 2
-    return 6371000 * 2 * math.asin(math.sqrt(h))
 
 
 def radial_decimate(pts, radius_m):
@@ -75,14 +68,14 @@ def fetch_days():
     """分块拉取：id 游标续传，每块一条短连接短查询（Neon 池器对 27 万行长流
     会中途 SSL EOF），单块失败重试 3 次。返回 {date: [(lat,lng,ts)]}。"""
     CHUNK, RETRY = 20000, 3
-    days, day_date, day_pts = {}, None, []
+    days = {}
     raw_total = 0
     last_id = 0
     while True:
         rows = []
         for attempt in range(1, RETRY + 1):
             try:
-                with psycopg.connect(URL, connect_timeout=30, keepalives=1, keepalives_idle=20) as conn:
+                with psycopg.connect(database_url(), connect_timeout=30, keepalives=1, keepalives_idle=20) as conn:
                     cur = conn.cursor()
                     cur.execute(
                         "SELECT id, lat, lng, recorded_at FROM track_points "
@@ -102,14 +95,11 @@ def fetch_days():
             raw_total += 1
             last_id = max(last_id, rid)
             d = ts.astimezone(CST).date().isoformat()
-            if d != day_date:
-                if day_date:
-                    days[day_date] = day_pts
-                day_date, day_pts = d, []
-            day_pts.append((lat, lng, ts))
+            days.setdefault(d, []).append((lat, lng, ts))
         print(f"fetched {raw_total} rows (up to id {last_id})", flush=True)
-    if day_date:
-        days[day_date] = day_pts
+    # 补传的记录可能跨天、乱序，按时间排序后再抽稀。
+    for points in days.values():
+        points.sort(key=lambda point: point[2])
     return days, raw_total
 
 def main():
@@ -120,7 +110,8 @@ def main():
     args = ap.parse_args()
 
     if os.path.exists(RAW_CACHE) and not args.refresh:
-        doc = json.load(open(RAW_CACHE, encoding="utf-8"))
+        with open(RAW_CACHE, encoding="utf-8") as f:
+            doc = json.load(f)
         days = {
             d: [(p[0], p[1], datetime.fromisoformat(p[2])) for p in pts]
             for d, pts in doc["days"].items()

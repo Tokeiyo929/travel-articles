@@ -1,6 +1,3 @@
-/* 地图即首页 v6：原生 map 组件（腾讯地图内核）铺底，浮层只留文字不带底色——
-   上下渐变洗白「褶皱」与回到足迹按钮随本版退役，文字以浅投影保深色瓦片上可读 */
-
 .page {
   position: relative;
   width: 100vw;
@@ -36,15 +33,43 @@
 }
 .stats {
   position: absolute;
+  bottom: 0;
   left: 0;
   right: 0;
-  bottom: 0;
-  padding: 10px 16px calc(14px + env(safe-area-inset-bottom));
-  text-align: center;
-  font-size: 13px;
-  letter-spacing: 1px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
   color: #6b6257;
-  text-shadow: 0 1px 3px rgba(248, 244, 236, 0.9), 0 0 6px rgba(248, 244, 236, 0.7);
-  pointer-events: none;
+  background: rgba(255,253,248,.96);
+  font-size: 12px;
 }
-.accent { color: #a4452c; }
+.list-toggle, .city {
+  margin: 0;
+  padding: 0 12px;
+  font-size: 14px;
+  line-height: 44px;
+}
+.list-toggle { background: #a4452c; color: white; flex-shrink: 0; }
+.shade { position: absolute; inset: 0; background: rgba(44,38,32,.28); z-index: 1; }
+.city-list {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(60px + env(safe-area-inset-bottom));
+  width: 100%;
+  max-height: 54vh;
+  border-radius: 14px 14px 0 0;
+  background: #fffdf8;
+}
+.city {
+  display: flex;
+  justify-content: space-between;
+  width: 100% !important;
+  background: transparent;
+  color: #2c2620;
+  border-bottom: 1px solid #e2d9c8;
+  border-radius: 0;
+}
+.city::after { border: 0; }
+.city.button-hover { background: #f8f4ec; }

@@ -16,38 +16,37 @@
     <meta property="og:image" content="https://tokeiyo929.github.io/travel-articles/images/vladivostok/IMG_6570.webp">
     <meta property="og:locale" content="zh_CN">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="vendor/fontawesome/all.min.css">
+    <link rel="stylesheet" href="base.css">
     <link rel="stylesheet" href="trip.css">
     <script defer src="vendor/marked.umd.js"></script>
     <script defer src="vendor/purify.min.js"></script>
+    <script defer src="gallery.js"></script>
     <script defer src="trip.js"></script>
 </head>
 <body data-markdown="trip5.md">
     <div class="wrap">
         <header class="site-head">
             <div class="site-title"><a href="index.html">山河手帖</a></div>
-            <a class="back-link" href="index.html"><i class="fas fa-arrow-left" aria-hidden="true"></i> 回到手帖一览</a>
+            <a class="back-link" href="index.html">← 回到手帖一览</a>
         </header>
 
         <article>
             <header class="article-header">
                 <h1 class="article-title">误机赔出的一座小城</h1>
                 <div class="article-meta">
-                    <span><i class="fas fa-location-dot" aria-hidden="true"></i>俄罗斯 · 符拉迪沃斯托克</span>
-                    <span><i class="fas fa-calendar-days" aria-hidden="true"></i>2025-10-11</span>
+                    <span>俄罗斯 · 符拉迪沃斯托克</span>
+                    <span>2025-10-11</span>
                 </div>
             </header>
 
-            <div class="loading-indicator" id="loading">
-                <i class="fas fa-spinner fa-spin" aria-hidden="true"></i>
+            <div class="loading-indicator" id="loading" role="status">
                 <p>正在展开手帖……</p>
             </div>
-            <div class="error-container" id="error-container" hidden>
-                <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+            <div class="error-container" id="error-container" role="alert" hidden>
                 <h3>内容加载失败</h3>
                 <p id="error-message">未知错误</p>
                 <button type="button" id="retry-load" class="copy-button">
-                    <i class="fas fa-redo" aria-hidden="true"></i> 重新加载
+                    重新加载
                 </button>
             </div>
             <div id="markdown-content" hidden></div>

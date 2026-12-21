@@ -1,11 +1,4 @@
-// 城市级视野真渲染探针（第 7 轮巡查起源，第 10 轮扩到八处、第 11 轮补上海九处）：历轮验收曾全部停在
-// 首帧全国视野——微点、标签、轨迹走廊、航线在「城市级缩放」下的真渲染从未被看过，
-// 而用户实际使用正是从全国视野缩进城市看「住过的地方」。本探针用声明式 include-points
-// setData 通道（MapContext.includePoints 命令式在自动化窗口静默失效，见下方注释）
-// 把地图推到 VIEWS 表的八处城市级视野，每处落盘帧 + 实测 region，逐帧目检 +
-// probe_marker_census.py 逐点投影对账——城市级视野的逐项找缺口底座。辉光层的深缩放
-// 显形问题已于第 8 轮差分实帧定案整层撤除，层归属差分职责由 probe-glow-toggle.mjs
-// 接棒保留。视野锚点从 ci/out/markers.json 取真实装配坐标（单源，不在探针里复制城市表）。
+// 城市级缩放与标记检查，使用 probe-region.mjs 采集的坐标。
 // 前置：node ci/probe-region.mjs 先跑过一次（markers.json 已落盘）；自动化窗口先
 // 手动起（配方同 shot.mjs 头注释）：cli.bat auto --project ... --auto-port 9420
 // 用法：node ci/probe-cityview.mjs

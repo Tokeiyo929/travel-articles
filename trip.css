@@ -1,29 +1,5 @@
-/* 山河手帖 · 手帖页样式 */
-:root {
-    --paper: #f8f4ec;
-    --ink: #2c2620;
-    --ink-soft: #6b6257;
-    --accent: #a4452c;
-    --line: #e2d9c8;
-    --card: #fffdf8;
-}
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body {
-    background: var(--paper);
-    color: var(--ink);
-    font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, Georgia, serif;
-    line-height: 1.9;
-    -webkit-font-smoothing: antialiased;
-}
-.wrap { max-width: 780px; margin: 0 auto; padding: 0 24px; }
-
-.site-head {
-    display: flex; align-items: baseline; justify-content: space-between;
-    padding: 24px 0 18px; border-bottom: 3px double var(--line);
-}
-.site-title { font-size: 1.2rem; letter-spacing: 0.3em; font-weight: 700; }
-.site-title a { color: var(--ink); text-decoration: none; }
-.site-title a:hover { color: var(--accent); }
+body { line-height: 1.9; }
+.wrap { max-width: 780px; }
 .back-link { color: var(--ink-soft); text-decoration: none; font-size: 0.9rem; letter-spacing: 0.1em; }
 .back-link:hover { color: var(--accent); }
 
@@ -39,7 +15,6 @@ body {
 .article-header { padding: 46px 0 30px; border-bottom: 1px solid var(--line); margin-bottom: 34px; }
 .article-title { font-size: clamp(1.6rem, 4vw, 2.2rem); line-height: 1.5; letter-spacing: 0.04em; }
 .article-meta { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 20px; color: var(--ink-soft); font-size: 0.9rem; }
-.article-meta i { margin-right: 7px; color: var(--accent); }
 
 /* 正文 */
 #markdown-content { padding-bottom: 60px; font-size: 1.02rem; }
@@ -61,7 +36,7 @@ body {
 
 /* 图片：图注 + 展示 */
 #markdown-content figure { margin: 2em 0; }
-#markdown-content figure img, #markdown-content img {
+#markdown-content img {
     width: 100%; display: block; border: 1px solid var(--line);
     box-shadow: 0 6px 22px rgba(60, 45, 25, 0.10);
     cursor: zoom-in;
@@ -77,21 +52,29 @@ body {
     background: #000;
 }
 
-/* 灯箱 */
+#markdown-content .photo {
+    display: block; width: 100%; background: none; border: 0; cursor: zoom-in;
+}
+#markdown-content .photo.failed {
+    padding: 24px; color: var(--accent); background: var(--card); cursor: pointer;
+}
+html:has(.lightbox[open]) { overflow: hidden; }
 .lightbox {
-    position: fixed; inset: 0; z-index: 999; display: none;
-    background: rgba(28, 24, 20, 0.92);
-    align-items: center; justify-content: center; cursor: zoom-out;
+    margin: auto; width: 100%; max-width: none; height: 100%; max-height: none;
+    touch-action: pan-y pinch-zoom; background: #1c1814; color: white; border: 0; cursor: zoom-out;
 }
-.lightbox.open { display: flex; }
-.lightbox img { max-width: 94vw; max-height: 92vh; box-shadow: none; border: none; }
-
-footer {
-    border-top: 3px double var(--line); padding: 24px 0 40px;
-    text-align: center; color: var(--ink-soft); font-size: 0.85rem; letter-spacing: 0.1em;
+.lightbox[open] {
+    display: grid; grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); justify-items: center; align-items: center;
+    padding: max(58px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
 }
-footer a { color: var(--accent); text-decoration: none; }
-
-@media (prefers-reduced-motion: reduce) {
-    * { transition: none !important; animation: none !important; }
+.lightbox img { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
+.lightbox button {
+    background: rgba(20, 18, 16, .8); color: white; border: 1px solid #ffffff55;
+    cursor: pointer; border-radius: 50%; width: 44px; height: 44px; font-size: 24px;
 }
+.lightbox button:focus-visible { outline-color: white; }
+.lightbox .close { position: absolute; top: 8px; right: 12px; }
+.lightbox .controls {
+    cursor: default; display: flex; align-items: center; gap: 12px; padding-top: 12px;
+}
+.lightbox output { text-align: center; font-size: .9rem; line-height: 1.5; max-width: min(60vw, 650px); }

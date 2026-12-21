@@ -6,6 +6,7 @@
 import automator from "miniprogram-automator";
 import fs from "node:fs";
 
+fs.mkdirSync("ci/out", { recursive: true });
 const mini = await automator.connect({ wsEndpoint: "ws://127.0.0.1:9420" });
 try {
   const page = await mini.reLaunch("/pages/index/index");
