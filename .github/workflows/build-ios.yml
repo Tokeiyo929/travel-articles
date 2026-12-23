@@ -13,14 +13,20 @@ on:
       - 'materials/tracks/tracks_all.json'
       - '.github/workflows/build-ios.yml'
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Xcode host
+        type: choice
+        options: [macos-latest, macos-15, macos-15-intel, macos-26-intel]
+        default: macos-latest
 
 permissions:
   contents: read
 
 jobs:
-  ios:
-    runs-on: macos-latest
-    timeout-minutes: 35
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - name: Check journal and media
@@ -33,6 +39,12 @@ jobs:
         run: |
           swiftc ios/App/App/Core/*.swift tests/CoreTests.swift -o "$RUNNER_TEMP/core-tests"
           "$RUNNER_TEMP/core-tests" "$RUNNER_TEMP/Journal"
+  ios:
+    needs: core
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
       - name: Build unsigned device app
         timeout-minutes: 12
         run: |
