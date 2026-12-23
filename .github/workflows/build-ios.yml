@@ -1,0 +1,69 @@
+name: Build native iOS
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - 'tools/**'
+      - 'tests/**'
+      - 'trip*.md'
+      - 'images/**'
+      - 'visited-cities.json'
+      - 'journeys.json'
+      - 'materials/tracks/tracks_all.json'
+      - '.github/workflows/build-ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check journal and media
+        timeout-minutes: 3
+        run: |
+          python3 -m unittest discover -s tests
+          python3 tools/build_content.py --output "$RUNNER_TEMP/Journal"
+      - name: Compile and test core
+        timeout-minutes: 3
+        run: |
+          swiftc ios/App/App/Core/*.swift tests/CoreTests.swift -o "$RUNNER_TEMP/core-tests"
+          "$RUNNER_TEMP/core-tests" "$RUNNER_TEMP/Journal"
+      - name: Build unsigned device app
+        timeout-minutes: 12
+        run: |
+          xcodebuild -quiet -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }}
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qry travel-unsigned.ipa Payload
+      - name: Build simulator and install
+        timeout-minutes: 12
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for runtime,devices in json.load(sys.stdin)["devices"].items() if "iOS" in runtime for d in devices if d["name"].startswith("iPhone")))')
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcodebuild -quiet -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -destination "platform=iOS Simulator,id=$udid" -derivedDataPath build
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" build/Build/Products/Debug-iphonesimulator/App.app
+      - name: Run in-app checks and screenshot tour
+        timeout-minutes: 7
+        run: bash tests/run_simulator.sh "$UDID"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-screenshots
+          path: screenshots
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: travel-unsigned
+          path: travel-unsigned.ipa
+          compression-level: 0
+          if-no-files-found: error

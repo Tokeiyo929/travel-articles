@@ -7,10 +7,6 @@
 日本东京/**/*.HEIC
 日本东京/**/*.MOV
 
-# 小程序上传密钥与产物（不入库）
-ci/profiles/*.key
-ci/output/
-
 # 系统与临时文件
 __pycache__/
 *.log
@@ -23,14 +19,12 @@ world-countries.cache.json
 # Neon trackpoints 调参缓存（可由 Neon 重建，只入库抽稀产物 tracks_all.json）
 materials/tracks/_raw_days_cache.json
 
-# 放在根目录的临时二维码
-tmp-qr-*.png
-
-# GitHub API 调研临时文件
-gh*.json
-
-# 真渲染截图产物（ci/shot.mjs 输出，可再生成）
-ci/out/
-
-# Node 依赖（miniprogram-automator 等开发期验证依赖）
-node_modules/
+# Xcode、模拟器和验证产物
+.DS_Store
+xcuserdata/
+DerivedData/
+build/
+*.ipa
+/Payload/
+/screenshots/
+*.xcuserstate

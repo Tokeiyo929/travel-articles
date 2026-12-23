@@ -19,8 +19,7 @@
       "country": "日本",
       "lat": 34.6937,
       "lng": 135.5023,
-      "trip": 3,
-      "label": "below"
+      "trip": 3
     },
     {
       "name": "东京",
@@ -41,8 +40,7 @@
       "country": "新加坡",
       "lat": 1.3521,
       "lng": 103.8198,
-      "trip": 6,
-      "label": "below"
+      "trip": 6
     },
     {
       "name": "新山",
