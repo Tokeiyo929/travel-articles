@@ -40,6 +40,9 @@ class ContentTests(unittest.TestCase):
         trips = {t["id"] for t in self.book["trips"]}
         self.assertTrue(trips.issubset({c["trip"] for c in self.book["cities"]}))
         self.assertTrue(all(c["days"] >= 1 for c in self.book["cities"]))
+        labels = {c["name"]: c["labelBelow"] for c in self.book["cities"]}
+        for a, b in [("新山", "新加坡"), ("东京", "大阪")]:
+            self.assertNotEqual(labels[a], labels[b])
         for route in self.book["routes"]:
             self.assertEqual(route["points"][0], build.point(route["from"]))
             self.assertEqual(route["points"][-1], build.point(route["to"]))

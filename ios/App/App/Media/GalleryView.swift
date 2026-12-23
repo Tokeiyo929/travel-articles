@@ -16,6 +16,8 @@ struct GalleryView: View {
                 Text("\(index + 1) / \(trip.photos.count)").monospacedDigit()
                 Spacer()
                 ShareLink(item: Session.directory.appending(path: trip.photos[index].path))
+                    .labelStyle(.iconOnly)
+                    .accessibilityLabel("分享当前照片")
                     .frame(minWidth: 44, minHeight: 44)
                 Button("关闭", systemImage: "xmark.circle.fill") { dismiss() }
                     .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)

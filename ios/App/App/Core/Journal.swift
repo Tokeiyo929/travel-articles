@@ -17,6 +17,7 @@ struct Journal: Decodable, Sendable {
         let lat, lng: Double
         let trip: Int?
         let days: Int
+        let labelBelow: Bool
     }
 
     struct Journey: Decodable, Identifiable, Sendable {

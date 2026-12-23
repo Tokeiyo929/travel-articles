@@ -96,17 +96,9 @@ struct AtlasView: View {
                     }
                 }
                 ForEach(book.cities, id: \.name) { city in
-                    Annotation(city.name, coordinate: .init(latitude: city.lat, longitude: city.lng)) {
-                        Button {
-                            if let id = city.trip { session.path = [id] }
-                        } label: {
-                            Text(city.name).font(.caption.bold())
-                                .padding(.horizontal, 9).padding(.vertical, 7)
-                                .foregroundStyle(.white)
-                                .background(Color(red: 0.55, green: 0.21, blue: 0.12), in: .capsule)
-                                .shadow(radius: 2, y: 1)
-                        }
-                        .accessibilityLabel("阅读\(city.name)手帖")
+                    Annotation(city.name, coordinate: .init(latitude: city.lat, longitude: city.lng),
+                               anchor: city.labelBelow ? .top : .bottom) {
+                        cityMarker(city)
                     }
                     .annotationTitles(.hidden)
                 }
@@ -118,6 +110,28 @@ struct AtlasView: View {
                 session.selectedRoute = geometry.hit(point, proxy: proxy)
             }
         }
+    }
+
+    private func cityMarker(_ city: Journal.City) -> some View {
+        let ink = Color(red: 0.55, green: 0.21, blue: 0.12)
+        let dot = Circle().fill(ink).frame(width: 7, height: 7).overlay(Circle().stroke(.white))
+        return Button {
+            if let id = city.trip { session.path = [id] }
+        } label: {
+            VStack(spacing: 2) {
+                if city.labelBelow { dot }
+                Text(city.name).font(.caption.bold())
+                    .fixedSize()
+                    .padding(.horizontal, 9).padding(.vertical, 7)
+                    .foregroundStyle(.white)
+                    .background(ink, in: .capsule)
+                    .shadow(radius: 2, y: 1)
+                if !city.labelBelow { dot }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("阅读\(city.name)手帖")
     }
 
     private var details: some View {

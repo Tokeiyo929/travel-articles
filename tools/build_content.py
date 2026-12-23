@@ -153,7 +153,7 @@ def compile_journal():
     routes = read("journeys.json", "journeys")
     transit = {}
     for city in cities:
-        city.pop("label", None)
+        city["labelBelow"] = city.pop("label", None) == "below"
     for i, route in enumerate(routes):
         if route["mode"] not in {"flight", "train", "bus"}:
             raise ValueError(f"交通方式无效 {route['mode']}")
