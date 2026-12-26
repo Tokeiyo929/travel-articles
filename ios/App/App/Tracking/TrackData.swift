@@ -12,13 +12,16 @@ func trackServiceUnavailable(_ error: Error) -> Bool {
 }
 
 enum TrackAPI {
-    // 公开构建只在设备上记录。私人版本在签名前从 Info.plist 提供同步地址。
-    private static let base: String? = {
-        guard let value = Bundle.main.object(forInfoDictionaryKey: "TrackServiceURL") as? String,
+    // 只读历史地址不能用于上传，公开构建两个地址都不配置。
+    private static func serviceURL(_ key: String) -> String? {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: key) as? String,
               let url = URL(string: value), url.scheme == "https", url.host != nil else { return nil }
         return value
-    }()
+    }
+    private static let base = serviceURL("TrackServiceURL")
+    private static let historyBase = base ?? serviceURL("TrackHistoryURL")
     static var syncEnabled: Bool { testing || base != nil }
+    static var historyEnabled: Bool { testing || historyBase != nil }
 
     static var testing: Bool {
         #if DEBUG
@@ -33,7 +36,8 @@ enum TrackAPI {
         #if DEBUG
         if testing { return try TrackChecks.response(path, body: body) }
         #endif
-        guard let base, let url = URL(string: base + path) else { throw URLError(.badURL) }
+        guard let root = method == "GET" ? historyBase : base,
+              let url = URL(string: root + path) else { throw URLError(.badURL) }
         var req = URLRequest(url: url)
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.httpMethod = method
@@ -57,7 +61,6 @@ enum TrackAPI {
         guard response["inserted"] as? Int == points.count else { throw TrackError(message: "轨迹上传未确认") }
     }
     static func getTrackPoints(day: String) async throws -> [[String: Any]] {
-        guard syncEnabled else { return [] }
         // 服务端点存 UTC；tz 让"属于哪天"按本机时区切（GPX 模型），东八区早上的点不再被分到前一天
         let tz = TimeZone.current.secondsFromGMT() / 60
         let r = try await request("/api/tracks?day=\(day)&tz=\(tz)")
@@ -65,7 +68,6 @@ enum TrackAPI {
         return points
     }
     static func getTrackDays() async throws -> [[String: Any]] {
-        guard syncEnabled else { return [] }
         let tz = TimeZone.current.secondsFromGMT() / 60
         let r = try await request("/api/tracks/days?tz=\(tz)")
         guard let days = r["days"] as? [[String: Any]] else { throw TrackError(message: "轨迹日期格式无效") }
@@ -102,11 +104,35 @@ enum TrackStore {
 
     static func todayString() -> String { dayFormatter().string(from: Date()) }
 
-    static func saveTrackDays(_ days: [[String: Any]]) { saveJSON(["days": days], name: "track-days.json") }
-    static func cachedTrackDays() -> [[String: Any]] {
-        (loadJSON(name: "track-days.json") as? [String: Any])?["days"] as? [[String: Any]] ?? []
+    // 服务仅返回最近一段时间。保留较早的日期，旧版索引为空时从逐日文件恢复。
+    static func trackDays(updating fetched: [[String: Any]] = []) -> [[String: Any]] {
+        let cached = (loadJSON(name: "track-days.json") as? [String: Any])?["days"] as? [[String: Any]] ?? []
+        var counts: [String: Int] = [:]
+        for row in cached + fetched {
+            guard let day = row["day"] as? String, !day.isEmpty,
+                  let count = row["points"] as? Int, count > 0 else { continue }
+            counts[day] = count
+        }
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        var recovered = false
+        for file in files {
+            guard let match = file.wholeMatch(of: #/track-([0-9]{4}-[0-9]{2}-[0-9]{2})\.json/#) else { continue }
+            let day = String(match.1)
+            guard counts[day] == nil else { continue }
+            let count = cachedTrackPoints(day: day).count
+            if count > 0 {
+                counts[day] = count
+                recovered = true
+            }
+        }
+        let days: [[String: Any]] = counts.sorted { $0.key > $1.key }.map { ["day": $0.key, "points": $0.value] }
+        if !days.isEmpty && (recovered || !fetched.isEmpty) {
+            saveJSON(["days": days], name: "track-days.json")
+        }
+        return days
     }
     static func saveTrackPoints(_ points: [[String: Any]], day: String) {
+        guard !points.isEmpty else { return }
         saveJSON(["points": points], name: "track-\(day).json")
     }
     static func cachedTrackPoints(day: String) -> [[String: Any]] {

@@ -23,11 +23,16 @@ final class TrackViewModel {
         }
         viewDay = day
         loadedDay = dayString
+        guard TrackAPI.historyEnabled else {
+            apply(TrackStore.cachedTrackPoints(day: dayString), day: dayString, offline: false)
+            return
+        }
         do {
             let pts = try await TrackAPI.getTrackPoints(day: dayString)
             guard generation == request, !Task.isCancelled else { return }
             TrackStore.saveTrackPoints(pts, day: dayString)
-            apply(pts, day: dayString, offline: false)
+            let cached = pts.isEmpty ? TrackStore.cachedTrackPoints(day: dayString) : []
+            apply(cached.isEmpty ? pts : cached, day: dayString, offline: !cached.isEmpty)
         } catch {
             guard generation == request, !Task.isCancelled else { return }
             if trackServiceUnavailable(error) {
@@ -98,24 +103,22 @@ final class TrackDaysViewModel {
         generation += 1
         let request = generation
         message = nil
+        days = Self.mergingPending(server: TrackStore.trackDays())
+        guard TrackAPI.historyEnabled else {
+            message = "仅显示本机记录"
+            loaded = true
+            return
+        }
         do {
             let fetched = try await TrackAPI.getTrackDays()
             guard request == generation, !Task.isCancelled else { return }
-            TrackStore.saveTrackDays(fetched)
-            days = Self.mergingPending(server: fetched)
+            days = Self.mergingPending(server: TrackStore.trackDays(updating: fetched))
+            if fetched.isEmpty && !days.isEmpty { message = "服务未返回历史，正在显示本机记录" }
             loaded = true
         } catch {
             guard request == generation, !Task.isCancelled else { return }
-            guard trackServiceUnavailable(error) else { message = error.localizedDescription; loaded = true; return }
-            // 断网兜底：历史日期缓存 + 未上传点聚合出的天
-            let cached = Self.mergingPending(server: TrackStore.cachedTrackDays())
             loaded = true
-            if !cached.isEmpty {
-                days = cached
-                message = "离线数据（可能不是最新）"
-            } else {
-                message = error.localizedDescription
-            }
+            message = days.isEmpty ? error.localizedDescription : "历史加载失败，正在显示本机记录"
         }
     }
 
@@ -262,7 +265,7 @@ struct TrackDaysView: View {
     var body: some View {
         List {
             if let message = days.message { Text(message).foregroundStyle(.secondary) }
-            if days.days.isEmpty {
+            if days.days.isEmpty && (days.message == nil || !TrackAPI.historyEnabled) {
                 Text(days.loaded ? "还没有轨迹记录\n允许定位后，启动应用会自动记录" : "加载中…")
                     .font(.system(size: 14))
                     .foregroundStyle(.secondary)

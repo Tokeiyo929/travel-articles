@@ -4,3 +4,4 @@
 
 - 推送到 `main` 后，跟踪对应提交的 GitHub Actions 工作流 `Build native iOS`。如果路径过滤未触发构建，手动触发同一工作流。
 - 确认 `travel-unsigned` 产物生成，向用户提供提交号和 IPA 下载位置，并说明需要自行签名。
+- 若本机已配置只读历史服务，交付前在本地将 `TrackHistoryURL` 写入私人 IPA，验证历史可读。私人地址和私人 IPA 不提交、不上传。

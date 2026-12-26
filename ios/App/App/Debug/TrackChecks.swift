@@ -4,6 +4,7 @@ import Foundation
 enum TrackChecks {
     static func response(_ path: String, body: [String: Any]?) throws -> [String: Any] {
         if path.contains("day=2001-11-02&") { throw TrackError(message: "日期不可用", statusCode: 400) }
+        if path.contains("day=2001-11-03&") { return ["points": []] }
         if path.hasPrefix("/api/tracks/days?") {
             return ["days": [["day": TrackStore.todayString(), "points": 160]]]
         }
@@ -60,6 +61,22 @@ enum TrackChecks {
         try require(tracks.coords.count == 160, "测试轨迹点数错误")
         await tracks.load(day: "2001-11-02")
         try require(tracks.coords.isEmpty && tracks.statusText == "日期不可用", "跨日请求失败不残留上次轨迹")
+        // 模拟旧版在没有配置服务时写入空索引，逐日文件仍在。
+        let oldDay = "2001-11-03"
+        TrackStore.saveJSON(["days": []], name: "track-days.json")
+        TrackStore.saveTrackPoints([["lat": 31.0, "lng": 121.0, "ts": 1.0]], day: oldDay)
+        await tracks.load(day: oldDay)
+        try require(tracks.coords.count == 1 && TrackStore.cachedTrackPoints(day: oldDay).count == 1,
+                    "空响应不能覆盖本机轨迹")
+        let history = TrackDaysViewModel()
+        await history.load()
+        try require(history.days.contains { $0["day"] as? String == oldDay && $0["points"] as? Int == 1 },
+                    "索引为空时应找回逐日轨迹")
+        let restored = TrackStore.trackDays(updating: [])
+        try require(restored.contains { $0["day"] as? String == TrackStore.todayString() && $0["points"] as? Int == 160 },
+                    "空日期列表不能清除已缓存的服务端统计")
+        try require(restored.filter { $0["day"] as? String == oldDay }.count == 1,
+                    "刷新后保留服务返回范围以外的日期，且同一天只显示一次")
         TrackStore.saveJSON(["points": []], name: "track-pending.json")
         let saved = TrackUploadQueue(persistent: true)
         saved.append(["lat": 1.0, "lng": 2.0, "ts": 3.0])
