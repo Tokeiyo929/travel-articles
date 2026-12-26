@@ -29,5 +29,5 @@ run_mode() {
 }
 run_mode check -autoTest
 cat "$root/check/result.txt"
-run_mode smoke -autoSmoke library search reader gallery movie map journeys route
+run_mode smoke -autoSmoke tracks track-days track-day library search reader gallery movie map journeys route
 xcrun simctl terminate "$udid" "$bundle"

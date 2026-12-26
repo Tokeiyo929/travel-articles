@@ -14,8 +14,22 @@ struct RootView: View {
                         AtlasView(book: book)
                             .tabItem { Label("足迹", systemImage: "map") }
                             .tag(Session.Tab.atlas)
+                        TrackView()
+                            .tabItem { Label("轨迹", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
+                            .tag(Session.Tab.tracks)
                     }
                     .toolbar(.hidden, for: .navigationBar)
+                    .navigationDestination(for: TrackDestination.self) { destination in
+                        switch destination {
+                        case .days:
+                            TrackDaysView().toolbar(.visible, for: .navigationBar)
+                        case .day(let day):
+                            TrackView(day: day)
+                                .navigationTitle(day)
+                                .navigationBarTitleDisplayMode(.inline)
+                                .toolbar(.visible, for: .navigationBar)
+                        }
+                    }
                     .navigationDestination(for: Int.self) { id in
                         if let trip = book.trip(id) {
                             ReaderView(trip: trip, next: book.next(after: id))
@@ -47,6 +61,7 @@ struct RootView: View {
         }
         .task {
             await session.load()
+            if session.journal != nil && !TrackAPI.testing { TrackRecorder.shared.prepare() }
             #if DEBUG
             await AppChecks.run(session)
             #endif

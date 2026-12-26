@@ -1,6 +1,13 @@
 # 山河手帖
 
-原生 iPhone 和 iPad 旅行手记。支持 iOS 17 及以上，使用 SwiftUI、MapKit、ImageIO 和 AVKit。正文、封面、图集、视频和轨迹都随安装包分发。Apple 地图底图需要网络或系统已有的地图缓存。应用不采集定位，也不连接轨迹数据库。
+原生 iPhone 和 iPad 旅行手记。支持 iOS 17 及以上，使用 SwiftUI、MapKit、ImageIO 和 AVKit。正文、封面、图集、视频和「足迹」地图中的历史路线随安装包分发。「轨迹」页独立记录位置，配置同步服务后通过 HTTPS 同步。Apple 地图底图需要网络或系统已有的地图缓存。
+
+## 轨迹
+
+- 每次启动默认显示「轨迹」并自动开始记录。首次使用需授予定位权限，锁屏或切换应用后可继续记录。「停止记录」对本次运行有效，可手动重新开启。拒绝定位不影响查看历史和阅读手帖。
+- 「每日记录」按设备本地日期查看。原始位置使用 WGS-84，国内显示时转换为 GCJ-02。公开构建只在本机保存定位点。个人构建配置同步后会分批上传，断网时保留待传点及已查看的数据，恢复网络后补传。
+- 私人版本在签名前将 HTTPS 服务根地址写入应用包的 `Info.plist`，键名为 `TrackServiceURL`。服务需提供 `/api/tracks` 和 `/api/tracks/days`。请勿在公开源码或构建产物中写入私人服务地址。
+- 定位授权、锁屏记录和断网恢复须在真机验证。模拟器巡访使用独立缓存和测试轨迹，不申请定位权限、不连接轨迹服务。
 
 ## 阅读与地图
 
@@ -41,6 +48,6 @@ Xcode 的 Bundle journal 阶段执行 [内容构建脚本](tools/build_content.p
 
 ## 本机档案与轨迹
 
-`materials/` 保存写作索引和笔记，其中 `materials/tracks/tracks_all.json` 是地图的轨迹来源。该文件和手帖引用的媒体会进入公开构建产物，更新前请检查隐私。`.local/` 和 `.zcode/` 只在本机保留。
+`materials/` 保存写作索引和笔记，其中 `materials/tracks/tracks_all.json` 是「足迹」地图的轨迹来源。该文件和手帖引用的媒体会进入公开构建产物，更新前请检查隐私。`.local/` 和 `.zcode/` 只在本机保留。
 
-仅手动更新轨迹时需要安装 psycopg 并在进程环境中设置 `TRAVEL_DATABASE_URL`。按天整理用 `pull_trackpoints.py`，全量刷新用 `python3 pull_trackpoints_all.py --refresh`。不要提交连接凭据和原始缓存。
+仅手动更新「足迹」地图的打包路线时需要安装 psycopg 并在进程环境中设置 `TRAVEL_DATABASE_URL`。按天整理用 `pull_trackpoints.py`，全量刷新用 `python3 pull_trackpoints_all.py --refresh`。不要提交连接凭据和原始缓存。

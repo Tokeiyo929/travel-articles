@@ -32,12 +32,22 @@ enum AppChecks {
             guard let book = session.journal, let trip = book.trips.first,
                   let movie = book.trips.flatMap(\.blocks).first(where: { $0.kind == .video }),
                   let path = movie.path, !trip.photos.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            guard session.tab == .tracks, !TrackRecorder.shared.isTracking else {
+                throw TrackError(message: "测试启动应打开轨迹页且不采集真实定位")
+            }
             if smoke {
+                try await capture("tracks")
+                session.path.append(TrackDestination.days)
+                try await capture("track-days")
+                session.path.append(TrackDestination.day(TrackStore.todayString()))
+                try await capture("track-day")
+                session.path = NavigationPath()
+                session.tab = .journal
                 try await capture("library")
                 session.query = "东京"
                 try await capture("search")
                 session.query = ""
-                session.path = [trip.id]
+                session.path = NavigationPath([trip.id])
                 try await capture("reader")
                 session.media = .photos(trip, 0)
                 try await capture("gallery")
@@ -47,7 +57,7 @@ enum AppChecks {
                 try await capture("movie")
                 session.media = nil
                 try await Task.sleep(for: .seconds(1))
-                session.path = []
+                session.path = NavigationPath()
                 session.tab = .atlas
                 try await capture("map")
                 session.showRoutes = true
@@ -56,6 +66,7 @@ enum AppChecks {
                 session.selectedRoute = book.routes.first?.id
                 try await capture("route")
             } else {
+                try await TrackChecks.run()
                 let geometry = AtlasGeometry(book)
                 guard !geometry.overview.isNull, geometry.routes.count == book.routes.count,
                       geometry.tracks.allSatisfy({ $0.points.count >= 2 }) else {

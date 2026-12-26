@@ -1,0 +1,72 @@
+#if DEBUG
+import Foundation
+
+enum TrackChecks {
+    static func response(_ path: String, body: [String: Any]?) throws -> [String: Any] {
+        if path.contains("day=2001-11-02&") { throw TrackError(message: "日期不可用", statusCode: 400) }
+        if path.hasPrefix("/api/tracks/days?") {
+            return ["days": [["day": TrackStore.todayString(), "points": 160]]]
+        }
+        if path.hasPrefix("/api/tracks?") {
+            // 确定性的上海漫步路径：冒烟截图能看到完整折线（并真实走过 GCJ-02 纠偏渲染）
+            var pts: [[String: Any]] = []
+            for i in 0..<160 {
+                let t = Double(i) * 0.09
+                pts.append(["lat": 31.2304 + 0.0035 * sin(t),
+                            "lng": 121.4737 + 0.0045 * (cos(t) * 0.8 + 0.2),
+                            "acc": 8.0,
+                            "ts": 1_799_000_000.0 + Double(i) * 30_000])
+            }
+            return ["points": pts]
+        }
+        if path == "/api/tracks", let points = body?["points"] as? [[String: Any]] {
+            return ["inserted": points.count]
+        }
+        throw URLError(.unsupportedURL)
+    }
+
+    @MainActor
+    static func run() async throws {
+        func require(_ value: Bool, _ message: String) throws {
+            if !value { throw TrackError(message: message) }
+        }
+        var fail = true
+        var sent: [Int] = []
+        var calls = 0
+        let queue = TrackUploadQueue { points in
+            calls += 1
+            await Task.yield()
+            if fail { throw URLError(.notConnectedToInternet) }
+            sent += points.map { $0["id"] as! Int }
+        }
+        queue.append(["id": 1])
+        do {
+            try await queue.flush()
+            throw TrackError(message: "断网上传必须失败")
+        } catch let error as URLError where error.code == .notConnectedToInternet {}
+        try require(queue.pending.count == 1, "断网保留全部待上传点")
+        fail = false
+        queue.append(["id": 2])
+        async let first: Void = queue.flush()
+        async let second: Void = queue.flush()
+        try await first
+        try await second
+        try require(sent == [1, 2] && queue.pending.isEmpty && calls == 2, "并发flush只发送一次、恢复后保序排空")
+
+        let merged = TrackViewModel.merge([["ts": "2"]], pending: [["ts": 2.0], ["ts": 1.0]])
+        try require(merged.count == 2 && merged.first?["ts"] as? Double == 1, "轨迹按时间去重排序")
+        let tracks = TrackViewModel()
+        await tracks.load(day: "2001-11-01")
+        try require(tracks.coords.count == 160, "测试轨迹点数错误")
+        await tracks.load(day: "2001-11-02")
+        try require(tracks.coords.isEmpty && tracks.statusText == "日期不可用", "跨日请求失败不残留上次轨迹")
+        TrackStore.saveJSON(["points": []], name: "track-pending.json")
+        let saved = TrackUploadQueue(persistent: true)
+        saved.append(["lat": 1.0, "lng": 2.0, "ts": 3.0])
+        let revived = TrackUploadQueue(persistent: true)
+        try require(revived.pending.count == 1, "未恢复待传轨迹")
+        try await revived.flush()
+        try require(TrackUploadQueue(persistent: true).pending.isEmpty, "上传后未清空待传轨迹")
+    }
+}
+#endif

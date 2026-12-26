@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>山河手帖启动后自动记录旅行轨迹，配置同步后会上传定位点，供按天回看。</string>
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+    <string>锁屏或切换应用后继续记录旅行轨迹，可在轨迹页停止。</string>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>location</string>
+    </array>
+</dict>
+</plist>

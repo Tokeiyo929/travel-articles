@@ -51,6 +51,10 @@ jobs:
           xcodebuild -quiet -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }}
+          plist=build/Build/Products/Release-iphoneos/App.app/Info.plist
+          test "$(plutil -extract UIBackgroundModes.0 raw "$plist")" = location
+          plutil -extract NSLocationWhenInUseUsageDescription raw "$plist"
+          plutil -extract NSLocationAlwaysAndWhenInUseUsageDescription raw "$plist"
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/App.app Payload/
           zip -qry travel-unsigned.ipa Payload

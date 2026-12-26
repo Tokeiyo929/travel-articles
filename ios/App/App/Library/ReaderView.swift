@@ -27,7 +27,7 @@ struct ReaderView: View {
                     Divider()
                     if let next {
                         Button {
-                            session.path = [next.id]
+                            session.path = NavigationPath([next.id])
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
                                 Label("下一篇", systemImage: "arrow.right")

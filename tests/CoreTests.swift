@@ -27,6 +27,10 @@ enum CoreTests {
             precondition(route.points.first == [route.from.lat, route.from.lng])
             precondition(route.points.last == [route.to.lat, route.to.lng])
         }
+        let shanghai = GCJConverter.wgs84ToGcj02(lat: 31.1774276, lng: 121.5272106)
+        precondition(abs(shanghai.lat - 31.17530398364597) < 1e-4 && abs(shanghai.lng - 121.5315426) < 1e-4)
+        let tokyo = GCJConverter.wgs84ToGcj02(lat: 35.68, lng: 139.76)
+        precondition(tokyo.lat == 35.68 && tokyo.lng == 139.76)
         print("Core regression passed")
     }
 }

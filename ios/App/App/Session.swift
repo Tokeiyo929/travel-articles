@@ -2,7 +2,7 @@ import SwiftUI
 
 @MainActor @Observable
 final class Session {
-    enum Tab { case journal, atlas }
+    enum Tab { case journal, atlas, tracks }
     enum Media: Identifiable {
         case photos(Trip, Int)
         case video(String, String)
@@ -16,8 +16,8 @@ final class Session {
     }
 
     var journal: Journal?
-    var tab: Tab = .journal
-    var path: [Int] = []
+    var tab: Tab = .tracks
+    var path = NavigationPath()
     var media: Media?
     var showRoutes = false
     var selectedRoute: Int?

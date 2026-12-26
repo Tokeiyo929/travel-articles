@@ -116,7 +116,7 @@ struct AtlasView: View {
         let ink = Color(red: 0.55, green: 0.21, blue: 0.12)
         let dot = Circle().fill(ink).frame(width: 7, height: 7).overlay(Circle().stroke(.white))
         return Button {
-            if let id = city.trip { session.path = [id] }
+            if let id = city.trip { session.path = NavigationPath([id]) }
         } label: {
             VStack(spacing: 2) {
                 if city.labelBelow { dot }
