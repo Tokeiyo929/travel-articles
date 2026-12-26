@@ -250,6 +250,7 @@ struct TrackView: View {
             }
             if day == nil && TrackRecorder.shared.isTracking { UserAnnotation() }
         }
+        .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
         .mapControls {
             if day == nil && TrackRecorder.shared.isTracking { MapUserLocationButton() }
         }
