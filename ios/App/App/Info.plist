@@ -5,7 +5,7 @@
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>山河手帖启动后自动记录旅行轨迹，配置同步后会上传定位点，供按天回看。</string>
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-    <string>锁屏或切换应用后继续记录旅行轨迹，可在轨迹页停止。</string>
+    <string>锁屏或切换应用后继续记录旅行轨迹，供按天回看。可在系统设置中更改定位权限。</string>
     <key>UIBackgroundModes</key>
     <array>
         <string>location</string>

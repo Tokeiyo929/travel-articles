@@ -80,11 +80,9 @@ final class TrackViewModel {
 
     // 录制中状态（今天页）
     var recorderStatus: String {
+        if TrackAPI.testing { return "模拟轨迹" }
         if let error = TrackRecorder.shared.lastError { return error }
-        if TrackRecorder.shared.isTracking {
-            return "记录中"
-        }
-        return "未记录"
+        return TrackRecorder.shared.isTracking ? "记录中" : "等待定位授权"
     }
 }
 
@@ -190,23 +188,12 @@ struct TrackView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if day == nil {
+            if day == nil && !TrackAPI.testing {
                 let active = TrackRecorder.shared.isTracking
-                VStack(spacing: 8) {
-                    Button {
-                        Task { await TrackRecorder.shared.toggle() }
-                    } label: {
-                        Label(active ? "停止记录" : "开始记录", systemImage: active ? "stop.fill" : "location.fill")
-                            .frame(maxWidth: .infinity, minHeight: 32)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(active ? Color.red : Color.accentColor)
-                    .disabled(TrackAPI.testing)
-                    Text((active ? "锁屏后继续记录" : "下次启动时自动记录") + (TrackAPI.syncEnabled ? "，定位点会同步到轨迹服务" : "，定位点仅保存在本机"))
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                .padding(.horizontal)
-                .padding(.bottom, 8)
+                Text((active ? "锁屏后继续记录" : "允许定位后自动记录") + (TrackAPI.syncEnabled ? "，定位点会同步到轨迹服务" : "，定位点仅保存在本机"))
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
             }
         }
         .toolbar {

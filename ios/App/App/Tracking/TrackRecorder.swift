@@ -13,7 +13,6 @@ final class TrackRecorder: NSObject, @preconcurrency CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     private var lastSent: (lat: Double, lng: Double, t: TimeInterval)?
     private let queue = TrackUploadQueue(persistent: true) // 待传点落盘，断网/进程退出不丢
-    private var startRequested = false
     private var flushTimer: Timer?
     private(set) var isTracking = false
     private(set) var latestPoint: (lat: Double, lng: Double, ts: Double)?
@@ -30,7 +29,7 @@ final class TrackRecorder: NSObject, @preconcurrency CLLocationManagerDelegate {
     private let network = NWPathMonitor()
     private var prepared = false
 
-    // 每次冷启动自动记录，手动停止后本次运行内不再自动启动。
+    // 应用启动后，记录状态只跟随系统定位授权。
     func prepare() {
         guard !prepared, !TrackAPI.testing else { return }
         prepared = true
@@ -42,52 +41,42 @@ final class TrackRecorder: NSObject, @preconcurrency CLLocationManagerDelegate {
             }
         }
         network.start(queue: DispatchQueue(label: "journal.tracks.network"))
-        start()
-    }
-
-    func toggle() async {
-        if isTracking {
-            do { try await stop() }
-            catch { lastError = "已停止，未上传的定位点会在联网后重试" }
+        if manager.authorizationStatus == .notDetermined {
+            manager.requestWhenInUseAuthorization()
         } else {
-            start()
-        }
-    }
-
-    private func start() {
-        guard !TrackAPI.testing else { return }
-        guard !isTracking else { return }
-        startRequested = true
-        switch manager.authorizationStatus {
-        case .notDetermined: manager.requestWhenInUseAuthorization()
-        case .authorizedAlways, .authorizedWhenInUse: beginTracking()
-        default:
-            startRequested = false
-            lastError = "请在设置中允许定位"
+            updateTracking()
         }
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard prepared else { return }
+        updateTracking()
+    }
+
+    private func updateTracking() {
         switch manager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
-            if startRequested { beginTracking() }
-        case .denied, .restricted:
-            guard startRequested || isTracking else { return }
-            startRequested = false
-            if isTracking {
-                Task {
-                    do { try await stop() }
-                    catch { lastError = "轨迹上传失败，待上传点已保留" }
-                }
-            }
-            lastError = "未获得定位权限"
-        default: break
+            beginTracking()
+            return
+        case .notDetermined:
+            lastError = nil
+        case .denied:
+            lastError = "请在系统设置中允许定位"
+        case .restricted:
+            lastError = "系统已限制定位"
+        @unknown default:
+            lastError = "定位不可用"
         }
+        guard isTracking else { return }
+        manager.stopUpdatingLocation()
+        isTracking = false
+        flushTimer?.invalidate()
+        flushTimer = nil
+        Task { await flush() }
     }
 
     private func beginTracking() {
         guard !isTracking else { return }
-        startRequested = false
         if manager.authorizationStatus == .authorizedWhenInUse { manager.requestAlwaysAuthorization() }
         manager.allowsBackgroundLocationUpdates = true
         manager.showsBackgroundLocationIndicator = true
@@ -98,15 +87,6 @@ final class TrackRecorder: NSObject, @preconcurrency CLLocationManagerDelegate {
         flushTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.flush() }
         }
-    }
-
-    private func stop() async throws {
-        startRequested = false
-        manager.stopUpdatingLocation()
-        isTracking = false
-        flushTimer?.invalidate()
-        flushTimer = nil
-        try await queue.flush()
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
@@ -139,8 +119,12 @@ final class TrackRecorder: NSObject, @preconcurrency CLLocationManagerDelegate {
     }
 
     private func flush() async {
-        do { try await queue.flush(); lastError = nil }
-        catch { lastError = "轨迹上传失败，待上传点已保留；联网后重试" }
+        do {
+            try await queue.flush()
+            if isTracking { lastError = nil }
+        } catch {
+            if isTracking { lastError = "轨迹上传失败，待上传点已保留，联网后重试" }
+        }
     }
 
     // 离线查看用：某天尚未上传的点
@@ -156,5 +140,8 @@ final class TrackRecorder: NSObject, @preconcurrency CLLocationManagerDelegate {
         return CLLocationCoordinate2D(latitude: display.lat, longitude: display.lng)
     }
 
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) { lastError = error.localizedDescription }
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        guard isTracking else { return }
+        lastError = error.localizedDescription
+    }
 }
