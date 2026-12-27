@@ -118,7 +118,7 @@ final class TrackRecorder: NSObject, @preconcurrency CLLocationManagerDelegate {
         if queue.pending.count >= 10 { Task { await flush() } }
     }
 
-    private func flush() async {
+    func flush() async {
         do {
             try await queue.flush()
             if isTracking { lastError = nil }

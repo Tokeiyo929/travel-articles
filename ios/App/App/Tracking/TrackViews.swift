@@ -159,6 +159,9 @@ struct TrackView: View {
     // 相机位置交给 Map 双向绑定（用户拖动不再被每次刷新拉回）；初始机位只设一次
     @State private var camera: MapCameraPosition = .automatic
     @State private var didCenter = false
+    @State private var showLogin = false
+    @State private var signedIn = TrackAPI.historyEnabled
+    @State private var showLogout = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -193,12 +196,45 @@ struct TrackView: View {
         .safeAreaInset(edge: .bottom) {
             if day == nil && !TrackAPI.testing {
                 let active = TrackRecorder.shared.isTracking
-                Text((active ? "锁屏后继续记录" : "允许定位后自动记录") + (TrackAPI.syncEnabled ? "，定位点会同步到轨迹服务" : "，定位点仅保存在本机"))
-                    .font(.footnote).foregroundStyle(.secondary)
-                    .padding(.horizontal)
-                    .padding(.bottom, 8)
+                VStack(spacing: 4) {
+                    if TrackAPI.configured {
+                        if signedIn {
+                            Button("退出轨迹同步", role: .destructive) { showLogout = true }
+                                .confirmationDialog("退出后继续在本机记录", isPresented: $showLogout) {
+                                    Button("退出登录", role: .destructive) {
+                                        Task {
+                                            _ = try? await TrackAPI.request("/auth/logout", method: "POST", body: [:])
+                                            OwnerSession.clear()
+                                        }
+                                    }
+                                }
+                        } else {
+                            Button("手机号登录", systemImage: "person.crop.circle") { showLogin = true }
+                                .buttonStyle(.bordered)
+                        }
+                    }
+                    Text((active ? "锁屏后继续记录" : "允许定位后自动记录") + (signedIn && TrackAPI.syncEnabled ? "，定位点会同步到轨迹服务" : "，定位点仅保存在本机"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 8)
             }
         }
+        .sheet(isPresented: $showLogin) {
+            OwnerLoginView {
+                signedIn = true
+                showLogin = false
+                Task {
+                    await TrackRecorder.shared.flush()
+                    await vm.load(day: day)
+                    centerOnInitial()
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: OwnerSession.expired)) { _ in
+            signedIn = false
+        }
+        .onAppear { signedIn = TrackAPI.historyEnabled }
         .toolbar {
             if let day {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -285,5 +321,98 @@ struct TrackDaysView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await days.load() }
         .refreshable { await days.load() }
+    }
+}
+
+private struct OwnerLoginView: View {
+    let onLogin: () -> Void
+    @State private var phone = ""
+    @State private var code = ""
+    @State private var sending = false
+    @State private var retryAt = Date.distantPast
+    @State private var message = ""
+    @FocusState private var focus: Input?
+    private enum Input { case phone, code }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Text("轨迹登录").font(.largeTitle.bold())
+                Text("使用机主手机号登录。未登录时继续在本机记录。")
+                    .foregroundStyle(.secondary)
+                VStack(spacing: 0) {
+                    HStack(spacing: 12) {
+                        Text("+86").foregroundStyle(.secondary)
+                        TextField("手机号", text: $phone)
+                            .textContentType(.telephoneNumber)
+                            .keyboardType(.phonePad)
+                            .focused($focus, equals: .phone)
+                            .onChange(of: phone) { _, _ in code = ""; message = "" }
+                    }
+                    .frame(minHeight: 56)
+                    Divider()
+                    HStack {
+                        TextField("6 位验证码", text: $code)
+                            .textContentType(.oneTimeCode)
+                            .keyboardType(.numberPad)
+                            .focused($focus, equals: .code)
+                            .onChange(of: code) { _, text in
+                                code = String(text.filter { $0.isASCII && $0.isNumber }.prefix(6))
+                            }
+                        TimelineView(.periodic(from: .now, by: 1)) { time in
+                            let remaining = Int(ceil(retryAt.timeIntervalSince(time.date)))
+                            Button(remaining > 0 ? "\(remaining) 秒后重发" : "获取验证码") {
+                                submit(verify: false)
+                            }
+                            .font(.subheadline.weight(.medium))
+                            .disabled(phone.isEmpty || remaining > 0)
+                        }
+                    }
+                    .frame(minHeight: 56)
+                }
+                .padding(.horizontal, 16)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                if !message.isEmpty { Text(message).font(.footnote).foregroundStyle(.secondary) }
+                Button { submit(verify: true) } label: {
+                    HStack {
+                        if sending { ProgressView().tint(.white) }
+                        Text("登录").fontWeight(.semibold)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 36)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(phone.isEmpty || code.count != 6)
+            }
+            .disabled(sending)
+            .frame(maxWidth: 460)
+            .padding(24)
+            .padding(.top, 54)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color(.systemGroupedBackground))
+        .tint(Color.accentColor)
+    }
+
+    private func submit(verify: Bool) {
+        guard !sending else { return }
+        sending = true
+        message = ""
+        Task { @MainActor in
+            defer { sending = false }
+            do {
+                try await OwnerSession.login(phone: phone, code: verify ? code : nil)
+                if verify {
+                    focus = nil
+                    onLogin()
+                } else {
+                    retryAt = Date().addingTimeInterval(60)
+                    message = "验证码已发送，5 分钟内有效。"
+                    focus = .code
+                }
+            } catch {
+                message = error.localizedDescription
+            }
+        }
     }
 }

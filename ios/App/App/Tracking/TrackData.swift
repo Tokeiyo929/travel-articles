@@ -8,7 +8,7 @@ struct TrackError: LocalizedError {
 }
 
 func trackServiceUnavailable(_ error: Error) -> Bool {
-    error is URLError || ((error as? TrackError)?.statusCode ?? 0) >= 500
+    error is URLError || (error as? TrackError)?.statusCode == 401 || ((error as? TrackError)?.statusCode ?? 0) >= 500
 }
 
 enum TrackAPI {
@@ -20,8 +20,10 @@ enum TrackAPI {
     }
     private static let base = serviceURL("TrackServiceURL")
     private static let historyBase = base ?? serviceURL("TrackHistoryURL")
-    static var syncEnabled: Bool { testing || base != nil }
-    static var historyEnabled: Bool { testing || historyBase != nil }
+    static var serverHost: String? { historyBase.flatMap { URL(string: $0)?.host } }
+    static var configured: Bool { !testing && historyBase != nil }
+    static var syncEnabled: Bool { testing || (base != nil && OwnerSession.read() != nil) }
+    static var historyEnabled: Bool { testing || (historyBase != nil && OwnerSession.read() != nil) }
 
     static var testing: Bool {
         #if DEBUG
@@ -32,11 +34,12 @@ enum TrackAPI {
         #endif
     }
 
-    private static func request(_ path: String, method: String = "GET", body: [String: Any]? = nil) async throws -> [String: Any] {
+    static func request(_ path: String, method: String = "GET", body: [String: Any]? = nil) async throws -> [String: Any] {
         #if DEBUG
         if testing { return try TrackChecks.response(path, body: body) }
         #endif
-        guard let root = method == "GET" ? historyBase : base,
+        let auth = path.hasPrefix("/auth/")
+        guard let root = (method == "GET" || auth) ? historyBase : base,
               let url = URL(string: root + path) else { throw URLError(.badURL) }
         var req = URLRequest(url: url)
         req.cachePolicy = .reloadIgnoringLocalCacheData
@@ -46,10 +49,20 @@ enum TrackAPI {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: b)
         }
+        req.setValue("journal", forHTTPHeaderField: "X-Owner-App")
+        if !auth || path == "/auth/logout" { OwnerSession.authorize(&req) }
         let (data, resp) = try await URLSession.shared.data(for: req)
+        OwnerSession.check(req, response: resp)
         guard let http = resp as? HTTPURLResponse else { throw TrackError(message: "网络错误") }
         let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         guard (200..<300).contains(http.statusCode) else {
+            if auth {
+                if http.statusCode == 429 {
+                    throw TrackError(message: "请在 \(obj?["retryAfter"] as? Int ?? 60) 秒后重试")
+                }
+                if http.statusCode >= 500 { throw TrackError(message: "登录服务暂时不可用") }
+                throw TrackError(message: path == "/auth/send" ? "请确认机主手机号" : "验证码有误或已过期")
+            }
             throw TrackError(message: (obj?["error"] as? String) ?? "HTTP \(http.statusCode)", statusCode: http.statusCode)
         }
         guard let obj else { throw TrackError(message: "服务器返回的数据格式无效") }
@@ -192,4 +205,81 @@ final class TrackUploadQueue {
     }
 
     func allPendingPoints() -> [[String: Any]] { pending }
+}
+
+import Security
+
+// 轨迹同步的授权独立于本机记录。
+enum OwnerSession {
+    static let expired = Notification.Name("owner.sessionExpired")
+    private static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: (Bundle.main.bundleIdentifier ?? "app") + ".owner." + (TrackAPI.serverHost ?? "local"),
+         kSecAttrAccount as String: "sms"]
+    }
+
+    static func read() -> String? {
+        var attributes = query
+        attributes[kSecReturnData as String] = true
+        var value: CFTypeRef?
+        guard SecItemCopyMatching(attributes as CFDictionary, &value) == errSecSuccess,
+              let data = value as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func save(_ token: String) throws {
+        guard token.utf8.count == 64, token.allSatisfy({ $0.isHexDigit }) else {
+            throw LoginError("登录响应无效，请重试")
+        }
+        let values: [String: Any] = [
+            kSecValueData as String: Data(token.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        var status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query.merging(values) { _, new in new } as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw LoginError("无法保存登录状态，请重试") }
+    }
+
+    static func clear() {
+        SecItemDelete(query as CFDictionary)
+        NotificationCenter.default.post(name: expired, object: nil)
+    }
+
+    static func authorize(_ req: inout URLRequest) {
+        if let token = read() { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+    }
+
+    static func check(_ req: URLRequest, response: URLResponse) {
+        guard (response as? HTTPURLResponse)?.statusCode == 401,
+              let sent = req.value(forHTTPHeaderField: "Authorization") else { return }
+        DispatchQueue.main.async {
+            // 忽略上一个会话晚到的失败响应。
+            if let current = read(), sent == "Bearer " + current { clear() }
+        }
+    }
+
+    struct LoginError: LocalizedError {
+        let message: String
+        init(_ message: String) { self.message = message }
+        var errorDescription: String? { message }
+    }
+
+    static func login(phone: String, code: String?) async throws {
+        let digits = phone.filter { !$0.isWhitespace && $0 != "-" }
+        let mobile = digits.hasPrefix("+86") ? String(digits.dropFirst(3)) : digits
+        guard mobile.range(of: "^1[3-9][0-9]{9}$", options: .regularExpression) != nil else {
+            throw LoginError("请输入 11 位手机号")
+        }
+        var payload = ["phone": "+86" + mobile]
+        if let code { payload["code"] = code }
+        let path = code == nil ? "/auth/send" : "/auth/verify"
+        let result = try await TrackAPI.request(path, method: "POST", body: payload)
+        guard result["ok"] as? Bool == true else { throw LoginError("登录服务暂时不可用") }
+        if code != nil {
+            guard let token = result["token"] as? String else { throw LoginError("未收到登录凭证") }
+            try save(token)
+        }
+    }
 }
