@@ -10,11 +10,13 @@ private actor ImageStore {
         cache.totalCostLimit = 64 * 1024 * 1024
     }
 
-    func image(url: URL, pixels: Int) -> UIImage? {
-        let key = "\(url.path)#\(pixels)" as NSString
+    func image(path: String, pixels: Int) async -> UIImage? {
+        let key = "\(path)#\(pixels)" as NSString
         if let cached = cache.object(forKey: key) { return cached }
-        guard !Task.isCancelled,
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        guard !Task.isCancelled, let url = try? await MediaStore.shared.file(path),
+              !Task.isCancelled else { return nil }
+        if let cached = cache.object(forKey: key) { return cached }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -44,7 +46,7 @@ struct LocalImage: View {
                     .resizable()
                     .aspectRatio(contentMode: fill ? .fill : .fit)
             } else if failed {
-                Label("图片不可用", systemImage: "photo.badge.exclamationmark")
+                Label(TrackAPI.signedIn ? "图片加载失败" : "请先在轨迹页登录", systemImage: "photo.badge.exclamationmark")
                     .foregroundStyle(.secondary)
             } else {
                 ProgressView()
@@ -54,8 +56,7 @@ struct LocalImage: View {
         .task(id: path) {
             image = nil
             failed = false
-            let url = Session.directory.appending(path: path)
-            let result = await ImageStore.shared.image(url: url, pixels: pixels)
+            let result = await ImageStore.shared.image(path: path, pixels: pixels)
             guard !Task.isCancelled else { return }
             image = result
             failed = result == nil

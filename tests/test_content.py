@@ -1,4 +1,7 @@
+import json
+from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -35,6 +38,27 @@ class ContentTests(unittest.TestCase):
         for file in ["../secret", "images/../README.md", ".local/private.jpg", "images/missing.jpg"]:
             with self.assertRaises(ValueError):
                 build.media(file, set())
+
+    def test_catalog_contains_keys_without_bundled_media(self):
+        with TemporaryDirectory() as temp:
+            out = Path(temp) / "Journal"
+            (out / "images").mkdir(parents=True)
+            old = {"trips": [{"cover": "images/obsolete.mp4", "photos": [], "blocks": []}]}
+            (out / "catalog.json").write_text(json.dumps(old))
+            (out / "images/obsolete.mp4").write_bytes(b"old")
+            build.write_catalog(out, *build.compile_journal())
+            catalog = out / "catalog.json"
+            self.assertEqual([p for p in out.rglob("*") if p.is_file()], [catalog])
+            keys = set()
+            for trip in json.loads(catalog.read_text(encoding="utf-8"))["trips"]:
+                keys.add(trip["cover"])
+                keys.update(photo["path"] for photo in trip["photos"])
+                for block in trip["blocks"]:
+                    if block["kind"] == "video":
+                        keys.update((block["poster"], block["path"]))
+            self.assertEqual(keys, {build.media_key(path) for path in self.assets})
+            for key in keys:
+                self.assertRegex(key, r"^[0-9a-f]{64}\.(?:webp|jpe?g|png|mp4)$")
 
     def test_atlas(self):
         trips = {t["id"] for t in self.book["trips"]}

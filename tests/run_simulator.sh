@@ -3,6 +3,18 @@ set -euo pipefail
 udid="$1"
 bundle=com.tokeiyo929.traveljournal
 root="$(xcrun simctl get_app_container "$udid" "$bundle" data)/tmp"
+# Test-only source files live outside the app bundle. The second launch reads the disk cache.
+python3 - "$root/MediaFixtures" <<'PY'
+from pathlib import Path
+import shutil
+import sys
+from tools.build_content import ROOT, compile_journal, media_key
+
+fixtures = Path(sys.argv[1])
+fixtures.mkdir(parents=True, exist_ok=True)
+for path in compile_journal()[1]:
+    shutil.copyfile(ROOT / path, fixtures / media_key(path))
+PY
 mkdir -p screenshots
 run_mode() {
   local mode="$1" argument="$2" name

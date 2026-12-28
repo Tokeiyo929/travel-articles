@@ -1,6 +1,6 @@
 # 山河手帖
 
-原生 iPhone 和 iPad 旅行手记。支持 iOS 17 及以上，使用 SwiftUI、MapKit、ImageIO 和 AVKit。正文、封面、图集、视频和「足迹」地图中的历史路线随安装包分发。「轨迹」页独立记录位置，配置同步服务并通过机主短信登录后通过 HTTPS 同步。Apple 地图底图需要网络或系统已有的地图缓存。
+原生 iPhone 和 iPad 旅行手记。支持 iOS 17 及以上，使用 SwiftUI、MapKit、ImageIO 和 AVKit。正文、媒体索引和「足迹」地图的历史路线随安装包分发。封面、照片、视频封面和视频从腾讯 COS 按需下载。「轨迹」页独立记录位置，配置同步服务并通过机主短信登录后通过 HTTPS 同步。Apple 地图底图需要网络或系统已有的地图缓存。
 
 ## 轨迹
 
@@ -11,6 +11,8 @@
 - 定位授权、锁屏记录和断网恢复须在真机验证。模拟器巡访使用独立缓存和测试轨迹，不申请定位权限、不连接轨迹服务。
 
 ## 阅读与地图
+
+- 首次加载媒体需在「轨迹」页用机主手机号登录。应用向同一服务获取临时下载地址，直接从 COS 下载并校验内容，按文件摘要缓存到设备。照片按显示尺寸解码后另有内存缓存。播放视频前先下载完整文件。已缓存的媒体可离线查看，系统清理缓存后需要重新下载。
 
 - 在「手帖」按旅行日期浏览，搜索城市、景点、图注或正文。
 - 打开游记后可横滑连拍、全屏翻图、双击或捏合缩放、播放视频和分享。文末切换下一篇，返回时回到进入阅读前的页面。
@@ -39,16 +41,18 @@ python3 tools/build_content.py
 python3 -m unittest discover -s tests
 ```
 
-Xcode 的 Bundle journal 阶段执行 [内容构建脚本](tools/build_content.py)，生成应用包内的 `Journal/catalog.json` 并只复制手帖引用的媒体。原始文稿、写作素材和数据库配置不参与复制。离线查看构建结果可用 `python3 tools/build_content.py --output build/Journal`。
+Xcode 的 Bundle journal 阶段执行 [内容构建脚本](tools/build_content.py)，只生成应用包内的 `Journal/catalog.json`。离线检查索引可用 `python3 tools/build_content.py --output build/Journal`。
+
+新增或替换媒体时，推送前在本机运行 `python3 tools/publish_media.py`。该工具依赖 `requests`，从环境变量 `JOURNAL_SERVICE_URL` 读取服务根地址，从 `JOURNAL_PUBLISH_TOKEN` 或本机 `.local/journal-publish.token` 读取发布凭据。它仅上传手帖引用的缺失对象到 `journal/`，回读新文件并核对 SHA-256。加 `--verify` 会回读全部文件。旧版本的媒体保留，MyFood 的清理任务不处理此目录。发布凭据不放入源码、Actions 或安装包。
 
 ## 测试
 
 - [内容测试](tests/test_content.py) 核对文稿和媒体、轨迹断档、坐标、凭据配置与 Xcode 源文件清单。
 - [核心回归](tests/CoreTests.swift) 通过 swiftc 单独编译，检查解码、检索、切篇、图集索引和路线端点。
-- Debug 的 `-autoTest` 在模拟器内检查图片、视频和地图数据。`-autoSmoke` 走真实导航，由 [模拟器脚本](tests/run_simulator.sh) 逐页截图。Release 不包含这两个入口。
+- [模拟器脚本](tests/run_simulator.sh) 把媒体测试文件放入应用临时目录。Debug 的 `-autoTest` 检查图片、视频和地图数据，`-autoSmoke` 重启后仅从缓存读取媒体并逐页截图。Release 不包含这两个入口。
 
 ## 本机档案与轨迹
 
-`materials/` 保存写作索引和笔记，其中 `materials/tracks/tracks_all.json` 是「足迹」地图的轨迹来源。该文件和手帖引用的媒体会进入公开构建产物，更新前请检查隐私。`.local/` 和 `.zcode/` 只在本机保留。
+`materials/` 保存写作索引和笔记，其中 `materials/tracks/tracks_all.json` 是「足迹」地图的轨迹来源。历史路线会进入公开构建产物，`images/` 中的媒体仍受 Git 版本管理，更新前请检查隐私。`.local/` 和 `.zcode/` 只在本机保留。
 
 仅手动更新「足迹」地图的打包路线时需要安装 psycopg 并在进程环境中设置 `TRAVEL_DATABASE_URL`。按天整理用 `pull_trackpoints.py`，全量刷新用 `python3 pull_trackpoints_all.py --refresh`。不要提交连接凭据和原始缓存。

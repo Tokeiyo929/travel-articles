@@ -1,11 +1,11 @@
-"""Compile the journal into a self-contained iOS resource folder. Python 3.9+."""
+"""Compile the journal catalog with immutable COS media keys. Python 3.9+."""
 import argparse
 from datetime import date
+import hashlib
 import json
 from math import acos, atan2, cos, degrees, hypot, radians, sin
 from pathlib import Path
 import re
-import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
@@ -168,6 +168,40 @@ def compile_journal():
     return dict(trips=trips, cities=cities, routes=routes, transit=list(transit.values()), tracks=tracks), files
 
 
+def media_key(path):
+    digest = hashlib.sha256()
+    with (ROOT / path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest() + Path(path).suffix.lower()
+
+
+def write_catalog(out, journal, files):
+    keys = {path: media_key(path) for path in files}
+    for trip in journal["trips"]:
+        trip["cover"] = keys[trip["cover"]]
+        for photo in trip["photos"]:
+            photo["path"] = keys[photo["path"]]
+        for block in trip["blocks"]:
+            if block["kind"] == "video":
+                block["path"] = keys[block["path"]]
+                block["poster"] = keys[block["poster"]]
+    out.mkdir(parents=True, exist_ok=True)
+    # An incremental Xcode build can still contain the previous bundle's media.
+    if (out / "catalog.json").is_file() and (out / "images").is_dir():
+        previous = json.loads((out / "catalog.json").read_text(encoding="utf-8"))
+        for trip in previous.get("trips", []):
+            old = [trip["cover"], *(photo["path"] for photo in trip["photos"])]
+            for block in trip["blocks"]:
+                if block["kind"] == "video":
+                    old.extend([block["poster"], block["path"]])
+            for item in old:
+                path = out / item
+                if item.startswith("images/") and (out / "images") in path.resolve().parents:
+                    path.unlink(missing_ok=True)
+    (out / "catalog.json").write_text(json.dumps(journal, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, help="Xcode 资源输出目录 Journal")
@@ -177,18 +211,7 @@ def main():
         out = args.output.resolve()
         if out.name != "Journal" or out in ROOT.parents:
             parser.error("输出目录必须命名为 Journal")
-        out.mkdir(parents=True, exist_ok=True)
-        for item in sorted(files):
-            target = out / item
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if not target.exists() or (ROOT / item).stat().st_mtime_ns != target.stat().st_mtime_ns:
-                shutil.copy2(ROOT / item, target)
-        # Remove obsolete media only from a previously generated app bundle.
-        if (out / "catalog.json").exists():
-            for path in (out / "images").rglob("*"):
-                if path.is_file() and path.relative_to(out).as_posix() not in files:
-                    path.unlink()
-        (out / "catalog.json").write_text(json.dumps(journal, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        write_catalog(out, journal, files)
     print(f"{len(journal['trips'])} 篇手帖，{len(files)} 个媒体文件，{len(journal['routes'])} 段行程，{len(journal['tracks'])} 段轨迹")
 
 

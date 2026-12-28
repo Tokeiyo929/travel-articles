@@ -3,6 +3,7 @@ import SwiftUI
 struct GalleryView: View {
     let trip: Trip
     @State private var index: Int
+    @State private var shareFile: URL?
     @Environment(\.dismiss) private var dismiss
 
     init(trip: Trip, index: Int) {
@@ -15,10 +16,12 @@ struct GalleryView: View {
             HStack {
                 Text("\(index + 1) / \(trip.photos.count)").monospacedDigit()
                 Spacer()
-                ShareLink(item: Session.directory.appending(path: trip.photos[index].path))
-                    .labelStyle(.iconOnly)
-                    .accessibilityLabel("分享当前照片")
-                    .frame(minWidth: 44, minHeight: 44)
+                if let shareFile, shareFile.lastPathComponent == trip.photos[index].path {
+                    ShareLink(item: shareFile)
+                        .labelStyle(.iconOnly)
+                        .accessibilityLabel("分享当前照片")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
                 Button("关闭", systemImage: "xmark.circle.fill") { dismiss() }
                     .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
             }
@@ -38,6 +41,11 @@ struct GalleryView: View {
         .foregroundStyle(.white)
         .tint(.white)
         .preferredColorScheme(.dark)
+        .task(id: index) {
+            shareFile = nil
+            let file = try? await MediaStore.shared.file(trip.photos[index].path)
+            if !Task.isCancelled { shareFile = file }
+        }
     }
 }
 

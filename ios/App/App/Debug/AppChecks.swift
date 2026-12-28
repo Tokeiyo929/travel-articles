@@ -36,6 +36,10 @@ enum AppChecks {
                 throw TrackError(message: "测试启动应打开轨迹页且不采集真实定位")
             }
             if smoke {
+                // This launch has no source fixtures or network access.
+                for key in [trip.cover, trip.photos[0].path, path] {
+                    _ = try await MediaStore.shared.file(key)
+                }
                 try await capture("tracks")
                 session.path.append(TrackDestination.days)
                 try await capture("track-days")
@@ -77,13 +81,14 @@ enum AppChecks {
                     images.insert(note.cover)
                     images.formUnion(note.photos.map(\.path))
                     images.formUnion(note.blocks.compactMap(\.poster))
-                    for url in note.blocks.compactMap(\.path) {
-                        let asset = AVURLAsset(url: Session.directory.appending(path: url))
+                    for key in note.blocks.compactMap(\.path) {
+                        let file = try await MediaStore.shared.file(key)
+                        let asset = AVURLAsset(url: file)
                         guard try await asset.load(.isPlayable) else { throw CocoaError(.fileReadCorruptFile) }
                     }
                 }
                 for file in images {
-                    let url = Session.directory.appending(path: file)
+                    let url = try await MediaStore.shared.file(file)
                     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                           CGImageSourceGetCount(source) > 0 else { throw CocoaError(.fileReadCorruptFile) }
                 }

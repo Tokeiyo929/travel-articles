@@ -55,6 +55,8 @@ jobs:
           test "$(plutil -extract UIBackgroundModes.0 raw "$plist")" = location
           plutil -extract NSLocationWhenInUseUsageDescription raw "$plist"
           plutil -extract NSLocationAlwaysAndWhenInUseUsageDescription raw "$plist"
+          journal="$(dirname "$plist")/Journal"
+          test "$(find "$journal" -type f)" = "$journal/catalog.json"
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/App.app Payload/
           zip -qry travel-unsigned.ipa Payload
