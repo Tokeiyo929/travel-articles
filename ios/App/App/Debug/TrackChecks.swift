@@ -84,6 +84,26 @@ enum TrackChecks {
         try require(revived.pending.count == 1, "未恢复待传轨迹")
         try await revived.flush()
         try require(TrackUploadQueue(persistent: true).pending.isEmpty, "上传后未清空待传轨迹")
+
+        // 从旧版队列补传，第二批登录过期，重新登录只重试未确认的点。
+        let size = TrackUploadQueue.batchSize
+        TrackStore.saveJSON(["points": (0...size).map { ["id": $0] }], name: "track-pending.json")
+        var confirmed: [Int] = []
+        let interrupted = TrackUploadQueue(send: { points in
+            if !confirmed.isEmpty { throw TrackError(message: "登录已过期", statusCode: 401) }
+            confirmed += points.compactMap { $0["id"] as? Int }
+        }, persistent: true)
+        do {
+            try await interrupted.flush()
+            throw TrackError(message: "登录过期应停止排空队列")
+        } catch let error as TrackError where error.statusCode == 401 {}
+        let resumed = TrackUploadQueue(send: { points in
+            confirmed += points.compactMap { $0["id"] as? Int }
+        }, persistent: true)
+        try require(resumed.pending.count == 1, "补传中断后保留未确认的批次")
+        try await resumed.flush()
+        try require(confirmed == Array(0...size) && TrackUploadQueue(persistent: true).pending.isEmpty,
+                    "再次登录后应按序补传，已确认的点不再发送")
     }
 }
 #endif

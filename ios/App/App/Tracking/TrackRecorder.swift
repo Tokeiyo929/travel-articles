@@ -13,6 +13,7 @@ final class TrackRecorder: NSObject, @preconcurrency CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     private var lastSent: (lat: Double, lng: Double, t: TimeInterval)?
     private let queue = TrackUploadQueue(persistent: true) // 待传点落盘，断网/进程退出不丢
+    var pendingCount: Int { queue.pending.count }
     private var flushTimer: Timer?
     private(set) var isTracking = false
     private(set) var latestPoint: (lat: Double, lng: Double, ts: Double)?
@@ -31,7 +32,7 @@ final class TrackRecorder: NSObject, @preconcurrency CLLocationManagerDelegate {
 
     // 应用启动后，记录状态只跟随系统定位授权。
     func prepare() {
-        guard !prepared, !TrackAPI.testing else { return }
+        guard !prepared, TrackAPI.configured else { return }
         prepared = true
         network.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
@@ -41,6 +42,10 @@ final class TrackRecorder: NSObject, @preconcurrency CLLocationManagerDelegate {
             }
         }
         network.start(queue: DispatchQueue(label: "journal.tracks.network"))
+        // 补传不依赖当前定位权限。即使没有新定位，旧版留下的点也要重试。
+        flushTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.flush() }
+        }
         if manager.authorizationStatus == .notDetermined {
             manager.requestWhenInUseAuthorization()
         } else {
@@ -70,8 +75,6 @@ final class TrackRecorder: NSObject, @preconcurrency CLLocationManagerDelegate {
         guard isTracking else { return }
         manager.stopUpdatingLocation()
         isTracking = false
-        flushTimer?.invalidate()
-        flushTimer = nil
         Task { await flush() }
     }
 
@@ -84,13 +87,11 @@ final class TrackRecorder: NSObject, @preconcurrency CLLocationManagerDelegate {
         isTracking = true
         lastError = nil
         lastSent = nil
-        flushTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.flush() }
-        }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard isTracking else { return }
+        let previousCount = queue.pending.count
         for loc in locations {
             guard loc.horizontalAccuracy > 0, loc.horizontalAccuracy < 100 else { continue }
             let lat = loc.coordinate.latitude, lng = loc.coordinate.longitude
@@ -115,10 +116,11 @@ final class TrackRecorder: NSObject, @preconcurrency CLLocationManagerDelegate {
             if loc.course >= 0 { point["heading"] = loc.course }
             queue.append(point)
         }
-        if queue.pending.count >= 10 { Task { await flush() } }
+        if queue.pending.count > previousCount { Task { await flush() } }
     }
 
     func flush() async {
+        guard !queue.pending.isEmpty, TrackAPI.signedIn else { return }
         do {
             try await queue.flush()
             if isTracking { lastError = nil }

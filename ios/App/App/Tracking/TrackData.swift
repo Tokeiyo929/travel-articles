@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 struct TrackError: LocalizedError {
     let message: String
@@ -12,18 +13,16 @@ func trackServiceUnavailable(_ error: Error) -> Bool {
 }
 
 enum TrackAPI {
-    // 只读历史地址不能用于上传，公开构建两个地址都不配置。
+    // 读写共用明确配置的同步服务，不能把旧的只读地址当成上传授权。
     private static func serviceURL(_ key: String) -> String? {
         guard let value = Bundle.main.object(forInfoDictionaryKey: key) as? String,
               let url = URL(string: value), url.scheme == "https", url.host != nil else { return nil }
         return value
     }
     private static let base = serviceURL("TrackServiceURL")
-    private static let historyBase = base ?? serviceURL("TrackHistoryURL")
-    static var serverHost: String? { historyBase.flatMap { URL(string: $0)?.host } }
-    static var configured: Bool { !testing && historyBase != nil }
-    static var syncEnabled: Bool { testing || (base != nil && OwnerSession.read() != nil) }
-    static var historyEnabled: Bool { testing || (historyBase != nil && OwnerSession.read() != nil) }
+    static var serverHost: String? { base.flatMap { URL(string: $0)?.host } }
+    static var configured: Bool { !testing && base != nil }
+    static var signedIn: Bool { testing || (configured && OwnerSession.read() != nil) }
 
     static var testing: Bool {
         #if DEBUG
@@ -39,8 +38,7 @@ enum TrackAPI {
         if testing { return try TrackChecks.response(path, body: body) }
         #endif
         let auth = path.hasPrefix("/auth/")
-        guard let root = (method == "GET" || auth) ? historyBase : base,
-              let url = URL(string: root + path) else { throw URLError(.badURL) }
+        guard let base, let url = URL(string: base + path) else { throw URLError(.badURL) }
         var req = URLRequest(url: url)
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.httpMethod = method
@@ -154,7 +152,9 @@ enum TrackStore {
 }
 
 @MainActor
+@Observable
 final class TrackUploadQueue {
+    static let batchSize = 100
     // pending 落盘（persistent=true 时）：断网积累的点进程退出也不丢，恢复后继续排空
     private(set) var pending: [[String: Any]] = []
     private var uploading: Task<Void, Error>?
@@ -180,11 +180,14 @@ final class TrackUploadQueue {
     }
 
     func flush() async throws {
-        guard !persistent || TrackAPI.syncEnabled else { return }
+        guard !pending.isEmpty else { return }
         if let uploading { return try await uploading.value }
         let task = Task { @MainActor in
             while !self.pending.isEmpty {
-                let batch = Array(self.pending.prefix(10))
+                if self.persistent && !TrackAPI.signedIn {
+                    throw TrackError(message: "请登录后同步轨迹", statusCode: 401)
+                }
+                let batch = Array(self.pending.prefix(Self.batchSize))
                 try await self.send(batch)
                 self.pending.removeFirst(batch.count)
                 self.persist()

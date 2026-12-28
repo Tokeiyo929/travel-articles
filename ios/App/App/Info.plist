@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>山河手帖启动后自动记录旅行轨迹，配置同步后会上传定位点，供按天回看。</string>
+    <string>山河手帖自动记录旅行轨迹，登录后会将定位点上传到轨迹服务，供按天回看。离线期间的定位点会在联网后自动补传。</string>
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
     <string>锁屏或切换应用后继续记录旅行轨迹，供按天回看。可在系统设置中更改定位权限。</string>
     <key>UIBackgroundModes</key>

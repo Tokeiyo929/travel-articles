@@ -23,7 +23,7 @@ final class TrackViewModel {
         }
         viewDay = day
         loadedDay = dayString
-        guard TrackAPI.historyEnabled else {
+        guard TrackAPI.signedIn else {
             apply(TrackStore.cachedTrackPoints(day: dayString), day: dayString, offline: false)
             return
         }
@@ -104,8 +104,8 @@ final class TrackDaysViewModel {
         let request = generation
         message = nil
         days = Self.mergingPending(server: TrackStore.trackDays())
-        guard TrackAPI.historyEnabled else {
-            message = "仅显示本机记录"
+        guard TrackAPI.signedIn else {
+            message = "请登录后同步轨迹"
             loaded = true
             return
         }
@@ -159,11 +159,26 @@ struct TrackView: View {
     // 相机位置交给 Map 双向绑定（用户拖动不再被每次刷新拉回）；初始机位只设一次
     @State private var camera: MapCameraPosition = .automatic
     @State private var didCenter = false
-    @State private var showLogin = false
-    @State private var signedIn = TrackAPI.historyEnabled
-    @State private var showLogout = false
+    @State private var signedIn = TrackAPI.signedIn
 
     var body: some View {
+        Group {
+            if signedIn {
+                trackContent
+            } else if TrackAPI.configured {
+                OwnerLoginView { signedIn = true }
+            } else {
+                ContentUnavailableView("未配置轨迹服务", systemImage: "icloud.slash",
+                    description: Text("请安装已配置同步服务的版本。"))
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: OwnerSession.expired)) { _ in
+            signedIn = false
+        }
+        .onAppear { signedIn = TrackAPI.signedIn }
+    }
+
+    private var trackContent: some View {
         ZStack(alignment: .topLeading) {
             if vm.loaded && day == vm.viewDay {
                 mapSection
@@ -196,45 +211,14 @@ struct TrackView: View {
         .safeAreaInset(edge: .bottom) {
             if day == nil && !TrackAPI.testing {
                 let active = TrackRecorder.shared.isTracking
-                VStack(spacing: 4) {
-                    if TrackAPI.configured {
-                        if signedIn {
-                            Button("退出轨迹同步", role: .destructive) { showLogout = true }
-                                .confirmationDialog("退出后继续在本机记录", isPresented: $showLogout) {
-                                    Button("退出登录", role: .destructive) {
-                                        Task {
-                                            _ = try? await TrackAPI.request("/auth/logout", method: "POST", body: [:])
-                                            OwnerSession.clear()
-                                        }
-                                    }
-                                }
-                        } else {
-                            Button("手机号登录", systemImage: "person.crop.circle") { showLogin = true }
-                                .buttonStyle(.bordered)
-                        }
-                    }
-                    Text((active ? "锁屏后继续记录" : "允许定位后自动记录") + (signedIn && TrackAPI.syncEnabled ? "，定位点会同步到轨迹服务" : "，定位点仅保存在本机"))
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                .padding(.horizontal)
-                .padding(.bottom, 8)
+                let pending = TrackRecorder.shared.pendingCount
+                let status = pending == 0 ? "自动同步已开启" : "\(pending) 个定位点待上传"
+                Text((active ? "锁屏后继续记录" : "允许定位后自动记录") + " · " + status)
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
             }
         }
-        .sheet(isPresented: $showLogin) {
-            OwnerLoginView {
-                signedIn = true
-                showLogin = false
-                Task {
-                    await TrackRecorder.shared.flush()
-                    await vm.load(day: day)
-                    centerOnInitial()
-                }
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: OwnerSession.expired)) { _ in
-            signedIn = false
-        }
-        .onAppear { signedIn = TrackAPI.historyEnabled }
         .toolbar {
             if let day {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -245,6 +229,10 @@ struct TrackView: View {
             }
         }
         .task(id: day) {
+            if TrackRecorder.shared.pendingCount > 0 {
+                await TrackRecorder.shared.flush()
+                guard !Task.isCancelled else { return }
+            }
             await vm.load(day: day)
             guard !Task.isCancelled else { return }
             centerOnInitial()
@@ -301,7 +289,7 @@ struct TrackDaysView: View {
     var body: some View {
         List {
             if let message = days.message { Text(message).foregroundStyle(.secondary) }
-            if days.days.isEmpty && (days.message == nil || !TrackAPI.historyEnabled) {
+            if days.days.isEmpty && days.message == nil {
                 Text(days.loaded ? "还没有轨迹记录\n允许定位后，启动应用会自动记录" : "加载中…")
                     .font(.system(size: 14))
                     .foregroundStyle(.secondary)
@@ -338,7 +326,7 @@ private struct OwnerLoginView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text("轨迹登录").font(.largeTitle.bold())
-                Text("使用机主手机号登录。未登录时继续在本机记录。")
+                Text("使用机主手机号登录后，已记录和新增的定位点都会自动上传并同步。断网期间的记录将在联网后补传。")
                     .foregroundStyle(.secondary)
                 VStack(spacing: 0) {
                     HStack(spacing: 12) {
