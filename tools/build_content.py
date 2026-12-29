@@ -112,30 +112,20 @@ def path_for(leg):
     return arc + [b]
 
 
-def build_tracks(days, cities):
-    # A GPS point credits only its closest city. Keep WGS-84, split recording gaps.
+def city_days(days, cities):
+    # Legacy public data supplies the city summary only. No track coordinates in the bundle.
     anchors = [point(c) for c in cities]
     stays = [set() for _ in cities]
-    tracks = []
-    segment = []
-    for day in sorted(days, key=lambda d: d["date"]):
-        for i, p in enumerate(day["points"]):
+    for day in days:
+        for p in day["points"]:
             if len(p) != 2 or not (-90 <= p[0] <= 90 and -180 <= p[1] <= 180):
                 raise ValueError(f"轨迹坐标无效 {day['date']}")
             if anchors:
                 meters, nearest = min((distance(p, c), n) for n, c in enumerate(anchors))
                 if meters <= 40000:
                     stays[nearest].add(day["date"])
-            if segment and distance(segment[-1], p) > (50000 if i else 700):
-                if len(segment) > 1:
-                    tracks.append(segment)
-                segment = []
-            segment.append(p)
-    if len(segment) > 1:
-        tracks.append(segment)
     for city, dates in zip(cities, stays):
         city["days"] = max(1, len(dates))
-    return tracks
 
 
 def compile_journal():
@@ -164,8 +154,8 @@ def compile_journal():
     for entry in cities + routes:
         if entry.get("trip") is not None and entry["trip"] not in ids:
             raise ValueError(f"地图引用了不存在的手帖 {entry['trip']}")
-    tracks = build_tracks(read("materials/tracks/tracks_all.json", "days"), cities)
-    return dict(trips=trips, cities=cities, routes=routes, transit=list(transit.values()), tracks=tracks), files
+    city_days(read("materials/tracks/tracks_all.json", "days"), cities)
+    return dict(trips=trips, cities=cities, routes=routes, transit=list(transit.values())), files
 
 
 def media_key(path):
@@ -212,7 +202,7 @@ def main():
         if out.name != "Journal" or out in ROOT.parents:
             parser.error("输出目录必须命名为 Journal")
         write_catalog(out, journal, files)
-    print(f"{len(journal['trips'])} 篇手帖，{len(files)} 个媒体文件，{len(journal['routes'])} 段行程，{len(journal['tracks'])} 段轨迹")
+    print(f"{len(journal['trips'])} 篇手帖，{len(files)} 个媒体文件，{len(journal['routes'])} 段行程")
 
 
 if __name__ == "__main__":

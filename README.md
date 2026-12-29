@@ -1,6 +1,6 @@
 # 山河手帖
 
-原生 iPhone 和 iPad 旅行手记。支持 iOS 17 及以上，使用 SwiftUI、MapKit、ImageIO 和 AVKit。正文、媒体索引和「足迹」地图的历史路线随安装包分发。封面、照片、视频封面和视频从腾讯 COS 按需下载。「轨迹」页独立记录位置，配置同步服务并通过机主短信登录后通过 HTTPS 同步。Apple 地图底图需要网络或系统已有的地图缓存。
+原生 iPhone 和 iPad 旅行手记。支持 iOS 17 及以上，使用 SwiftUI、MapKit、ImageIO 和 AVKit。正文、媒体索引、城市和交通行程随安装包分发。封面、照片、视频封面和视频从腾讯 COS 按需下载。「轨迹」页独立记录位置，配置同步服务并通过机主短信登录后通过 HTTPS 同步。Apple 地图底图需要网络或系统已有的地图缓存。
 
 ## 轨迹
 
@@ -16,7 +16,9 @@
 
 - 在「手帖」按旅行日期浏览，搜索城市、景点、图注或正文。
 - 打开游记后可横滑连拍、全屏翻图、双击或捏合缩放、播放视频和分享。文末切换下一篇，返回时回到进入阅读前的页面。
-- 在「足迹」点城市读手帖，或从下方城市列表选择。点按航线或打开「行程」查看交通方式、日期和班次。图层菜单可分别隐藏路线和轨迹。
+- 在「足迹」点城市读手帖，或从下方城市列表选择。点按航线或打开「行程」查看交通方式、日期和班次。图层菜单可分别隐藏路线和轨迹，也可查看定位点总数、刷新足迹。
+- 首次登录后打开「足迹」，应用通过 `/api/tracks/atlas` 按入库 ID 分页同步全部定位点，每页写入本机 SQLite。再次打开时先显示缓存，再从最后成功保存的 ID 增量同步。若中途断网，可在图层菜单选择「刷新足迹」续传。
+- 足迹图按采集时间排列轨迹，保留原始坐标精度和相近点，并合并本机待上传定位点。同日相邻位置相距超过 50 公里或跨日相距超过 700 米时断开连线，孤立位置单独显示。
 
 ## 打开与构建
 
@@ -47,12 +49,12 @@ Xcode 的 Bundle journal 阶段执行 [内容构建脚本](tools/build_content.p
 
 ## 测试
 
-- [内容测试](tests/test_content.py) 核对文稿和媒体、轨迹断档、坐标、凭据配置与 Xcode 源文件清单。
+- [内容测试](tests/test_content.py) 核对文稿和媒体、城市统计、凭据配置与 Xcode 源文件清单。模拟器中的 [轨迹测试](ios/App/App/Debug/TrackChecks.swift) 检查分页、续传、补传排序、断档和孤立点。
 - [核心回归](tests/CoreTests.swift) 通过 swiftc 单独编译，检查解码、检索、切篇、图集索引和路线端点。
 - [模拟器脚本](tests/run_simulator.sh) 把媒体测试文件放入应用临时目录。Debug 的 `-autoTest` 检查图片、视频和地图数据，`-autoSmoke` 重启后仅从缓存读取媒体并逐页截图。Release 不包含这两个入口。
 
 ## 本机档案与轨迹
 
-`materials/` 保存写作索引和笔记，其中 `materials/tracks/tracks_all.json` 是「足迹」地图的轨迹来源。历史路线会进入公开构建产物，`images/` 中的媒体仍受 Git 版本管理，更新前请检查隐私。`.local/` 和 `.zcode/` 只在本机保留。
+`materials/` 保存写作索引和笔记，旧版 `materials/tracks/tracks_all.json` 仅用于估算城市停留天数。安装包不含定位点。历史文件和 `images/` 中的媒体仍受 Git 版本管理，更新前请检查隐私。`.local/` 和 `.zcode/` 只在本机保留。
 
-仅手动更新「足迹」地图的打包路线时需要安装 psycopg 并在进程环境中设置 `TRAVEL_DATABASE_URL`。按天整理用 `pull_trackpoints.py`，全量刷新用 `python3 pull_trackpoints_all.py --refresh`。不要提交连接凭据和原始缓存。
+仅手动整理写作素材和旧版城市统计时需要安装 psycopg 并在进程环境中设置 `TRAVEL_DATABASE_URL`。按天整理用 `pull_trackpoints.py`，刷新旧版统计来源用 `python3 pull_trackpoints_all.py --refresh`。不要提交连接凭据和原始缓存。

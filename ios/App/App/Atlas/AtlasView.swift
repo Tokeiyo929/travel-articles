@@ -9,6 +9,10 @@ struct AtlasView: View {
     @State private var transitName: String?
     @State private var showTracks = true
     @State private var showJourneys = true
+    @State private var tracks = AtlasTracks()
+    @State private var refresh = 0
+    @State private var syncing = false
+    @State private var trackMessage: String?
 
     var body: some View {
         @Bindable var session = session
@@ -23,11 +27,16 @@ struct AtlasView: View {
                 Menu("地图图层", systemImage: "square.3.layers.3d") {
                     Toggle("行程路线", isOn: $showJourneys)
                     Toggle("足迹轨迹", isOn: $showTracks)
+                    if tracks.count > 0 { Text("\(tracks.count) 个定位点") }
+                    Button("刷新足迹", systemImage: "arrow.clockwise") {
+                        showTracks = true
+                        refresh += 1
+                    }.disabled(syncing)
                 }
                 .labelStyle(.iconOnly)
                 .frame(minWidth: 44, minHeight: 44)
                 Button("全览", systemImage: "scope") {
-                    if let geometry { camera = .rect(geometry.overview) }
+                    if let geometry { camera = .rect(overview(geometry)) }
                     transitName = nil
                     session.selectedRoute = nil
                 }
@@ -37,6 +46,16 @@ struct AtlasView: View {
 
             if let geometry {
                 map(geometry)
+                    .overlay(alignment: .topLeading) {
+                        if showTracks, let trackMessage {
+                            HStack(spacing: 6) {
+                                if syncing { ProgressView().controlSize(.small) }
+                                Text(trackMessage).font(.caption)
+                            }
+                            .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                            .padding(8).allowsHitTesting(false)
+                        }
+                    }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -48,6 +67,13 @@ struct AtlasView: View {
                 camera = .rect(value.overview)
                 geometry = value
             }
+        }
+        .task(id: session.tab == .atlas && showTracks ? refresh : nil) {
+            guard session.tab == .atlas, showTracks else { return }
+            await loadTracks()
+        }
+        .onChange(of: TrackRecorder.shared.latestPoint?.ts) {
+            if session.tab == .atlas && showTracks && !syncing { refresh += 1 }
         }
         .onChange(of: showJourneys) {
             if !showJourneys { session.selectedRoute = nil; transitName = nil }
@@ -65,13 +91,68 @@ struct AtlasView: View {
         }
     }
 
+    private func overview(_ geometry: AtlasGeometry) -> MKMapRect {
+        guard showTracks, !tracks.bounds.isNull else { return geometry.overview }
+        let rect = tracks.bounds
+        return geometry.overview.union(rect.insetBy(dx: -rect.width * 0.08, dy: -rect.height * 0.08))
+    }
+
+    @MainActor private func drawCachedTracks() async throws {
+        let pending = TrackRecorder.shared.allPendingPoints().compactMap { AtlasPoint($0) }
+        let value = try await AtlasStore.shared.tracks(pending: pending)
+        try Task.checkCancellation()
+        tracks = value
+        if let geometry, !camera.positionedByUser, session.selectedRoute == nil {
+            camera = .rect(overview(geometry))
+        }
+    }
+
+    @MainActor private func loadTracks() async {
+        guard TrackAPI.signedIn else {
+            trackMessage = "请在轨迹页登录后同步足迹"
+            return
+        }
+        syncing = true
+        defer { syncing = false }
+        var received = 0
+        do {
+            trackMessage = "正在同步足迹"
+            let cachedCursor = try await AtlasStore.shared.cursor()
+            if cachedCursor != tracks.cursor || TrackRecorder.shared.pendingCount > 0 {
+                try await drawCachedTracks()
+            }
+            while true {
+                try Task.checkCancellation()
+                let page = try await AtlasStore.shared.nextPage()
+                received += page.added
+                if !page.more { break }
+                trackMessage = "已同步 \(received) 个定位点"
+                if tracks.count == 0 { try await drawCachedTracks() }
+            }
+            if received > 0 || TrackRecorder.shared.pendingCount > 0 { try await drawCachedTracks() }
+            trackMessage = tracks.count == 0 ? "暂无足迹" : nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            try? await drawCachedTracks()
+            trackMessage = TrackAPI.signedIn
+                ? "同步中断 · 已加载 \(tracks.count) 个点，可从图层菜单刷新"
+                : "请在轨迹页重新登录"
+        }
+    }
+
     private func map(_ geometry: AtlasGeometry) -> some View {
         MapReader { proxy in
             Map(position: $camera, interactionModes: [.pan, .zoom]) {
                 if showTracks {
-                    ForEach(geometry.tracks) { line in
-                        MapPolyline(coordinates: line.points)
+                    ForEach(tracks.segments) { segment in
+                        MapPolyline(segment.line)
                             .stroke(.brown.opacity(0.48), lineWidth: 2)
+                    }
+                    ForEach(tracks.isolated.indices, id: \.self) { index in
+                        Annotation("定位点", coordinate: tracks.isolated[index]) {
+                            Circle().fill(.brown).frame(width: 5, height: 5)
+                        }
+                        .annotationTitles(.hidden)
                     }
                 }
                 if showJourneys {

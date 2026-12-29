@@ -72,16 +72,13 @@ class ContentTests(unittest.TestCase):
             self.assertEqual(route["points"][-1], build.point(route["to"]))
             if route["mode"] != "flight":
                 self.assertEqual(len(route["points"]), 2)
-        for segment in self.book["tracks"]:
-            self.assertGreaterEqual(len(segment), 2)
-            for a, b in zip(segment, segment[1:]):
-                self.assertLessEqual(build.distance(a, b), 50000)
+        self.assertNotIn("tracks", self.book)
 
-    def test_overlap_and_discontinuities(self):
+    def test_overlapping_city_days(self):
         cities = [dict(lat=2, lng=102), dict(lat=2, lng=102.1)]
         days = [dict(date=d, points=[[2, 102.01], [2, 102.02], [5, 103], [5, 103.01]])
                 for d in ["2026-01-01", "2026-01-02"]]
-        self.assertEqual(len(build.build_tracks(days, cities)), 4)
+        build.city_days(days, cities)
         self.assertEqual([c["days"] for c in cities], [2, 1])
 
     def test_xcode_sources(self):

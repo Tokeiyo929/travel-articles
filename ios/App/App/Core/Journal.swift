@@ -5,7 +5,6 @@ struct Journal: Decodable, Sendable {
     let cities: [City]
     let transit: [Place]
     let routes: [Journey]
-    let tracks: [[[Double]]]
 
     struct Place: Decodable, Sendable {
         let name: String

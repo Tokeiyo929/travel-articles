@@ -7,7 +7,6 @@ struct AtlasGeometry {
         let points: [CLLocationCoordinate2D]
     }
 
-    let tracks: [Line]
     let routes: [Line]
     let overview: MKMapRect
 
@@ -19,7 +18,6 @@ struct AtlasGeometry {
                 return CLLocationCoordinate2D(latitude: pair[0], longitude: pair[1])
             }
         }
-        tracks = book.tracks.enumerated().map { Line(id: $0.offset, points: coordinates($0.element)) }
         routes = book.routes.map { Line(id: $0.id, points: coordinates($0.points)) }
         overview = Self.bounds(book.cities.map { .init(latitude: $0.lat, longitude: $0.lng) })
     }

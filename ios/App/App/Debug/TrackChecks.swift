@@ -1,8 +1,26 @@
 #if DEBUG
 import Foundation
+import MapKit
 
 enum TrackChecks {
     static func response(_ path: String, body: [String: Any]?) throws -> [String: Any] {
+        if path.hasPrefix("/api/tracks/atlas?") {
+            let t = 1_700_000_000_000.0
+            if path.hasSuffix("after=0") {
+                let rows: [[Double]] = [
+                    [1, t, 35.12345678, 139.75], [2, t, 35.12345679, 139.75],
+                    [3, t + 2000, 35.12345681, 139.75]
+                ]
+                return ["points": rows, "hasMore": true]
+            }
+            if path.hasSuffix("after=3") {
+                let rows: [[Double]] = [
+                    [4, t + 1000, 35.12345680, 139.75], [5, t + 3000, 1.35, 103.8]
+                ]
+                return ["points": rows, "hasMore": false]
+            }
+            return ["points": [[Double]](), "hasMore": false]
+        }
         if path.contains("day=2001-11-02&") { throw TrackError(message: "日期不可用", statusCode: 400) }
         if path.contains("day=2001-11-03&") { return ["points": []] }
         if path.hasPrefix("/api/tracks/days?") {
@@ -31,6 +49,30 @@ enum TrackChecks {
         func require(_ value: Bool, _ message: String) throws {
             if !value { throw TrackError(message: message) }
         }
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let atlas = AtlasStore(directory: directory)
+        let page = try await atlas.nextPage()
+        try require(page.added == 3 && page.more, "足迹首页不能遗漏相近或同一时刻的点")
+        do {
+            try await atlas.save([[4, 1, 31, 121], [5, 2, 100, 121]], after: 3)
+            throw TrackError(message: "无效分页应回滚")
+        } catch is CocoaError {}
+        let reopened = AtlasStore(directory: directory)
+        let lastPage = try await reopened.nextPage()
+        try require(lastPage.added == 2 && !lastPage.more, "从已提交的页恢复下载")
+        let empty = try await reopened.nextPage()
+        try require(empty.added == 0 && !empty.more, "增量同步不应重复旧点")
+        let paths = try await reopened.tracks(pending: [])
+        try require(paths.count == 5 && paths.isolated.count == 1 && paths.segments.count == 1
+                    && paths.segments[0].line.pointCount == 4, "断档要断线且保留孤立点")
+        let sorted = paths.segments[0].line.points()
+        try require(sorted[1].y > sorted[2].y && sorted[2].y > sorted[3].y, "补传点按时间插入，保留坐标精度")
+        let pending = [[1_700_000_000_000.0, 35.12345678, 139.75], [1_700_000_005_000.0, 1.351, 103.81]]
+            .compactMap { AtlasPoint(ts: $0[0], lat: $0[1], lng: $0[2]) }
+        let offline = try await reopened.tracks(pending: pending)
+        try require(offline.count == 6, "本机待传点仅合并一次")
         var fail = true
         var sent: [Int] = []
         var calls = 0
