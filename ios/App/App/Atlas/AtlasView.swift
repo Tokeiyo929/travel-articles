@@ -24,6 +24,8 @@ struct AtlasView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button("行程") { session.showRoutes = true }
+                    .buttonStyle(.bordered)
                 Menu("地图图层", systemImage: "square.3.layers.3d") {
                     Toggle("行程路线", isOn: $showJourneys)
                     Toggle("足迹轨迹", isOn: $showTracks)
@@ -215,35 +217,23 @@ struct AtlasView: View {
         .accessibilityLabel("阅读\(city.name)手帖")
     }
 
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let leg = book.routes.first(where: { $0.id == session.selectedRoute }) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label(leg.name, systemImage: leg.symbol).font(.headline)
-                        Text(leg.date + "  " + leg.no).font(.callout).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if let id = leg.trip { NavigationLink("读手帖", value: id) }
-                }.padding(.horizontal)
-            } else if let transitName {
-                Label("\(transitName) · 经停", systemImage: "mappin").padding(.horizontal)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack {
-                    Button("行程", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
-                        session.showRoutes = true
-                    }
-                    .buttonStyle(.borderedProminent)
-                    ForEach(book.cities, id: \.name) { city in
-                        if let id = city.trip {
-                            NavigationLink(city.name, value: id).buttonStyle(.bordered)
-                        }
-                    }
+    @ViewBuilder private var details: some View {
+        if let leg = book.routes.first(where: { $0.id == session.selectedRoute }) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(leg.name, systemImage: leg.symbol).font(.headline)
+                    Text(leg.date + "  " + leg.no).font(.callout).foregroundStyle(.secondary)
                 }
-                .controlSize(.large)
-                .padding(.horizontal)
+                Spacer()
+                if let id = leg.trip { NavigationLink("读手帖", value: id) }
             }
-        }.padding(.vertical, 12)
+            .padding(.horizontal)
+            .padding(.vertical, 12)
+        } else if let transitName {
+            Label("\(transitName) · 经停", systemImage: "mappin")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal)
+                .padding(.vertical, 12)
+        }
     }
 }
