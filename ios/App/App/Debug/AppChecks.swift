@@ -36,6 +36,10 @@ enum AppChecks {
                 throw TrackError(message: "测试启动应打开轨迹页且不采集真实定位")
             }
             if smoke {
+                TrackRecorder.shared.simulateWalk()
+                guard TrackRecorder.shared.motion.reading?.mode == .walking else {
+                    throw TrackError(message: "模拟步行状态错误")
+                }
                 // This launch has no source fixtures or network access.
                 for key in [trip.cover, trip.photos[0].path, path] {
                     _ = try await MediaStore.shared.file(key)

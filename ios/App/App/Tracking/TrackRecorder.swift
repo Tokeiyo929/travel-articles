@@ -16,8 +16,20 @@ final class TrackRecorder: NSObject, @preconcurrency CLLocationManagerDelegate {
     var pendingCount: Int { queue.pending.count }
     private var flushTimer: Timer?
     private(set) var isTracking = false
+    private(set) var motion = TravelMotion()
     private(set) var latestPoint: (lat: Double, lng: Double, ts: Double)?
     private(set) var lastError: String?
+
+    #if DEBUG
+    func simulateWalk() {
+        guard TrackAPI.testing else { return }
+        let now = Date.now.timeIntervalSince1970
+        for i in 0..<3 {
+            motion.update(.init(time: now - 2 + Double(i), lat: 31.23, lng: 121.47,
+                                accuracy: 5, speed: 1.4, speedAccuracy: 0.3))
+        }
+    }
+    #endif
 
     override init() {
         super.init()
@@ -75,6 +87,7 @@ final class TrackRecorder: NSObject, @preconcurrency CLLocationManagerDelegate {
         guard isTracking else { return }
         manager.stopUpdatingLocation()
         isTracking = false
+        motion = TravelMotion()
         Task { await flush() }
     }
 
@@ -95,7 +108,13 @@ final class TrackRecorder: NSObject, @preconcurrency CLLocationManagerDelegate {
         for loc in locations {
             guard loc.horizontalAccuracy > 0, loc.horizontalAccuracy < 100 else { continue }
             let lat = loc.coordinate.latitude, lng = loc.coordinate.longitude
-            let now = loc.timestamp.timeIntervalSince1970 * 1000
+            let seconds = loc.timestamp.timeIntervalSince1970
+            // 在轨迹点节流之前更新，静止时也能刷新状态。后台补发的旧点只走原记录流程。
+            if (-TravelMotion.expiry...0).contains(loc.timestamp.timeIntervalSinceNow) {
+                motion.update(.init(time: seconds, lat: lat, lng: lng, accuracy: loc.horizontalAccuracy,
+                                    speed: loc.speed, speedAccuracy: loc.speedAccuracy))
+            }
+            let now = seconds * 1000
             // 采样对齐成熟方案（GPX 源头 ~13s 中位间隔）：距上点 <15s 或移动 ≤2m 都不记。
             // 此前仅静止去重，移动时全量记录（~1.6万点/天）；节流后同量级且路径渲染不受影响
             if let last = lastSent {

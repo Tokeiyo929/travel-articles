@@ -152,6 +152,28 @@ enum TrackDestination: Hashable {
     case day(String)
 }
 
+private struct CurrentMotionView: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 5)) { _ in
+            let reading = TrackRecorder.shared.motion.reading
+            if let reading, reading.isCurrent(at: Date.now.timeIntervalSince1970) {
+                HStack(spacing: 8) {
+                    Label(reading.mode.rawValue, systemImage: reading.mode.icon)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.tint)
+                    Text("\(reading.kmh, specifier: "%.1f") km/h")
+                        .font(.subheadline.monospacedDigit())
+                    Text("推测").font(.caption2).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                Label(reading == nil ? "正在判断状态" : "等待速度更新", systemImage: "speedometer")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
 // 轨迹 tab 根页（今天）：地图为主 + 每日记录入口（二级页）
 struct TrackView: View {
     var day: String?
@@ -185,11 +207,17 @@ struct TrackView: View {
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            Text(day == nil ? "\(vm.recorderStatus) · \(vm.statusText)" : vm.statusText)
-                .font(.system(size: 12))
-                .padding(6)
-                .background(Color(.systemBackground).opacity(0.9), in: RoundedRectangle(cornerRadius: 6))
-                .padding(8)
+            VStack(alignment: .leading, spacing: 4) {
+                if day == nil && (TrackRecorder.shared.isTracking || TrackAPI.testing) {
+                    CurrentMotionView()
+                }
+                Text(day == nil ? "\(vm.recorderStatus) · \(vm.statusText)" : vm.statusText)
+                    .font(.caption)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .padding(12)
         }
         .safeAreaInset(edge: .top) {
             if day == nil {
