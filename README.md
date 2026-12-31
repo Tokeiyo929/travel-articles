@@ -8,7 +8,8 @@
 - 默认分档按 km/h 计算，低于 1.5 为静止，从 1.5、8、35、150、420 起分别推测为步行、骑行、乘车、乘火车和乘飞机。通过最近样本的中位数和持续时间减少误判。静止时不能区分坐着或站立，低速列车和汽车等速度接近的交通工具也可能混淆。
 - 每次启动默认显示「轨迹」，获得定位权限后自动记录，锁屏或切换应用后可继续记录。应用内没有开始或停止记录的开关。在系统设置中撤销定位权限后停止采集，恢复授权后自动续记。拒绝定位不影响查看历史和阅读手帖。
 - 「每日记录」按设备本地日期查看。原始位置使用 WGS-84，国内显示时转换为 GCJ-02。使用机主手机号和六位短信验证码登录后，所有待传点和新定位点自动上传，应用内没有关闭同步的开关。凭证保存在设备钥匙串。未登录、登录过期或断网时，定位点进入本机待传队列，登录或恢复网络后自动补传。
-- 轨迹功能要求配置同步服务。公开构建未配置服务时不采集定位点。私人版签名前在本地将 HTTPS 服务根地址写入应用包的 `Info.plist` 的 `TrackServiceURL`。只有旧版 `TrackHistoryURL` 的包无法同步。服务必须支持机主短信认证和 journal 会话，并提供 `/api/tracks` 和 `/api/tracks/days`。请勿在公开源码或构建产物中写入私人服务地址。
+- GitHub Release 已配置同步服务。Actions 将仓库变量 `JOURNAL_SERVICE_URL` 写入设备版的 `Info.plist`，登录、上传、每日记录、足迹和手帖媒体共用 `TrackServiceURL`。服务端校验机主会话。公开包不含登录凭证、私人历史地址或 COS 密钥。
+- 自行构建时需配置 `TrackServiceURL`，未配置时不采集定位点。更换 Release 服务时，核实公开 HTTPS 根地址（不含末尾斜杠），同步更新仓库变量和 `tools/check_release.py` 中该地址的 UTF-8 SHA-256 摘要。
 - 「每日记录」合并服务返回的日期、本机缓存和待传定位点。无服务配置或返回空列表时保留历史，日期索引丢失时会从本机已有的逐日轨迹重建。
 - 定位授权、锁屏记录和断网恢复须在真机验证。模拟器巡访使用独立缓存和测试轨迹，不申请定位权限、不连接轨迹服务。
 
@@ -33,7 +34,7 @@ xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
 
 推送相关文件到 main 或在 main 手动运行 [GitHub Actions](https://github.com/Tokeiyo929/travel-articles/actions/workflows/build-ios.yml) 后，工作流构建设备版和模拟器版。通过公开配置检查和测试后，每次构建自动发布 `ipa-<构建号>` [GitHub Release](https://github.com/Tokeiyo929/travel-articles/releases)，并保留 `travel-unsigned` 和 `smoke-screenshots` 两个 artifact。
 
-[下载最新公开版 IPA](https://github.com/Tokeiyo929/travel-articles/releases/latest/download/travel-unsigned.ipa)。公开版不包含私人服务地址。需要轨迹同步或下载手帖媒体时，请在本地配置服务后再用自己的证书签名安装。私人 IPA 仅限本机保留。
+[下载最新公开版 IPA](https://github.com/Tokeiyo929/travel-articles/releases/latest/download/travel-unsigned.ipa)。用自己的证书签名安装，在「轨迹」页用机主手机号和短信验证码登录即可同步，无需修改安装包配置。
 
 ## 内容更新
 

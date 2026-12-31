@@ -1,8 +1,12 @@
 """Validate the public Actions IPA before it leaves the build job."""
 import argparse
+import hashlib
 import json
 import plistlib
 from zipfile import ZipFile
+
+# Pin the exact public MyFood HTTPS origin, including scheme and no trailing slash.
+SERVICE_ORIGIN_SHA256 = "fe9bcd67f6fc89f0e4ba7ca97ea28d64620d43d8ff6daf743b57b3ebc4a46be1"
 
 
 def check_release(path, build_number):
@@ -14,8 +18,12 @@ def check_release(path, build_number):
         info = plistlib.loads(ipa.read(root + "Info.plist"))
         if info.get("CFBundleIdentifier") != "com.tokeiyo929.traveljournal" or info.get("CFBundleVersion") != str(build_number):
             raise ValueError("应用标识或构建号不匹配")
-        if "TrackServiceURL" in info or "TrackHistoryURL" in info:
-            raise ValueError("私人服务配置不能公开发布")
+        origin = info.get("TrackServiceURL")
+        if (not isinstance(origin, str) or not origin.startswith("https://") or
+                hashlib.sha256(origin.encode()).hexdigest() != SERVICE_ORIGIN_SHA256):
+            raise ValueError("同步服务缺失或与已确认的公开 HTTPS 地址不一致")
+        if "TrackHistoryURL" in info:
+            raise ValueError("公开版上传和历史读取必须共用 TrackServiceURL")
         if not ipa.getinfo(root + info["CFBundleExecutable"]).file_size:
             raise ValueError("缺少应用程序")
         catalog = root + "Journal/catalog.json"
