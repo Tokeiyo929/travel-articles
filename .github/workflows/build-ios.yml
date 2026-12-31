@@ -60,6 +60,7 @@ jobs:
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/App.app Payload/
           zip -qry travel-unsigned.ipa Payload
+          python3 tools/check_release.py travel-unsigned.ipa "$GITHUB_RUN_NUMBER"
       - name: Build simulator and install
         timeout-minutes: 12
         run: |
@@ -85,3 +86,45 @@ jobs:
           path: travel-unsigned.ipa
           compression-level: 0
           if-no-files-found: error
+
+  release:
+    needs: ios
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Publish the tested unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name travel-unsigned
+          test -s travel-unsigned.ipa
+          tag="ipa-$GITHUB_RUN_NUMBER"
+          title="山河手帖 · 未签名 IPA 第 $GITHUB_RUN_NUMBER 版"
+          notes="公开版不含私人服务配置。请下载 travel-unsigned.ipa，使用自己的证书签名后安装。轨迹同步与首次下载手帖媒体需在签名前配置服务，并使用机主账号登录。
+
+          [构建与测试]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+
+          # A delayed run must not displace a newer build as Latest.
+          latest=true
+          current=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
+          if [[ "$current" =~ ^ipa-([0-9]+)$ ]] && (( BASH_REMATCH[1] > GITHUB_RUN_NUMBER )); then
+            latest=false
+          fi
+
+          if target=$(gh release view "$tag" --json targetCommitish --jq .targetCommitish 2>/dev/null); then
+            # A rerun keeps its build number. Never replace a different commit's IPA.
+            test "$target" = "$GITHUB_SHA"
+            gh release upload "$tag" travel-unsigned.ipa --clobber
+            gh release edit "$tag" --draft=false --latest="$latest"
+          else
+            gh release create "$tag" travel-unsigned.ipa --target "$GITHUB_SHA" \
+              --title "$title" --notes "$notes" --latest="$latest"
+          fi
+          echo "[下载第 $GITHUB_RUN_NUMBER 版 IPA]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/travel-unsigned.ipa)" >> "$GITHUB_STEP_SUMMARY"

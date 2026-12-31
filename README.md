@@ -31,7 +31,9 @@ xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
   -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO
 ```
 
-推送相关文件到 main 后，[GitHub Actions](https://github.com/Tokeiyo929/travel-articles/actions/workflows/build-ios.yml) 构建设备版和模拟器版。通过测试的运行会提供 `travel-unsigned` 和 `smoke-screenshots` 两个 artifact。下载后解压，使用自己的证书签名 IPA 才能安装。工作流不会发布 Release。
+推送相关文件到 main 或在 main 手动运行 [GitHub Actions](https://github.com/Tokeiyo929/travel-articles/actions/workflows/build-ios.yml) 后，工作流构建设备版和模拟器版。通过公开配置检查和测试后，每次构建自动发布 `ipa-<构建号>` [GitHub Release](https://github.com/Tokeiyo929/travel-articles/releases)，并保留 `travel-unsigned` 和 `smoke-screenshots` 两个 artifact。
+
+[下载最新公开版 IPA](https://github.com/Tokeiyo929/travel-articles/releases/latest/download/travel-unsigned.ipa)。公开版不包含私人服务地址。需要轨迹同步或下载手帖媒体时，请在本地配置服务后再用自己的证书签名安装。私人 IPA 仅限本机保留。
 
 ## 内容更新
 
